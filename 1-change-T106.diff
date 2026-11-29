@@ -1,0 +1,73 @@
+diff --git a/App/MusicTVScreen.swift b/App/MusicTVScreen.swift
+index ea236557..3c7e5349 100644
+--- a/App/MusicTVScreen.swift
++++ b/App/MusicTVScreen.swift
+@@ -41,7 +41,7 @@ private final class MusicPlayerController: AVPlayerViewController {
+     /// the recognizers; with the bar showing, focus moves along it as usual.
+     var barVisible: () -> Bool = { true }
+     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+-        if (context.focusHeading.contains(.down) || context.focusHeading.contains(.up)), !barVisible() {
++        if MusicUpDownSongChange.enabled, (context.focusHeading.contains(.down) || context.focusHeading.contains(.up)), !barVisible() {
+             #if DEBUG
+             qaPlayerPost("music focus refused (bar hidden)")
+             #endif
+@@ -51,6 +51,12 @@ private final class MusicPlayerController: AVPlayerViewController {
+     }
+ }
+ 
++/// Up/Down song change while the bar is hidden is OFF: no run has shown it working, and it must not touch the remote until it
++/// does. The code stays for repair; `-musicUpDownSongChange YES` (or that defaults key) switches it on for a test.
++enum MusicUpDownSongChange {
++    static var enabled: Bool { UserDefaults.standard.bool(forKey: "musicUpDownSongChange") }
++}
++
+ private struct MusicNativePlayer: UIViewControllerRepresentable {
+     let store: Store
+     @Binding var showsLyrics: Bool
+@@ -100,9 +106,11 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+         controller.delegate = context.coordinator
+         context.coordinator.store = store
+         controller.barVisible = { [weak coordinator = context.coordinator] in coordinator?.barVisible ?? true }
+-        for recognizer in [context.coordinator.up, context.coordinator.down] {
+-            recognizer.cancelsTouchesInView = true
+-            controller.view.addGestureRecognizer(recognizer)
++        if MusicUpDownSongChange.enabled {
++            for recognizer in [context.coordinator.up, context.coordinator.down] {
++                recognizer.cancelsTouchesInView = true
++                controller.view.addGestureRecognizer(recognizer)
++            }
+         }
+         let host = UIHostingController(rootView: overlay)
+         host.view.backgroundColor = .clear
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index b7dac2a4..4337ba17 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -1081,8 +1081,10 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         items.append(UIAction(title: L10n.text("Show Video Info"), image: UIImage(systemName: "info.circle"),
+                               state: info.wrappedValue ? .on : .off) { _ in info.wrappedValue.toggle() })
+         // First layer: episodes, speed, aspect ratio, subtitles, then "…" with everything else (nothing removed).
+-        let first = episodeItem + speedItem + pictureItem + subtitleItem
+-        items = first + (items.isEmpty ? [] : [UIMenu(title: L10n.text("More"), image: UIImage(systemName: "ellipsis"), children: items)])
++        // The subtitle bubble beside "…" is AVKit's own; our Subtitle Files document button goes inside "…" (user 19:16).
++        let first = episodeItem + speedItem + pictureItem
++        let more = subtitleItem + items
++        items = first + (more.isEmpty ? [] : [UIMenu(title: L10n.text("More"), image: UIImage(systemName: "ellipsis"), children: more)])
+         controller.transportBarCustomMenuItems = items
+     }
+ 
+diff --git a/App/TVPlayerEpisodes.swift b/App/TVPlayerEpisodes.swift
+index 6e27a064..614223b1 100644
+--- a/App/TVPlayerEpisodes.swift
++++ b/App/TVPlayerEpisodes.swift
+@@ -84,6 +84,10 @@ struct TVPlayerEpisodesPanel: View {
+                 }
+             }
+             .padding(.leading, 40)
++            // The whole width is one focus section: the lines start to the right of a long title, so an episode tile at the
++            // left has no button straight above it, and Up found nothing (the lines could not be reached on a real TV).
++            .frame(maxWidth: .infinity, alignment: .leading)
++            .focusSection()
+             }
+             ScrollViewReader { proxy in
+                 ScrollView(.horizontal) {
