@@ -1,0 +1,161 @@
+diff --git a/App/BilibiliViews.swift b/App/BilibiliViews.swift
+index 28af84bd..bd665a9a 100644
+--- a/App/BilibiliViews.swift
++++ b/App/BilibiliViews.swift
+@@ -2158,3 +2158,17 @@ struct BilibiliTVPlateStyle: ButtonStyle {
+ }
+ 
+ #endif
++
++
++/// The Bilibili entry on Apple TV and Mac (Settings > Manage Sections turns it on): the Bilibili source's own page, with its
++/// categories, popular and recommended videos and search, opened straight from the sidebar instead of through Sources.
++struct BilibiliEntryView: View {
++    @Environment(Store.self) private var store
++    var body: some View {
++        if let config = store.subscription, let site = config.sites.first(where: \.isBilibili) ?? CloudSources.site(where: \.isBilibili) {
++            SiteView(site: site, origin: config.origin, jarURL: config.spiderURL)
++        } else {
++            Text(L10n.text("Add a subscription to browse Bilibili here.")).font(.title3).foregroundStyle(.secondary).padding()
++        }
++    }
++}
+diff --git a/App/MoreView.swift b/App/MoreView.swift
+index 23021742..5f481818 100644
+--- a/App/MoreView.swift
++++ b/App/MoreView.swift
+@@ -85,6 +85,7 @@ extension AppSection {
+         case .music, .nowPlaying: Color(red: 1.0, green: 0.34, blue: 0.56)
+         case .search: Color(red: 0.36, green: 0.60, blue: 1.0)
+         case .sites: Color(red: 0.60, green: 0.46, blue: 1.0)
++        case .bilibili: Color(red: 0.98, green: 0.45, blue: 0.62)
+         case .history: Brand.amber
+         case .favorites: Brand.rose
+         case .downloads: Brand.teal
+@@ -293,7 +294,7 @@ private struct TabBarEditor: View {
+         }
+     }
+ 
+-    @AppStorage(SectionLayout.hiddenKey) private var hiddenSections = ""
++    @AppStorage(SectionLayout.hiddenKey) private var hiddenSections = SectionLayout.defaultHidden
+     @Environment(\.dismiss) private var dismiss
+     @State private var rows: [Row]
+     @State private var done = false
+diff --git a/App/QALaunch.swift b/App/QALaunch.swift
+index 962b51f1..ec5fbfff 100644
+--- a/App/QALaunch.swift
++++ b/App/QALaunch.swift
+@@ -19,6 +19,7 @@ enum QALaunch {
+         case "live": .live
+         case "search": .search
+         case "sites": .sites
++        case "bilibili": .bilibili
+         case "favorites": .favorites
+         case "downloads": .downloads
+         case "files": .files
+diff --git a/App/RootView.swift b/App/RootView.swift
+index 2d2b44aa..fdd3c5ed 100644
+--- a/App/RootView.swift
++++ b/App/RootView.swift
+@@ -7,6 +7,8 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
+     case messages = "Messages"
+     /// Apple TV's sidebar item for the song playing, first while one is loaded; it opens the player.
+     case nowPlaying = "Now Playing"
++    /// An entry of its own for Bilibili on Apple TV and Mac, beside Sources; off until Settings > Manage Sections turns it on.
++    case bilibili = "Bilibili"
+     var id: String { rawValue }
+     /// The raw values are also saved settings and QA arguments, so the offline cache keeps its old one.
+     var title: String { self == .downloads ? L10n.text("Offline Cache") : L10n.text(rawValue) }
+@@ -20,6 +22,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
+         case .music: "music.note"
+         case .live: "tv"
+         case .sites: "square.grid.2x2.fill"
++        case .bilibili: "play.tv.fill"
+         case .files: "folder.fill"
+         case .favorites: "heart.fill"
+         case .downloads: "arrow.down.circle.fill"
+@@ -63,7 +66,7 @@ struct RootView: View {
+     #endif
+     /// Settings > Manage Sections: the order and which sections show (Apple TV and Mac).
+     @AppStorage(SectionLayout.orderKey) private var sectionOrder = ""
+-    @AppStorage(SectionLayout.hiddenKey) private var sectionHidden = ""
++    @AppStorage(SectionLayout.hiddenKey) private var sectionHidden = SectionLayout.defaultHidden
+     private var tabs: [AppSection] {
+         #if os(iOS)
+         _ = sectionHidden // re-read when a section is switched off in the editor
+@@ -392,6 +395,7 @@ struct SectionPage: View {
+         case .music: MusicView()
+         case .live: LiveTVView()
+         case .sites: SitesView()
++        case .bilibili: BilibiliEntryView()
+         case .files: CloudFilesView()
+         case .favorites: FavoritesView()
+         case .downloads: DownloadsView()
+@@ -685,7 +689,9 @@ private struct MacRouteDestinations: ViewModifier {
+ /// comma-separated `AppSection` raw values. Settings itself cannot be hidden, so the way back is always there.
+ enum SectionLayout {
+     static let orderKey = "sectionLayout.order", hiddenKey = "sectionLayout.hidden"
+-    static let manageable: [AppSection] = [.home, .discover, .music, .live, .search, .sites, .files, .history, .favorites, .downloads, .settings]
++    /// Bilibili's own entry is off until the viewer switches it on; every other section starts shown.
++    static let defaultHidden = AppSection.bilibili.rawValue
++    static let manageable: [AppSection] = [.home, .discover, .music, .live, .search, .sites, .bilibili, .files, .history, .favorites, .downloads, .settings]
+     static func list(_ stored: String) -> [AppSection] { stored.split(separator: ",").compactMap { AppSection(rawValue: String($0)) } }
+     /// Every manageable section once: the stored order first, anything new or unstored after it in the standard order.
+     static func ordered(stored: String) -> [AppSection] {
+@@ -704,7 +710,7 @@ enum SectionLayout {
+ /// Settings > Manage Sections: a switch per section and up/down buttons for its place.
+ struct SectionManagementView: View {
+     @AppStorage(SectionLayout.orderKey) private var order = ""
+-    @AppStorage(SectionLayout.hiddenKey) private var hidden = ""
++    @AppStorage(SectionLayout.hiddenKey) private var hidden = SectionLayout.defaultHidden
+     private func toggle(_ section: AppSection) {
+         guard section != .settings else { return }
+         var set = SectionLayout.list(hidden)
+diff --git a/App/Store.swift b/App/Store.swift
+index 1162a8ba..dcbb6fbd 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -212,7 +212,7 @@ import TVCore
+     /// subscription no longer removes it.
+     /// Plus the ones the viewer switched off in Settings > Manage Sections (or the iPhone and iPad's Edit Tab Bar). Settings stays.
+     var hiddenSections: [AppSection] {
+-        SectionLayout.list(UserDefaults.standard.string(forKey: SectionLayout.hiddenKey) ?? "").filter { $0 != .settings && $0 != .more }
++        SectionLayout.list(UserDefaults.standard.string(forKey: SectionLayout.hiddenKey) ?? SectionLayout.defaultHidden).filter { $0 != .settings && $0 != .more }
+     }
+     /// The open profile's defaults: the main defaults for the main profile.
+     private var defaults: UserDefaults
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 530b9d1a..5adf3a13 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -2012,6 +2012,30 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertLessThan(music.minY, discover.minY, "Music did not move above Discover")
+     }
+ 
++    /// The Bilibili entry: not in the sidebar by default (control: Music is), in it once switched on, and its page opens.
++    func testBilibiliEntryIsOffByDefault() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "home", "-qaSubscription", "http://127.0.0.1:8776/config.json"])
++        func item(_ label: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch }
++        XCTAssertTrue(item("Music").waitForExistence(timeout: 60), "The sidebar did not load (control: Music)")
++        sleep(3)
++        snap(app, "bilibili-default-sidebar")
++        XCTAssertFalse(item("Bilibili").exists, "Bilibili is in the sidebar although it is off by default")
++    }
++
++    func testBilibiliEntryShowsInSidebarAndOpens() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "bilibili", "-sectionLayout.hidden", "", "-qaSubscription", "http://127.0.0.1:8776/config.json"])
++        func item(_ label: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch }
++        XCTAssertTrue(item("Music").waitForExistence(timeout: 60), "The sidebar did not load (control: Music)")
++        sleep(20)
++        snap(app, "bilibili-entry-page")
++        let labels = app.descendants(matching: .any).allElementsBoundByIndex.prefix(80).map { $0.label }.filter { !$0.isEmpty }
++        note("bilibili page labels: \(labels)")
++        XCTAssertTrue(item("Bilibili").exists, "Bilibili is not in the sidebar although it was switched on")
++        XCTAssertFalse(shown("Add a subscription to browse Bilibili", in: app).exists, "The Bilibili entry found no Bilibili source")
++    }
++
+     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
+         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+     }
