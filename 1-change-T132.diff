@@ -1,0 +1,37 @@
+diff --git a/App/MusicTVScreen.swift b/App/MusicTVScreen.swift
+index 3c7e5349..66999b8e 100644
+--- a/App/MusicTVScreen.swift
++++ b/App/MusicTVScreen.swift
+@@ -40,7 +40,18 @@ private final class MusicPlayerController: AVPlayerViewController {
+     /// sees the press (the video player has the same behaviour). Refuse that move while the bar is hidden so the press reaches
+     /// the recognizers; with the bar showing, focus moves along it as usual.
+     var barVisible: () -> Bool = { true }
++    #if DEBUG
++    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
++        for press in presses where press.type == .downArrow || press.type == .upArrow {
++            qaPlayerPost("music press \(press.type == .downArrow ? "down" : "up") began enabled=\(MusicUpDownSongChange.enabled) barVisible=\(barVisible())")
++        }
++        super.pressesBegan(presses, with: event)
++    }
++    #endif
+     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
++        #if DEBUG
++        if context.focusHeading.contains(.down) || context.focusHeading.contains(.up) { qaPlayerPost("music focus move asked barVisible=\(barVisible())") }
++        #endif
+         if MusicUpDownSongChange.enabled, (context.focusHeading.contains(.down) || context.focusHeading.contains(.up)), !barVisible() {
+             #if DEBUG
+             qaPlayerPost("music focus refused (bar hidden)")
+@@ -80,7 +91,12 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+             }
+         }
+         func playerViewController(_ controller: AVPlayerViewController, willTransitionToVisibilityOfTransportBar visible: Bool,
+-                                  with coordinator: AVPlayerViewControllerAnimationCoordinator) { barVisible = visible }
++                                  with coordinator: AVPlayerViewControllerAnimationCoordinator) {
++            barVisible = visible
++            #if DEBUG
++            qaPlayerPost("music bar visible=\(visible)")
++            #endif
++        }
+         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { !barVisible }
+         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { false }
+         @objc private func pressedUp() {
