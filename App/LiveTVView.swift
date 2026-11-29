@@ -258,6 +258,14 @@ struct LiveRail: View {
         .ignoresSafeArea()
         .onAppear { if let id = store.playing?.id { focus = "c:" + id } }
         .onExitCommand(perform: close)
+        // Right goes to the category list and Left back to the channels, by name: the focus engine alone left focus on nothing here.
+        .onMoveCommand { direction in
+            switch direction {
+            case .right: if focus?.hasPrefix("c:") == true { focus = "g:" + (store.liveGroup ?? "") }
+            case .left: if focus?.hasPrefix("g:") == true, let id = store.playing?.id { focus = "c:" + id }
+            default: break
+            }
+        }
     }
 }
 #endif

@@ -1602,10 +1602,13 @@ final class TVNavigationUITests: XCTestCase {
         note("after Right: group exists=\(group.exists) hasFocus=\(group.hasFocus) focus=\(focusInfo(app))")
         XCTAssertTrue(group.hasFocus, "Right did not move to the category list")
         XCTAssertEqual(now.label, before, "Right changed the channel")
+        XCUIRemote.shared.press(.left); sleep(2)
+        note("after Left: channel row has focus=\(channels.firstMatch.hasFocus) focus=\(focusInfo(app))")
         XCUIRemote.shared.press(.menu); sleep(3)
         snap(app, "live-rail-closed")
         note("after Menu: rail exists=\(now.exists); player exists=\(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists)")
         XCTAssertFalse(now.exists, "Menu did not close the lists")
+        XCTAssertFalse(app.descendants(matching: .any)["live.channel"].exists, "Menu also left the player for the channel page")
     }
     func testLiveTVShowsAnErrorForAnUnavailablePlaylist() throws {
         let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaLiveAdd", "http://127.0.0.1:8776/failure.m3u"])
