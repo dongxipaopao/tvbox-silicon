@@ -1,0 +1,45 @@
+diff --git a/App/TVBoxApp.swift b/App/TVBoxApp.swift
+index e42cf729..e5ecf62a 100644
+--- a/App/TVBoxApp.swift
++++ b/App/TVBoxApp.swift
+@@ -43,6 +43,16 @@ import TVCore
+         WindowGroup {
+             // Store, Updates and Announcements go in last, below: sheets attached here show outside RootView.
+             RootView()
++                #if DEBUG
++                // `-qaBadgeWidth 1` lists the network-speed badge with different numbers and units, for the width test.
++                .overlay(alignment: .topLeading) {
++                    if UserDefaults.standard.bool(forKey: "qaBadgeWidth") {
++                        VStack(alignment: .leading, spacing: 12) {
++                            ForEach(["↓5KB/s", "↓88KB/s", "↓888KB/s", "↓1.2MB/s", "↓88MB/s"], id: \.self) { PlaybackBadge(tag: $0, height: 60, font: 28) }
++                        }.padding(80)
++                    }
++                }
++                #endif
+                 // Opening another profile starts every page again, so none of the last profile's stays on screen (#1456).
+                 .id(store.profile.id)
+                 #if !os(tvOS)
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 9062a87b..a929aa79 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1663,6 +1663,19 @@ final class TVNavigationUITests: XCTestCase {
+         XCUIRemote.shared.press(.menu); sleep(2)
+         XCTAssertTrue(heart.exists, "Menu did not return to the title page")
+     }
++    /// The network-speed badge keeps one width whatever the number or the unit.
++    func testSpeedBadgeKeepsOneWidth() throws {
++        let app = launch(["-qaSection", "home", "-qaBadgeWidth", "1"])
++        let badges = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "↓"))
++        XCTAssertTrue(badges.firstMatch.waitForExistence(timeout: 60), "No speed badge appeared")
++        sleep(2)
++        let widths = (0..<badges.count).map { (badges.element(boundBy: $0).label, badges.element(boundBy: $0).frame.width) }
++        note("badge widths: \(widths)")
++        let set = Set(widths.map { Int($0.1.rounded()) })
++        XCTAssertGreaterThanOrEqual(widths.count, 5, "Expected 5 badges: \(widths)")
++        XCTAssertEqual(set.count, 1, "The speed badge width changes with the value: \(widths)")
++        let s = XCTAttachment(screenshot: app.screenshot()); s.name = "badges"; s.lifetime = .keepAlways; add(s)
++    }
+     func testActorToWorkKeepsTheDetailPageAligned() throws {
+         let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture"])
+         let overview = app.descendants(matching: .any)["discover.detail.favorite"]
