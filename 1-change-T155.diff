@@ -1,0 +1,50 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 8def9369..ddedae2d 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -2076,6 +2076,45 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertTrue(chips.contains { $0.label == "热门" }, "The category chips are not in Chinese")
+     }
+ 
++    /// Category switching, proven by focus and content: focus the Popular chip, select it, and the grid must change; then Ranking.
++    func testBilibiliEntryCategoriesSwitchContent() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "bilibili", "-sectionLayout.hidden", "", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json"])
++        func titles() -> [String] {
++            app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bilibili.card.'")).allElementsBoundByIndex.prefix(8).map { $0.label }
++        }
++        func focused() -> String {
++            app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).allElementsBoundByIndex.map { $0.identifier + "|" + $0.label }.joined(separator: " ; ")
++        }
++        func chip(_ id: String) -> XCUIElement { app.descendants(matching: .any).matching(identifier: "bilibili.category." + id).firstMatch }
++        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "bilibili.card.0").firstMatch.waitForExistence(timeout: 90), "No Bilibili cards loaded")
++        sleep(3)
++        let recommended = titles()
++        note("recommended: \(recommended)")
++        XCUIRemote.shared.press(.right)
++        sleep(1)
++        note("focus after Right: \(focused())")
++        for _ in 0..<3 where !focused().contains("bilibili.category.") {
++            XCUIRemote.shared.press(.up)
++            sleep(1)
++        }
++        note("focus on chip row: \(focused())")
++        for id in ["popular", "ranking"] {
++            for _ in 0..<4 where !focused().contains("bilibili.category.\(id)") {
++                XCUIRemote.shared.press(.right)
++                sleep(1)
++            }
++            note("focus before select (\(id)): \(focused())")
++            XCUIRemote.shared.press(.select)
++            sleep(15)
++            let list = titles()
++            snap(app, "bilibili-category-\(id)")
++            note("\(id): selected=\(chip(id).isSelected) focus=\(focused()) cards=\(list)")
++            XCTAssertTrue(chip(id).isSelected, "\(id) chip is not selected after select")
++            XCTAssertNotEqual(list, recommended, "\(id) shows the same videos as Recommended")
++        }
++    }
++
+     /// Selecting a card plays that video through the player, with Bilibili's own stream.
+     func testBilibiliEntryPlaysSelectedVideo() throws {
+         continueAfterFailure = true
