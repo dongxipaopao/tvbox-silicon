@@ -1260,11 +1260,11 @@ final class TVNavigationUITests: XCTestCase {
     func testMusicPlayerUpDownChangeSongsWhenBarHidden() throws {
         continueAfterFailure = true
         let app = launch(["-qaSection", "music", "-qaMusicExtension", "http://127.0.0.1:8776/music-ext.js",
-                          "-qaQuery", "queue晴天", "-qaMusicKind", "songs", "-qaMusicPlay", "1", "-qaPlayerReport", "http://127.0.0.1:8776"])
+                          "-qaQuery", "ext晴天", "-qaMusicKind", "songs", "-qaMusicPlay", "1", "-qaPlayerReport", "http://127.0.0.1:8776"])
         let remote = XCUIRemote.shared
         var waited = 0
         while (serverCounts()["/tone.wav"] ?? 0) == 0 && waited < 60 { sleep(1); waited += 1 }
-        sleep(12) // the transport bar hides by itself
+        sleep(15) // the transport bar hides by itself once the song plays
         snap(app, "musicud-0-playing-bar-hidden")
         func keys(_ which: String) -> Int { serverReports().filter { $0 == "music key \(which)" }.count }
         let clips0 = serverCounts()["/tone.wav"] ?? 0

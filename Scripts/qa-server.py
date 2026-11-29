@@ -169,9 +169,8 @@ async function getSongs(ext) {
 }
 async function search(ext) {
   const { text, type } = argsify(ext)
-  // A query starting with "queue" returns three songs, so playing the first one queues the other two.
-  if (type === 'song' && text.startsWith('queue')) return jsonify({ list: [song(7, text), song(8, text + ' B'), song(9, text + ' C')] })
-  if (type === 'song') return jsonify({ list: [song(7, text)] })
+  // Three songs, the first titled exactly as the query, so playing it queues the other two behind it.
+  if (type === 'song') return jsonify({ list: [song(7, text), song(8, text + ' B'), song(9, text + ' C')] })
   return jsonify({ list: [] })
 }
 async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
