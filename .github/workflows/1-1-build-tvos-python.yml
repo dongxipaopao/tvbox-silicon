@@ -125,14 +125,21 @@ jobs:
           grep -q "arm64" ipa-tvos-verify.txt
           echo "python entries in ipa: $(unzip -l Yingxia-tvOS-unsigned.ipa | grep -c 'Python.framework\|PythonHost')" | tee -a ipa-tvos-verify.txt
           test "$(unzip -l Yingxia-tvOS-unsigned.ipa | grep -c 'Python.framework')" -gt 0
-      - name: Name IPA into ipa/ (version, build, commit, platform)
+      - name: Name IPA into ipa/ (XiPlayer-<version>-R<n>-tvos.ipa, R as the app shows it)
         run: |
           A=$(ls -d /tmp/ipachk/Payload/*.app)
           V=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$A/Info.plist")
           B=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$A/Info.plist")
+          # Same rule as the app (Updates.swift revision): build minus the oldest bundled changelog build of this version, plus one.
+          # The changelog read here is the one inside the built app, so the name follows what the app will show.
+          CL=$(find "$A" -name xiplayer-changelog.json | head -1)
+          R=$(python3 -c "import json,sys; v,b,f=sys.argv[1],int(sys.argv[2]),sys.argv[3]; bs=[r['build'] for r in json.load(open(f))['releases'] if r.get('version')==v and r.get('build')]; print(max(1, b-(min(bs) if bs else b)+1))" "$V" "$B" "$CL")
+          echo "version $V build $B -> R$R (changelog $CL)"
+          test -n "$R"
           mkdir -p ipa
-          cp Yingxia-tvOS-unsigned.ipa "ipa/XiPlayer-${V}-b${B}-$(echo ${{ github.sha }} | cut -c1-7)-tvos-unsigned.ipa"
-          ls -l ipa; (cd ipa && shasum -a 256 *.ipa) | tee ipa-named.sha256
+          cp Yingxia-tvOS-unsigned.ipa "ipa/XiPlayer-${V}-R${R}-tvos.ipa"
+          { echo "version $V build $B revision R$R source commit ${{ github.sha }}"; (cd ipa && shasum -a 256 *.ipa); } | tee ipa-named.sha256
+          ls -l ipa
       - uses: actions/upload-artifact@v4
         with:
           name: ipa-named
