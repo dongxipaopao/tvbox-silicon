@@ -5,6 +5,7 @@ import AVKit
 /// Catalog detail uses the same independent, full-bleed paint layer as the home hero.
 /// Available actions use Yingxia's source search and system share sheet.
 struct DiscoverDetailView: View {
+    @Namespace private var heroFocus
     @Environment(Store.self) private var store
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var appColorScheme
@@ -1353,7 +1354,6 @@ extension DiscoverDetailView {
         .animation(.easeInOut(duration: 0.35), value: tvScrolled)
     }
 
-    @Namespace private var heroFocus
     private var tvHero: some View {
         VStack(alignment: .leading, spacing: 34) {
             Group {

@@ -1644,7 +1644,9 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertTrue(heart.waitForExistence(timeout: 60), "The title's page did not open")
         XCTAssertFalse(app.descendants(matching: .any)["discover.detail.overview"].exists, "The Overview button should be gone")
         sleep(3); enterContent(app)
-        for _ in 0..<5 where !focusInfo(app).contains("id=discover.detail.favorite") { XCUIRemote.shared.press(.left); sleep(1) }
+        for _ in 0..<5 where !focusInfo(app).contains("id=discover.detail.favorite") {
+            XCUIRemote.shared.press(focusInfo(app).contains("id=discover.detail.synopsis") ? .left : .down); sleep(1)
+        }
         XCTAssertTrue(focusInfo(app).contains("id=discover.detail.favorite"), "Focus never reached the heart: \(focusInfo(app))")
         let before = heart.label
         XCUIRemote.shared.press(.select); sleep(2)
@@ -1676,7 +1678,10 @@ final class TVNavigationUITests: XCTestCase {
         let badges = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "↓"))
         XCTAssertTrue(badges.firstMatch.waitForExistence(timeout: 60), "No speed badge appeared")
         sleep(2)
-        let widths = (0..<badges.count).map { (badges.element(boundBy: $0).label, badges.element(boundBy: $0).frame.width) }
+        // Each badge shows up as the badge itself and as its inner text: keep the badge, the widest frame of each label.
+        var widest = [String: CGFloat]()
+        for i in 0..<badges.count { let e = badges.element(boundBy: i); widest[e.label] = max(widest[e.label] ?? 0, e.frame.width) }
+        let widths = widest.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
         note("badge widths: \(widths)")
         let set = Set(widths.map { Int($0.1.rounded()) })
         XCTAssertGreaterThanOrEqual(widths.count, 5, "Expected 5 badges: \(widths)")
