@@ -1,0 +1,359 @@
+diff --git a/App/LivePlaylistLoader.swift b/App/LivePlaylistLoader.swift
+new file mode 100644
+index 00000000..1f1120ce
+--- /dev/null
++++ b/App/LivePlaylistLoader.swift
+@@ -0,0 +1,21 @@
++import Foundation
++
++extension HTTPClient {
++    /// The channels of a live playlist (M3U or TXT). A TXT list from a Chinese site is often GBK, so UTF-8 is tried first and
++    /// GB 18030 after it.
++    func liveChannels(_ source: LiveSource) async throws -> [Channel] {
++        let (data, finalURL) = try await get(source.url, headers: source.headers)
++        guard let text = LivePlaylistText.decode(data) else {
++            throw TVError.unsupported(L10n.text("This live playlist's text encoding is not supported."))
++        }
++        return try Playlist.parse(text, origin: finalURL, headers: source.headers)
++    }
++}
++
++enum LivePlaylistText {
++    static func decode(_ data: Data) -> String? {
++        if let text = String(data: data, encoding: .utf8) { return text }
++        let gb = CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.GB_18030_2000.rawValue))
++        return String(data: data, encoding: String.Encoding(rawValue: gb))
++    }
++}
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+new file mode 100644
+index 00000000..e02c4854
+--- /dev/null
++++ b/App/LiveTVView.swift
+@@ -0,0 +1,200 @@
++import SwiftUI
++import TVCore
++
++/// Live TV: the live playlists of the subscriptions (a TVBox configuration's `lives`, or an M3U / TXT playlist added as a
++/// subscription of its own), and the channels each one lists. Apple TV first.
++struct LiveTVView: View {
++    @Environment(Store.self) private var store
++    @State private var adding = false
++    @State private var address = ""
++    @State private var removing: SubscriptionEntry?
++
++    private var playlists: [LiveSource] { store.subscription?.lives ?? [] }
++
++    /// The subscription that is just this playlist (an M3U or TXT address added on its own); removing it removes the playlist.
++    /// A TVBox configuration's playlists are managed in Settings with the configuration.
++    private func ownSubscription(_ source: LiveSource) -> SubscriptionEntry? {
++        store.subscriptions.first { entry in
++            guard let document = store.documents[entry.address] else { return false }
++            return document.sites.isEmpty && document.lives.count == 1 && document.lives[0].url == source.url
++        }
++    }
++
++    private func add(_ text: String) {
++        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !typed.isEmpty else { return }
++        Task { await store.importSubscription(address: typed) }
++    }
++
++    var body: some View {
++        ScrollView {
++            VStack(alignment: .leading, spacing: Layout.sectionSpacing) {
++                HStack(spacing: 24) {
++                    Button { adding = true } label: { Label(L10n.text("Add Live Playlist"), systemImage: "plus") }
++                        .disabled(store.importing)
++                        .accessibilityIdentifier("live.add")
++                    if store.importing { ProgressView() }
++                }.tvFocusSection()
++                if let error = store.importError {
++                    Text(error).foregroundStyle(Brand.amber).accessibilityIdentifier("live.error")
++                } else if let notice = store.notice {
++                    Text(notice).foregroundStyle(.secondary).accessibilityIdentifier("live.notice")
++                }
++                if playlists.isEmpty {
++                    EmptyResults(symbol: "tv", title: L10n.text("No Live Playlists"),
++                                 message: L10n.text("Add an M3U or TXT live playlist, or a TVBox subscription that lists live playlists."))
++                } else {
++                    VStack(alignment: .leading, spacing: Layout.headerSpacing) {
++                        SectionHeader(title: L10n.text("Live Playlists"))
++                        LazyVGrid(columns: Layout.cardColumns, spacing: Layout.cardSpacing) {
++                            ForEach(playlists) { source in
++                                RouteLink { LiveChannelsView(source: source) } label: { LivePlaylistTile(source: source) }
++                                    .tileButton()
++                                    .accessibilityIdentifier("live.playlist")
++                                    .contextMenu {
++                                        if let entry = ownSubscription(source) {
++                                            Button(role: .destructive) { removing = entry } label: {
++                                                Label(L10n.text("Remove Playlist"), systemImage: "trash")
++                                            }
++                                        }
++                                    }
++                            }
++                        }.tvFocusSection()
++                    }
++                }
++            }.pageContainer()
++        }
++        .screenBackdrop()
++        .tabTitle(L10n.text("Live TV"))
++        .alert(L10n.text("Add Live Playlist"), isPresented: $adding) {
++            TextField("https://…", text: $address).autocorrectionDisabled()
++            Button(L10n.text("Cancel"), role: .cancel) { address = "" }
++            Button(L10n.text("Add")) { add(address); address = "" }
++        } message: {
++            Text(L10n.text("The address of an M3U or TXT live playlist, or of a TVBox subscription that lists live playlists."))
++        }
++        .confirmationDialog(removing.map { L10n.text("Remove the playlist %@?", $0.title) } ?? "",
++                            isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
++            Button(L10n.text("Remove Playlist"), role: .destructive) { if let removing { store.removeSubscription(removing) } }
++            Button(L10n.text("Cancel"), role: .cancel) {}
++        } message: {
++            Text(L10n.text("It was added as a subscription of its own, so the subscription is removed too."))
++        }
++        #if DEBUG
++        // `-qaLiveAdd <url>` adds a playlist the way the Add Live Playlist dialog does, which a UI test can't type into.
++        .task { if let text = UserDefaults.standard.string(forKey: "qaLiveAdd") { add(text) } }
++        #endif
++    }
++}
++
++/// A live playlist as a tile: its name, and where it lives.
++struct LivePlaylistTile: View {
++    @Environment(\.isFocused) private var isFocused
++    let source: LiveSource
++    var body: some View {
++        HStack(spacing: 20) {
++            Image(systemName: "tv").font(.system(size: 40)).frame(width: 72, height: 72)
++            VStack(alignment: .leading, spacing: 4) {
++                Text(source.name).font(.headline).lineLimit(1)
++                Text(source.url.host() ?? source.url.lastPathComponent).font(.subheadline).lineLimit(1)
++                    .foregroundStyle(isFocused ? Color.black.opacity(0.6) : Color.secondary)
++            }
++            Spacer(minLength: 0)
++        }
++        .foregroundStyle(isFocused ? Color.black : Color.primary)
++        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
++        .background { TileSurface(focused: isFocused, radius: 28) }
++        .accessibilityElement(children: .combine)
++    }
++}
++
++/// One playlist's channels: its groups as chips, the channels as tiles; a channel plays in the player.
++struct LiveChannelsView: View {
++    let source: LiveSource
++    @Environment(Store.self) private var store
++    @State private var channels: [Channel] = []
++    @State private var group: String?
++    @State private var query = ""
++    @State private var loading = false
++    @State private var loaded = false
++    @State private var error: String?
++
++    /// The groups in the order the playlist lists them.
++    private var groups: [String] {
++        var seen = Set<String>()
++        return channels.map(\.group).filter { seen.insert($0).inserted }
++    }
++    private var filtered: [Channel] {
++        channels.filter { (group == nil || $0.group == group) && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
++    }
++
++    var body: some View {
++        ScrollView {
++            VStack(alignment: .leading, spacing: Layout.headerSpacing) {
++                if loading && channels.isEmpty { ProgressView(L10n.text("Loading channels…")) }
++                if let error {
++                    EmptyResults(symbol: "exclamationmark.triangle", title: L10n.text("Unable to Load Channels"), message: error,
++                                 action: L10n.text("Refresh"), perform: { Task { await load() } })
++                }
++                if !channels.isEmpty {
++                    if groups.count > 1 {
++                        ChipRow {
++                            HStack(spacing: 12) {
++                                Chip(title: L10n.text("All"), selected: group == nil) { group = nil }
++                                ForEach(groups, id: \.self) { value in
++                                    Chip(title: value.isEmpty ? L10n.text("Ungrouped") : value, selected: group == value) { group = value }
++                                }
++                            }
++                        }.tvFocusSection()
++                    }
++                    Text(L10n.text("Channels: %lld", filtered.count)).font(.callout).foregroundStyle(.secondary)
++                        .accessibilityIdentifier("live.count")
++                    LazyVGrid(columns: Layout.cardColumns, spacing: Layout.cardSpacing) {
++                        ForEach(filtered) { channel in
++                            Button { store.playing = channel } label: { LiveChannelTile(channel: channel) }
++                                .tileButton().accessibilityIdentifier("live.channel")
++                        }
++                    }.tvFocusSection()
++                }
++            }.pageContainer()
++        }
++        .screenBackdrop()
++        .catalogSearchable(text: $query, prompt: L10n.text("Search channels"))
++        .task(id: source.id) { if !loaded { await load() } }
++    }
++
++    private func load() async {
++        guard !loading else { return }
++        loading = true; error = nil
++        defer { loading = false; if !Task.isCancelled { loaded = true } }
++        do {
++            channels = try await HTTPClient().liveChannels(source)
++            if let group, !groups.contains(group) { self.group = nil }
++        } catch is CancellationError {
++        } catch {
++            guard !Task.isCancelled else { return }
++            Diagnostics.shared.record(.warning, "live", "playlist host=\(source.url.host() ?? "-") failed")
++            self.error = error.localizedDescription
++        }
++    }
++}
++
++struct LiveChannelTile: View {
++    @Environment(\.isFocused) private var isFocused
++    let channel: Channel
++    var body: some View {
++        HStack(spacing: 20) {
++            ChannelLogo(channel: channel)
++            VStack(alignment: .leading, spacing: 4) {
++                Text(channel.name).font(.headline).lineLimit(1)
++                Text((channel.group.isEmpty ? L10n.text("Ungrouped") : channel.group)).font(.subheadline).lineLimit(1)
++                    .foregroundStyle(isFocused ? Color.black.opacity(0.6) : Color.secondary)
++            }
++            Spacer(minLength: 0)
++        }
++        .foregroundStyle(isFocused ? Color.black : Color.primary)
++        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
++        .background { TileSurface(focused: isFocused, radius: 28) }
++        .accessibilityElement(children: .combine)
++    }
++}
+diff --git a/App/QALaunch.swift b/App/QALaunch.swift
+index 272a3e20..962b51f1 100644
+--- a/App/QALaunch.swift
++++ b/App/QALaunch.swift
+@@ -16,6 +16,7 @@ enum QALaunch {
+         case "home": .home
+         case "discover": .discover
+         case "music": .music
++        case "live": .live
+         case "search": .search
+         case "sites": .sites
+         case "favorites": .favorites
+diff --git a/App/RootView.swift b/App/RootView.swift
+index 9fb193bf..418c7323 100644
+--- a/App/RootView.swift
++++ b/App/RootView.swift
+@@ -2,7 +2,7 @@ import SwiftUI
+ import TVCore
+ 
+ enum AppSection: String, CaseIterable, Identifiable, Hashable {
+-    case home = "Watch Now", discover = "Discover", music = "Music", search = "Global Search", sites = "Sources", files = "Cloud Files", favorites = "Favorites", history = "Playback History", downloads = "Downloads", settings = "Settings", more = "More"
++    case home = "Watch Now", discover = "Discover", music = "Music", live = "Live TV", search = "Global Search", sites = "Sources", files = "Cloud Files", favorites = "Favorites", history = "Playback History", downloads = "Downloads", settings = "Settings", more = "More"
+     /// Messages from the website (App/Announcements.swift); only the phone lists it, in More.
+     case messages = "Messages"
+     /// Apple TV's sidebar item for the song playing, first while one is loaded; it opens the player.
+@@ -18,6 +18,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
+         case .discover: "safari.fill"
+         case .search: "magnifyingglass"
+         case .music: "music.note"
++        case .live: "tv"
+         case .sites: "square.grid.2x2.fill"
+         case .files: "folder.fill"
+         case .favorites: "heart.fill"
+@@ -74,7 +75,7 @@ struct RootView: View {
+         // The iPad's sidebar, in the order set in Settings > Edit Tab Bar (#427).
+         return PhoneTabs.sidebar(stored: storedTabs, hiding: store.hiddenSections)
+         #else
+-        let sections = [AppSection.home, .discover, .music, .search, .sites, .files, .history, .favorites, .downloads, .settings]
++        let sections = [AppSection.home, .discover, .music, .live, .search, .sites, .files, .history, .favorites, .downloads, .settings]
+             .filter { !store.hiddenSections.contains($0) }
+         #if os(tvOS)
+         // Where the remote already goes to change section, so the song is one move away from anywhere.
+@@ -385,6 +386,7 @@ struct SectionPage: View {
+         case .discover: DiscoverView()
+         case .search: GlobalSearchView()
+         case .music: MusicView()
++        case .live: LiveTVView()
+         case .sites: SitesView()
+         case .files: CloudFilesView()
+         case .favorites: FavoritesView()
+diff --git a/Scripts/qa-server.py b/Scripts/qa-server.py
+index f8bb0830..bb2f6190 100644
+--- a/Scripts/qa-server.py
++++ b/Scripts/qa-server.py
+@@ -193,6 +193,12 @@ async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
+                 lines += [f'#EXTINF:-1 tvg-logo="{base}/poster.png" group-title="{group}",测试频道 {i:02d}',f'{base}/clip.mp4?channel={i}']
+             lines += ['#EXTINF:-1 group-title="故障测试",无法播放的频道',base+'/missing.mp4']
+             return self.send('\n'.join(lines),mime='audio/x-mpegurl')
++        if path == '/live.txt':
++            rows=[]
++            for g,n in [('新闻',3),('电影',3)]:
++                rows.append(f'{g},#genre#')
++                rows += [f'TXT频道 {g}{i}, {base}/clip.mp4?txt={g}{i}' for i in range(1,n+1)]
++            return self.send('\n'.join(rows),mime='text/plain')
+         if path == '/poster.png':
+             return self.send((root/'Design/yingxia-icon.png').read_bytes(),mime='image/png')
+         if path == '/frozen.mp4':
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 4cdc0ae7..cbc08220 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1523,6 +1523,54 @@ final class TVNavigationUITests: XCTestCase {
+     }
+ 
+     /// Poster titles are part of their card's label, so look for the text anywhere in a label.
++
++    // MARK: Live TV
++    private func focusLabel(_ app: XCUIApplication) -> String {
++        app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch.label
++    }
++    /// Presses Down until the focused element's label contains the text; false when it never did.
++    private func moveDown(_ app: XCUIApplication, until text: String, presses: Int = 6) -> Bool {
++        for _ in 0..<presses {
++            if focusLabel(app).contains(text) { return true }
++            XCUIRemote.shared.press(.down); sleep(1)
++        }
++        return focusLabel(app).contains(text)
++    }
++    private func playFirstLiveChannel(_ app: XCUIApplication, playlistText: String, channelText: String) {
++        let tile = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", playlistText)).firstMatch
++        XCTAssertTrue(tile.waitForExistence(timeout: 60), "The playlist tile is missing")
++        snap(app, "live-playlists")
++        XCUIRemote.shared.press(.right); sleep(2)
++        XCTAssertTrue(moveDown(app, until: playlistText), "Focus never reached the playlist tile: \(focusInfo(app))")
++        XCUIRemote.shared.press(.select)
++        let channel = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", channelText)).firstMatch
++        XCTAssertTrue(channel.waitForExistence(timeout: 60), "The channel list did not open with \(channelText)")
++        sleep(2); snap(app, "live-channels")
++        XCTAssertTrue(moveDown(app, until: channelText), "Focus never reached \(channelText): \(focusInfo(app))")
++        XCUIRemote.shared.press(.select); sleep(8)
++        snap(app, "live-player")
++        let player = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch
++        XCTAssertTrue(player.exists, "Selecting the channel did not open the player")
++    }
++    func testLiveTVListsAPlaylistChannelsAndPlaysOne() throws {
++        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json"])
++        playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
++        XCUIRemote.shared.press(.menu); sleep(3)
++        XCTAssertTrue(app.descendants(matching: .any)["live.channel"].firstMatch.exists, "Back did not return to the channel list")
++        // A group's chip is there, and the broken channel's group too (positive control for the list having loaded).
++        XCTAssertTrue(shown("故障测试", in: app).exists, "The playlist's last group is missing from the loaded list")
++    }
++    func testLiveTVAddsATXTPlaylist() throws {
++        let app = launch(["-qaSection", "live", "-qaLiveAdd", "http://127.0.0.1:8776/live.txt"])
++        playFirstLiveChannel(app, playlistText: "Live TV", channelText: "TXT频道 新闻1")
++    }
++    func testLiveTVShowsAnErrorForAnUnavailablePlaylist() throws {
++        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaLiveAdd", "http://127.0.0.1:8776/failure.m3u"])
++        XCTAssertTrue(shown("测试频道", in: app).waitForExistence(timeout: 60), "The loaded playlist (control) is missing")
++        sleep(5); snap(app, "live-failed-add")
++        XCTAssertTrue(app.descendants(matching: .any)["live.error"].exists, "A failed playlist address showed no error")
++    }
++
+     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
+         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+     }
