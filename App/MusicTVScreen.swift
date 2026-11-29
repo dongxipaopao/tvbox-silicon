@@ -83,6 +83,8 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         let controller = MusicPlayerController()
         controller.player = store.music.player
         controller.delegate = context.coordinator
+        // MusicRemoteControl publishes the song, its cover and previous/next; AVKit would replace them with its own skip buttons.
+        controller.updatesNowPlayingInfoCenter = false
         context.coordinator.store = store
         for recognizer in [context.coordinator.up, context.coordinator.down] {
             recognizer.cancelsTouchesInView = true

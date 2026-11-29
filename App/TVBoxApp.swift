@@ -3,7 +3,7 @@ import TVCore
 
 @main struct TVBoxApp: App {
     @Environment(\.scenePhase) private var scenePhase
-    #if os(iOS)
+    #if os(iOS) || os(tvOS)
     @State private var store = Store.shared
     #else
     @State private var store = Store()
@@ -27,8 +27,11 @@ import TVCore
         // The app's own defaults domain takes precedence over the global setting.
         UserDefaults.standard.set("WhenScrolling", forKey: "AppleShowScrollBars")
         #endif
-        #if os(iOS)
+        #if os(iOS) || os(tvOS)
+        // The system Now Playing card (Control Center): cover, previous and next, and the pause button.
         _ = MusicRemoteControl.shared
+        #endif
+        #if os(iOS)
         DownloadsLifecycle.install()
         #endif
         SubtitleTranslationSetup.install()
