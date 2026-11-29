@@ -1,0 +1,43 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 1cbff53b..b83b178b 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1484,23 +1484,26 @@ final class TVNavigationUITests: XCTestCase {
+     /// after a failure, so one build and one simulator boot report every result (read them per activity in the log).
+     func testRoundBundle() throws {
+         continueAfterFailure = true
+-        let steps: [(String, () throws -> Void)] = [
+-            ("live-playlist-plays", testLiveTVListsAPlaylistChannelsAndPlaysOne),
+-            ("live-inline-tvbox", testLiveTVListsInlineTVBoxChannels),
+-            ("live-add-txt", testLiveTVAddsATXTPlaylist),
+-            ("live-error", testLiveTVShowsAnErrorForAnUnavailablePlaylist),
+-            ("live-back-while-loading", testBackWhileLiveLoadsClosesThePlayer),
+-            ("source-opens-on-name", testSourcePageOpensOnFirstCoverWithMagnifier),
+-            ("source-switches-from-name", testSourcePageSwitchesSourceFromItsName),
+-            ("player-badges", testPlayerBadgesHaveNoHardwareTagAndEndWithSpeed),
+-        ]
+-        for (name, step) in steps {
++        for name in ["live-playlist-plays", "live-inline-tvbox", "live-add-txt", "live-error", "live-back-while-loading", "source-opens-on-name", "source-switches-from-name", "player-badges"] {
+             XCTContext.runActivity(named: "round-bundle:\(name)") { _ in
+-                do { try step() } catch { XCTFail("\(name) threw \(error)") }
++                do { try self.bundleStep(name) } catch { XCTFail("\(name) threw \(error)") }
+             }
+         }
+     }
+ 
++    private func bundleStep(_ name: String) throws {
++        switch name {
++        case "live-playlist-plays": try testLiveTVListsAPlaylistChannelsAndPlaysOne()
++        case "live-inline-tvbox": try testLiveTVListsInlineTVBoxChannels()
++        case "live-add-txt": try testLiveTVAddsATXTPlaylist()
++        case "live-error": try testLiveTVShowsAnErrorForAnUnavailablePlaylist()
++        case "live-back-while-loading": try testBackWhileLiveLoadsClosesThePlayer()
++        case "source-opens-on-name": try testSourcePageOpensOnFirstCoverWithMagnifier()
++        case "source-switches-from-name": try testSourcePageSwitchesSourceFromItsName()
++        default: try testPlayerBadgesHaveNoHardwareTagAndEndWithSpeed()
++        }
++    }
++
+     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
+         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+     }
