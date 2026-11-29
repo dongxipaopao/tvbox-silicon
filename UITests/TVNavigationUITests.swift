@@ -3,7 +3,14 @@ import XCTest
 
 /// Apple TV navigation with the Siri Remote against Scripts/qa-server.py (Scripts/test-tv-ui.sh).
 final class TVNavigationUITests: XCTestCase {
-    override func setUp() { continueAfterFailure = false }
+    /// Every test starts with the QA server's reports and request counts empty. They used to pile up across the tests of
+    /// one run, so a test that reads song starts or key reports by absolute position saw the previous tests' entries.
+    override func setUp() {
+        continueAfterFailure = false
+        let semaphore = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: URL(string: "http://127.0.0.1:8776/reset-state")!) { _, _, _ in semaphore.signal() }.resume()
+        _ = semaphore.wait(timeout: .now() + 10)
+    }
 
     /// Back on a video page whose details are still loading returns to the source. With nothing
     /// focusable on the page, tvOS used to hand the press to the system, which left the app.

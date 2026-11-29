@@ -133,6 +133,10 @@ class Spider(Spider):
             reports.append(q.get('text',''))
             return self.send({'ok':1})
         if path == '/reports': return self.send(reports)
+        if path == '/reset-state':
+            with lock:
+                reports.clear(); counts.clear()
+            return self.send({'ok':1})
         if path == '/music-ext.js':
             return self.send("""/*!
  * @name QA Fake FM
