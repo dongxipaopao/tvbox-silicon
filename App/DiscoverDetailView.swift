@@ -1353,6 +1353,7 @@ extension DiscoverDetailView {
         .animation(.easeInOut(duration: 0.35), value: tvScrolled)
     }
 
+    @Namespace private var heroFocus
     private var tvHero: some View {
         VStack(alignment: .leading, spacing: 34) {
             Group {
@@ -1367,7 +1368,8 @@ extension DiscoverDetailView {
             }.shadow(color: .black.opacity(0.4), radius: 12)
             HStack(alignment: .top, spacing: 56) {
                 VStack(alignment: .leading, spacing: 14) {
-                    tvPlayButton
+                    // Entering the page lands on Play, not on the synopsis column beside it.
+                    tvPlayButton.prefersDefaultFocus(true, in: heroFocus)
                     HStack(spacing: 7) {
                         if details?.trailer != nil {
                             tvIconButton("play.rectangle", "Trailer", "discover.detail.playTrailer") { trailerShown = true }
@@ -1402,6 +1404,7 @@ extension DiscoverDetailView {
                     if model.loading, details == nil { ProgressView() }
                 }.frame(maxWidth: 1150, alignment: .leading).focusSection()
             }
+            .focusScope(heroFocus)
         }
         .padding(.horizontal, Self.tvGutter)
         .frame(maxWidth: .infinity, minHeight: 950, alignment: .bottomLeading)

@@ -1663,6 +1663,13 @@ final class TVNavigationUITests: XCTestCase {
         XCUIRemote.shared.press(.menu); sleep(2)
         XCTAssertTrue(heart.exists, "Menu did not return to the title page")
     }
+    /// Entering the title page from the sidebar lands on Play (it did before T110; T110 moved it to the synopsis).
+    func testDiscoverEntryFocusIsPlay() throws {
+        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture"])
+        XCTAssertTrue(app.descendants(matching: .any)["discover.detail.favorite"].waitForExistence(timeout: 60), "The title's page did not open")
+        sleep(3); enterContent(app)
+        XCTAssertTrue(focusInfo(app).contains("id=discover.play"), "Entry focus is not Play: \(focusInfo(app))")
+    }
     /// The network-speed badge keeps one width whatever the number or the unit.
     func testSpeedBadgeKeepsOneWidth() throws {
         let app = launch(["-qaSection", "home", "-qaBadgeWidth", "1"])
