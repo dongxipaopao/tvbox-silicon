@@ -2023,17 +2023,35 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertFalse(item("Bilibili").exists, "Bilibili is in the sidebar although it is off by default")
     }
 
-    func testBilibiliEntryShowsInSidebarAndOpens() throws {
+    /// The Bilibili entry, switched on: its category row and a grid of real videos from Bilibili's public interface, no subscription needed.
+    func testBilibiliEntryShowsRealVideos() throws {
         continueAfterFailure = true
-        let app = launch(["-qaSection", "bilibili", "-sectionLayout.hidden", "", "-qaSubscription", "http://127.0.0.1:8776/config.json"])
-        func item(_ label: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch }
-        XCTAssertTrue(item("Music").waitForExistence(timeout: 60), "The sidebar did not load (control: Music)")
-        sleep(20)
-        snap(app, "bilibili-entry-page")
-        let labels = app.descendants(matching: .any).allElementsBoundByIndex.prefix(80).map { $0.label }.filter { !$0.isEmpty }
-        note("bilibili page labels: \(labels)")
-        XCTAssertTrue(item("Bilibili").exists, "Bilibili is not in the sidebar although it was switched on")
-        XCTAssertFalse(shown("Add a subscription to browse Bilibili", in: app).exists, "The Bilibili entry found no Bilibili source")
+        let app = launch(["-qaSection", "bilibili", "-sectionLayout.hidden", "", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json"])
+        let card = app.descendants(matching: .any).matching(identifier: "bilibili.card.0").firstMatch
+        let loaded = card.waitForExistence(timeout: 90)
+        sleep(3)
+        snap(app, "bilibili-entry-grid")
+        let cards = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bilibili.card.'")).allElementsBoundByIndex
+        note("bilibili cards: \(cards.count) titles: \(cards.prefix(6).map { $0.label })")
+        let chips = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bilibili.category.'")).allElementsBoundByIndex
+        note("bilibili categories: \(chips.map { $0.identifier })")
+        XCTAssertTrue(loaded, "No Bilibili video cards loaded")
+        XCTAssertEqual(chips.count, 4, "The category row is not complete")
+    }
+
+    /// Selecting a card plays that video through the player, with Bilibili's own stream.
+    func testBilibiliEntryPlaysSelectedVideo() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "bilibili", "-sectionLayout.hidden", "", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaPlayerReport", "http://127.0.0.1:8776"])
+        let card = app.descendants(matching: .any).matching(identifier: "bilibili.card.0").firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 90), "No Bilibili video cards loaded")
+        sleep(3)
+        XCUIRemote.shared.press(.select)
+        sleep(25)
+        snap(app, "bilibili-entry-after-select")
+        let reports = serverReports()
+        note("bilibili player reports: \(reports)")
+        XCTAssertTrue(reports.contains { $0.contains("start") }, "No playback started after selecting a card")
     }
 
     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {

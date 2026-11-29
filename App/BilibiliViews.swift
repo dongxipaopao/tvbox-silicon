@@ -2160,15 +2160,80 @@ struct BilibiliTVPlateStyle: ButtonStyle {
 #endif
 
 
-/// The Bilibili entry on Apple TV and Mac (Settings > Manage Sections turns it on): the Bilibili source's own page, with its
-/// categories, popular and recommended videos and search, opened straight from the sidebar instead of through Sources.
+/// The Bilibili entry (Settings > Manage Sections turns it on): its own page with a category row on top (recommended,
+/// popular, ranking, subscriptions) and the videos as a card grid, played straight from the card. It reads Bilibili's
+/// public web interface itself, so it needs no subscription. An unofficial viewer, not Bilibili's own client.
 struct BilibiliEntryView: View {
     @Environment(Store.self) private var store
+    @State private var category = BilibiliHome.Category.recommended
+    @State private var videos: [Video] = []
+    @State private var loading = false
+    @State private var failure: String?
+    @State private var opening: String?
+    @State private var token = 0
+
     var body: some View {
-        if let config = store.subscription, let site = config.sites.first(where: \.isBilibili) ?? CloudSources.site(where: \.isBilibili) {
-            SiteView(site: site, origin: config.origin, jarURL: config.spiderURL)
-        } else {
-            Text(L10n.text("Add a subscription to browse Bilibili here.")).font(.title3).foregroundStyle(.secondary).padding()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                ChipRow {
+                    GlassGroup(spacing: 8) {
+                        HStack(spacing: 8) {
+                            ForEach(BilibiliHome.Category.allCases) { item in
+                                Chip(title: item.title, selected: category == item) { if category != item { category = item } }
+                                    .accessibilityIdentifier("bilibili.category.\(item.rawValue)")
+                            }
+                        }
+                    }
+                }
+                if let failure, videos.isEmpty {
+                    ErrorState(title: L10n.text("Couldn't Load Bilibili"), message: failure, details: failure, retry: { Task { await load() } }, busy: loading)
+                } else if videos.isEmpty && loading {
+                    ProgressView().frame(maxWidth: .infinity, minHeight: 240)
+                } else if videos.isEmpty {
+                    EmptyResults(symbol: "film", title: L10n.text("No Videos"), message: L10n.text("Nothing to show here yet."))
+                }
+                LazyVGrid(columns: SiteBrowseView.bilibiliColumns, spacing: Layout.gridRowSpacing) {
+                    ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in
+                        Button { Task { await open(video) } } label: { BilibiliVideoTile(video: video, width: nil) }
+                            .cardButton()
+                            .accessibilityIdentifier("bilibili.card.\(index)")
+                            .accessibilityLabel(video.name)
+                    }
+                }
+                if let opening {
+                    Text(opening).font(.callout).foregroundStyle(.secondary).accessibilityIdentifier("bilibili.status")
+                }
+            }
+            .frame(maxWidth: Layout.maxWidth).frame(maxWidth: .infinity)
+            .padding(.horizontal, Layout.gutter).padding(.vertical, 16)
+        }
+        .screenTitle(L10n.text("Bilibili"))
+        .task(id: category) { await load() }
+    }
+
+    private func load() async {
+        token += 1
+        let mine = token
+        loading = true; failure = nil; videos = []
+        defer { if mine == token { loading = false } }
+        do {
+            let list = try await BilibiliHome.videos(category)
+            guard mine == token else { return }
+            videos = list
+        } catch {
+            guard mine == token else { return }
+            failure = error.localizedDescription
+        }
+    }
+
+    private func open(_ video: Video) async {
+        opening = L10n.text("Opening…")
+        defer { opening = nil }
+        do {
+            store.playing = try await BilibiliHome.channel(bvid: video.id, title: video.name)
+        } catch {
+            opening = error.localizedDescription
+            try? await Task.sleep(for: .seconds(4))
         }
     }
 }
