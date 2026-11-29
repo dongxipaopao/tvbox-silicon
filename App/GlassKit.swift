@@ -27,9 +27,9 @@ extension View {
     /// Apple TV opens the page on its content, with a magnifier at the top right: only pressing it opens the keyboard
     /// (the system search line sat over the keyboard row and pushed the page down). Elsewhere it is `catalogSearchable`.
     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
-    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, onSubmit: @escaping () -> Void = {}) -> some View {
+    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, onSubmit: @escaping () -> Void = {}) -> some View {
         #if os(tvOS)
-        modifier(TVSearchEntry(text: text, prompt: prompt, onSubmit: onSubmit))
+        modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, onSubmit: onSubmit))
         #else
         catalogSearchable(text: text, prompt: prompt)
         #endif
@@ -769,6 +769,8 @@ struct SearchQueryButton: View {
 struct TVSearchEntry: ViewModifier {
     @Binding var text: String
     let prompt: String
+    /// What sits at the top left, on the magnifier's row (a source page's name).
+    var leading: AnyView? = nil
     let onSubmit: () -> Void
     @State private var entering = false
 
@@ -776,6 +778,7 @@ struct TVSearchEntry: ViewModifier {
         content
             .safeAreaInset(edge: .top, spacing: 0) {
                 HStack(spacing: 0) {
+                    if let leading { leading.padding(.leading, Layout.gutter) }
                     Spacer(minLength: 0)
                     Button { entering = true } label: { Image(systemName: "magnifyingglass") }
                         .glassPill()

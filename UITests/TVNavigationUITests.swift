@@ -176,8 +176,20 @@ final class TVNavigationUITests: XCTestCase {
         let focus = focusInfo(app)
         note("Source page focus after entering content: \(focus)")
         snap(app, "source-page-content-focus")
-        XCTAssertTrue(focus.contains("site.firstPoster") || focus.contains("测试影片 01"), "Focus is not the first cover: \(focus)")
+        XCTAssertTrue(focus.contains("site.switcher"), "Focus is not the source name: \(focus)")
         XCTAssertEqual(app.keyboards.count, 0, "The keyboard is up after entering the content")
+        // The name and the magnifier share the top row: the same height, the name at the left, the magnifier at the right.
+        let name = app.buttons["site.switcher"]
+        XCTAssertEqual(name.frame.midY, entry.frame.midY, accuracy: 6, "The source name and the magnifier are not on one row: \(name.frame) \(entry.frame)")
+        XCTAssertLessThan(name.frame.maxX, entry.frame.minX, "The source name is not left of the magnifier")
+        XCUIRemote.shared.press(.right); sleep(1)
+        XCTAssertTrue(entry.hasFocus, "Right from the source name did not reach the magnifier: \(focusInfo(app))")
+        XCUIRemote.shared.press(.left); sleep(1)
+        XCTAssertTrue(name.hasFocus, "Left from the magnifier did not return to the source name: \(focusInfo(app))")
+        XCUIRemote.shared.press(.down); sleep(2)
+        XCTAssertTrue(focusInfo(app).contains("site.firstPoster") || shown("测试影片 01", in: app).hasFocus, "Down from the source name did not reach the first cover: \(focusInfo(app))")
+        XCUIRemote.shared.press(.up); sleep(1)
+        XCTAssertTrue(name.hasFocus, "Up from the first cover did not return to the source name: \(focusInfo(app))")
         let remote = XCUIRemote.shared
         for _ in 0..<6 where !entry.hasFocus { remote.press(.up); sleep(1) }
         snap(app, "source-page-magnifier-focused")
@@ -1137,7 +1149,7 @@ final class TVNavigationUITests: XCTestCase {
         enterContent(app)
         note("source page after Right: \(focusInfo(app)) firstPoster=\(describe(firstPoster))")
         snap(app, "source-page-content-focus")
-        XCTAssertTrue(focusInfo(app).contains("site.firstPoster") || firstPoster.hasFocus, "Right did not land on the first poster: \(focusInfo(app))")
+        XCTAssertTrue(switcher.hasFocus, "Right did not land on the source name: \(focusInfo(app))")
         XCTAssertFalse(app.buttons["search.entry"].hasFocus, "The source page opened on the magnifier")
         trace(app, switcher, "source page")
         note("switcher focus attempt: \(focusInfo(app))")

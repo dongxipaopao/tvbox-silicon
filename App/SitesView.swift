@@ -1263,6 +1263,29 @@ struct SiteBrowseView: View {
     /// Apple TV opens on the first cover (`.defaultFocus`), not the source's name above it.
     @FocusState private var tvFocus: String?
     #endif
+    #if os(tvOS)
+    /// The source's name with its down arrow, on the magnifier's row at the top: the page opens focused on it.
+    @ViewBuilder private var tvSourceTitle: some View {
+        if folder == nil, !isBilibiliSpace {
+            if switcher != nil, !showsBilibiliTVSpace {
+                Button { switching = true } label: {
+                    HStack(spacing: 10) {
+                        Text(site.name).lineLimit(1)
+                        Image(systemName: "chevron.down").font(.system(size: 22, weight: .semibold))
+                    }.font(.system(size: 30, weight: .semibold))
+                }
+                .glassPill()
+                .focused($tvFocus, equals: "site.switcher")
+                .accessibilityLabel(L10n.text("Switch Source"))
+                .accessibilityValue(site.name)
+                .accessibilityIdentifier("site.switcher")
+            } else {
+                Text(site.name).font(.system(size: 30, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+    }
+    private var tvOpensOnSwitcher: Bool { folder == nil && !isBilibiliSpace && switcher != nil && !showsBilibiliTVSpace }
+    #endif
     let origin: URL
     let jarURL: URL?
     var initialQuery: String = ""
@@ -1326,25 +1349,6 @@ struct SiteBrowseView: View {
                                 startRequest { await browser.load(.list(category: id, query: "", page: 1), client: client) }
                             }
                         }
-                        #if os(tvOS)
-                        // The source's name sits with its categories instead of in a bar pinned over the search field.
-                        if folder == nil, !isBilibiliSpace {
-                            if switcher != nil, !showsBilibiliTVSpace {
-                                Button { switching = true } label: {
-                                    HStack(spacing: 10) {
-                                        Text(site.name).lineLimit(1)
-                                        Image(systemName: "chevron.down").font(.system(size: 22, weight: .semibold))
-                                    }.font(.system(size: 30, weight: .semibold))
-                                }
-                                .glassPill()
-                                .accessibilityLabel(L10n.text("Switch Source"))
-                                .accessibilityValue(site.name)
-                                .accessibilityIdentifier("site.switcher")
-                            } else {
-                                Text(site.name).font(.system(size: 30, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                        }
-                        #endif
                         if !browser.categories.isEmpty { categoryBar } else if initialLoading && folder == nil { ChipSkeletonRow() }
                         if browser.query.isEmpty, let current = browser.categories.first(where: { $0.id == browser.category }), !current.filters.isEmpty {
                             CategoryFilterBar(filters: current.filters, choices: browser.filters) { choices in
@@ -1414,12 +1418,12 @@ struct SiteBrowseView: View {
                     }.pageContainer()
                 }
                 #if os(tvOS)
-                .defaultFocus($tvFocus, "site.firstPoster")
+                .defaultFocus($tvFocus, tvOpensOnSwitcher ? "site.switcher" : "site.firstPoster")
                 // Opens on the first cover; only the magnifier brings up the keyboard.
                 .tvSearchEntry(text: Binding(get: { query }, set: { value in
                     query = value
                     if value.isEmpty && !browser.query.isEmpty { startRequest { await home() } }
-                }), prompt: L10n.text("Search videos")) { startRequest { await search() } }
+                }), prompt: L10n.text("Search videos"), leading: AnyView(tvSourceTitle)) { startRequest { await search() } }
                 #else
                 .catalogSearchable(text: Binding(get: { query }, set: { value in
                     query = value
