@@ -1661,7 +1661,7 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertTrue(reached, "Right from the heart never reached the synopsis: \(focusInfo(app))")
         XCUIRemote.shared.press(.select)
         XCTAssertTrue(app.descendants(matching: .any)["discover.detail.overviewScreen"].waitForExistence(timeout: 15), "The synopsis did not open the full text")
-        sleep(1); snap(app, "synopsis-open")
+        sleep(5); snap(app, "synopsis-open-settled")
         XCUIRemote.shared.press(.menu); sleep(2)
         XCTAssertTrue(heart.exists, "Menu did not return to the title page")
     }
