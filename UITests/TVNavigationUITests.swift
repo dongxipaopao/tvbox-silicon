@@ -1485,9 +1485,11 @@ final class TVNavigationUITests: XCTestCase {
     func testRoundBundle() throws {
         continueAfterFailure = true
         for name in ["live-playlist-plays", "live-inline-tvbox", "live-add-txt", "live-error", "live-back-while-loading", "source-opens-on-name", "source-switches-from-name", "player-badges"] {
-            XCTContext.runActivity(named: "round-bundle:\(name)") { _ in
-                do { try self.bundleStep(name) } catch { XCTFail("\(name) threw \(error)") }
-            }
+            let before = testRun?.failureCount ?? 0
+            print("ROUND-BUNDLE START \(name)")
+            do { try bundleStep(name) } catch { XCTFail("\(name) threw \(error)") }
+            let failed = (testRun?.failureCount ?? 0) > before
+            print("ROUND-BUNDLE \(failed ? "FAIL" : "PASS") \(name)")
         }
     }
 
