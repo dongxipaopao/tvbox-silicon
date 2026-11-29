@@ -258,6 +258,9 @@ struct LiveRail: View {
         .ignoresSafeArea()
         .onAppear { if let id = store.playing?.id { focus = "c:" + id } }
         .onExitCommand(perform: close)
+        #if DEBUG
+        .onChange(of: focus) { _, new in qaPlayerPost("rail focus=\(new ?? "nil")") }
+        #endif
         // Right goes to the category list and Left back to the channels, by name: the focus engine alone left focus on nothing here.
         .onMoveCommand { direction in
             #if DEBUG

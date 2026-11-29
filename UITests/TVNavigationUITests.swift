@@ -1608,6 +1608,7 @@ final class TVNavigationUITests: XCTestCase {
         snap(app, "live-rail-categories")
         let group = app.descendants(matching: .any).matching(identifier: "live.rail.group").firstMatch
         note("after Right: group exists=\(group.exists) hasFocus=\(group.hasFocus) focus=\(focusInfo(app))")
+        note("rail reports: \(serverReports().filter { $0.hasPrefix("rail ") || $0.hasPrefix("focus ") || $0.hasPrefix("press ") || $0.hasPrefix("gesture ") })")
         XCTAssertTrue(group.hasFocus, "Right did not move to the category list")
         XCTAssertEqual(now.label, before, "Right changed the channel")
         XCUIRemote.shared.press(.left); sleep(2)
