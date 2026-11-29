@@ -43,6 +43,9 @@ struct PlaybackView: View {
     @State private var playbackSpeed: Float = 1
     @State private var fillsScreen = false
     @State private var transportBar = TransportBarVisibility()
+    /// Live TV: the channel and category lists on the right, and the name shown for a moment after Up or Down changes channel.
+    @State private var liveRail = false
+    @State private var liveToast: String?
     #endif
     #if os(macOS)
     @State private var importsSubtitleFile = false
@@ -88,8 +91,25 @@ struct PlaybackView: View {
                                  doubleDown: store.step(back: false, from: channel, session: session).map { step in { step.go() } },
                                  doubleRight: store.catalog(for: channel).map { _ in { [channel] in store.switchToNextLine(from: channel) } },
                                  transportBar: transportBar,
+                                 liveStep: session.isLive && !store.liveAll.isEmpty && !liveRail ? { store.stepLive($0) } : nil,
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
                     .onAppear { playbackSpeed = session.player.defaultRate }
+                    .onChange(of: transportBar.visible) { _, visible in
+                        if visible, session.isLive, !store.liveAll.isEmpty { liveRail = true }
+                    }
+                    .onChange(of: channel.id) { _, _ in
+                        guard session.isLive || !store.liveAll.isEmpty else { return }
+                        liveToast = channel.name
+                        Task { try? await Task.sleep(for: .seconds(3)); if liveToast == channel.name { liveToast = nil } }
+                    }
+                if liveRail, !store.liveAll.isEmpty { LiveRail(close: { liveRail = false }).environment(store) }
+                if let liveToast, !liveRail {
+                    Text(liveToast).font(.title3).padding(.horizontal, 28).padding(.vertical, 14)
+                        .background(.black.opacity(0.7), in: Capsule()).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(80)
+                        .accessibilityElement(children: .ignore).accessibilityLabel(liveToast).accessibilityIdentifier("live.toast")
+                        .allowsHitTesting(false)
+                }
             }
             // Until the picture starts, AVKit's player keeps the Back press to itself, so a stream that never
             // loads (a dead live channel) left no way out but quitting the app. This takes focus and closes instead.
@@ -725,7 +745,15 @@ private final class TitleSafePlayerController: AVPlayerViewController {
     /// recognizer sees the press (QA: no recognizer fired). The move is
     /// refused while the bar is hidden and the press goes on to the recognizers; with the bar showing it moves focus as usual.
     var barVisible: () -> Bool = { true }
+    /// A live channel list is known: with the bar hidden, Up and Down belong to the channel step too.
+    var stepsChannels: () -> Bool = { false }
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        if context.focusHeading.contains(.up), stepsChannels(), !barVisible() {
+            #if DEBUG
+            qaPlayerPost("focus up refused (live, bar hidden)")
+            #endif
+            return false
+        }
         if context.focusHeading.contains(.down), !barVisible() {
             #if DEBUG
             qaPlayerPost("focus down refused (bar hidden)")
@@ -736,7 +764,7 @@ private final class TitleSafePlayerController: AVPlayerViewController {
     }
     #if DEBUG
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        for press in presses where press.type == .downArrow || press.type == .rightArrow { qaPlayerPost("press \(press.type == .downArrow ? "down" : "right") began") }
+        for press in presses where press.type == .downArrow || press.type == .rightArrow || press.type == .upArrow { qaPlayerPost("press \(press.type == .downArrow ? "down" : press.type == .upArrow ? "up" : "right") began") }
         super.pressesBegan(presses, with: event)
     }
     #endif
@@ -820,6 +848,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
     /// Double-click Down and Right on the remote: the next episode, and the video's next line.
     var doubleDown: (@MainActor () -> Void)? = nil
     var doubleRight: (@MainActor () -> Void)? = nil
+    /// Live TV: Up (-1) and Down (+1) with the bar hidden change channel; nil when there is no list to step through.
+    var liveStep: (@MainActor (Int) -> Void)? = nil
     /// Told when AVKit shows or hides the transport bar, for `titleRow`.
     var transportBar: TransportBarVisibility? = nil
     /// The title's logo and the video's tags, over the transport bar while it shows (#758).
@@ -839,6 +869,17 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         let back = UITapGestureRecognizer()
         let down = UITapGestureRecognizer(), right = UITapGestureRecognizer()
         var onDoubleDown: (@MainActor () -> Void)?, onDoubleRight: (@MainActor () -> Void)?
+        var onLiveStep: (@MainActor (Int) -> Void)?
+        let stepUp = UITapGestureRecognizer(), stepDown = UITapGestureRecognizer()
+        @objc private func pressedStepUp() { liveStepped(-1) }
+        @objc private func pressedStepDown() { liveStepped(1) }
+        private func liveStepped(_ delta: Int) {
+            let hidden = transportBar?.visible != true
+            #if DEBUG
+            qaPlayerPost("gesture live step \(delta) handler=\(onLiveStep != nil) barHidden=\(hidden)")
+            #endif
+            if hidden { onLiveStep?(delta) }
+        }
         @objc private func pressedDoubleDown() {
             #if DEBUG
             qaPlayerPost("gesture down2 handler=\(onDoubleDown != nil)")
@@ -914,6 +955,11 @@ private struct NativePlayerView: UIViewControllerRepresentable {
                 recognizer.delegate = self
                 recognizer.addTarget(self, action: action)
             }
+            for (recognizer, type, action) in [(stepUp, UIPress.PressType.upArrow, #selector(pressedStepUp)), (stepDown, .downArrow, #selector(pressedStepDown))] {
+                recognizer.allowedPressTypes = [NSNumber(value: type.rawValue)]
+                recognizer.delegate = self
+                recognizer.addTarget(self, action: action)
+            }
             swipeRight.direction = .right; swipeLeft.direction = .left
             for swipe in [swipeRight, swipeLeft] {
                 swipe.delegate = self; swipe.addTarget(self, action: #selector(swiped))
@@ -953,6 +999,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         controller.view.addGestureRecognizer(context.coordinator.back)
         controller.view.addGestureRecognizer(context.coordinator.down)
         controller.view.addGestureRecognizer(context.coordinator.right)
+        controller.view.addGestureRecognizer(context.coordinator.stepUp)
+        controller.view.addGestureRecognizer(context.coordinator.stepDown)
         controller.view.addGestureRecognizer(context.coordinator.swipeRight)
         controller.view.addGestureRecognizer(context.coordinator.swipeLeft)
         #if DEBUG
@@ -972,6 +1020,9 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         context.coordinator.swipeRight.isEnabled = !live; context.coordinator.swipeLeft.isEnabled = !live
         context.coordinator.onDoubleDown = doubleDown; context.coordinator.onDoubleRight = doubleRight
         context.coordinator.down.isEnabled = false; context.coordinator.right.isEnabled = doubleRight != nil
+        context.coordinator.onLiveStep = liveStep
+        context.coordinator.stepUp.isEnabled = liveStep != nil; context.coordinator.stepDown.isEnabled = liveStep != nil
+        (controller as? TitleSafePlayerController)?.stepsChannels = { liveStep != nil }
         context.coordinator.back.isEnabled = exitWhileWaiting != nil
         // The episodes and the chapters are tabs in the info panel (swipe down), beside the video's own info.
         let listed = "\(chapters.map(\.start)):\(episodes?.key ?? ""):\(channels?.key ?? "")"

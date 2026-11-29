@@ -54,6 +54,18 @@ import TVCore
     /// iPhone and iPad that alert closed the Add Subscription sheet over it and took the viewer out of the form (#357).
     var importError: String?
     var notice: String?
+    /// The live playlist the playing channel was picked from, and the group shown: the remote's Up and Down step through it.
+    var liveAll: [Channel] = []
+    var liveGroup: String?
+    var liveList: [Channel] { liveGroup == nil ? liveAll : liveAll.filter { $0.group == liveGroup } }
+    /// Moves the live player to the neighbouring channel of `liveList`, wrapping at both ends.
+    func stepLive(_ delta: Int) {
+        let list = liveList
+        guard !list.isEmpty else { return }
+        let index = playing.flatMap { current in list.firstIndex { $0.id == current.id } }
+        let next = index.map { ($0 + delta + list.count) % list.count } ?? 0
+        playing = list[next]
+    }
     var playing: Channel? {
         // An episode of a listening source (audiobooks, radio, songs) plays in the music player instead (#289).
         didSet {

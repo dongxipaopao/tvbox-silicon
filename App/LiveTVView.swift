@@ -152,7 +152,7 @@ struct LiveChannelsView: View {
                         .accessibilityIdentifier("live.count")
                     LazyVGrid(columns: Layout.cardColumns, spacing: Layout.cardSpacing) {
                         ForEach(filtered) { channel in
-                            Button { store.playing = channel } label: { LiveChannelTile(channel: channel) }
+                            Button { store.liveAll = channels; store.liveGroup = group; store.playing = channel } label: { LiveChannelTile(channel: channel) }
                                 .tileButton().accessibilityIdentifier("live.channel")
                                 .focused($focusedChannel, equals: channel.id)
                         }
@@ -201,3 +201,63 @@ struct LiveChannelTile: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+#if os(tvOS)
+/// While a live channel plays: the channel list on the right of the picture, and the categories to its right. Opened by the
+/// centre click that shows the transport bar. Up, Down, Left and Right move inside the lists (they never change channel
+/// here); Select on a channel plays it; Menu closes the lists.
+struct LiveRail: View {
+    @Environment(Store.self) private var store
+    let close: () -> Void
+    @FocusState private var focus: String?
+
+    private var groups: [String] {
+        var seen = Set<String>()
+        return store.liveAll.map(\.group).filter { seen.insert($0).inserted }
+    }
+    var body: some View {
+        HStack(spacing: 0) {
+            Spacer()
+            VStack(alignment: .leading, spacing: 14) {
+                Text(store.playing?.name ?? "").font(.headline).lineLimit(1).accessibilityIdentifier("live.rail.now")
+                HStack(alignment: .top, spacing: 24) {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 8) {
+                                ForEach(store.liveList) { channel in
+                                    Button { store.playing = channel } label: {
+                                        HStack {
+                                            Text(channel.name).lineLimit(1)
+                                            Spacer(minLength: 8)
+                                            if channel.id == store.playing?.id { Image(systemName: "play.fill") }
+                                        }.frame(width: 520, alignment: .leading)
+                                    }
+                                    .accessibilityIdentifier("live.rail.channel")
+                                    .focused($focus, equals: "c:" + channel.id).id(channel.id)
+                                }
+                            }
+                        }
+                        .onAppear { if let id = store.playing?.id { proxy.scrollTo(id, anchor: .center) } }
+                    }.frame(width: 560).tvFocusSection()
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 8) {
+                            Button { store.liveGroup = nil } label: { Text(L10n.text("All")).frame(width: 260, alignment: .leading) }
+                                .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:")
+                            ForEach(groups, id: \.self) { name in
+                                Button { store.liveGroup = name } label: { Text(name.isEmpty ? L10n.text("Ungrouped") : name).lineLimit(1).frame(width: 260, alignment: .leading) }
+                                    .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:" + name)
+                            }
+                        }
+                    }.frame(width: 300).tvFocusSection()
+                }
+            }
+            .padding(30)
+            .frame(maxHeight: .infinity)
+            .background(Color.black.opacity(0.7))
+        }
+        .ignoresSafeArea()
+        .onAppear { if let id = store.playing?.id { focus = "c:" + id } }
+        .onExitCommand(perform: close)
+    }
+}
+#endif

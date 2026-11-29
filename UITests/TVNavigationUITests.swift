@@ -1557,6 +1557,43 @@ final class TVNavigationUITests: XCTestCase {
         note("player open=\(player.exists); focus=\(focusInfo(app))")
         XCTAssertTrue(player.exists, "Selecting the channel did not open the player")
     }
+    /// Live TV remote: Up/Down change channel with the bar hidden; centre click opens the lists on the right, where
+    /// the directions move inside the lists and never change channel; Menu closes them.
+    func testLiveTVUpDownStepsAndCentreClickShowsRail() throws {
+        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json"])
+        playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
+        sleep(6)
+        let toast = app.descendants(matching: .any)["live.toast"].firstMatch
+        XCUIRemote.shared.press(.down); sleep(3)
+        snap(app, "live-after-down")
+        note("after Down: toast exists=\(toast.exists) label=\(toast.exists ? toast.label : "-")")
+        XCTAssertTrue(toast.exists && toast.label.contains("02"), "Down did not change to channel 02: toast exists=\(toast.exists)")
+        XCUIRemote.shared.press(.up); sleep(3)
+        note("after Up: toast exists=\(toast.exists) label=\(toast.exists ? toast.label : "-")")
+        XCTAssertTrue(toast.exists && toast.label.contains("01"), "Up did not return to channel 01: toast exists=\(toast.exists)")
+        sleep(4)
+        XCUIRemote.shared.press(.select); sleep(3)
+        snap(app, "live-rail-open")
+        let now = app.descendants(matching: .any)["live.rail.now"].firstMatch
+        XCTAssertTrue(now.waitForExistence(timeout: 5), "Select did not open the channel list on the right")
+        let before = now.label
+        let channels = app.descendants(matching: .any).matching(identifier: "live.rail.channel")
+        note("rail: now=\(before) channelRows=\(channels.count) focus=\(focusInfo(app))")
+        XCUIRemote.shared.press(.down); sleep(2)
+        XCUIRemote.shared.press(.down); sleep(2)
+        snap(app, "live-rail-after-downs")
+        XCTAssertEqual(now.label, before, "Down inside the list changed the channel")
+        XCUIRemote.shared.press(.right); sleep(2)
+        snap(app, "live-rail-categories")
+        let group = app.descendants(matching: .any).matching(identifier: "live.rail.group").firstMatch
+        note("after Right: group exists=\(group.exists) hasFocus=\(group.hasFocus) focus=\(focusInfo(app))")
+        XCTAssertTrue(group.hasFocus, "Right did not move to the category list")
+        XCTAssertEqual(now.label, before, "Right changed the channel")
+        XCUIRemote.shared.press(.menu); sleep(3)
+        snap(app, "live-rail-closed")
+        note("after Menu: rail exists=\(now.exists); player exists=\(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists)")
+        XCTAssertFalse(now.exists, "Menu did not close the lists")
+    }
     func testLiveTVShowsAnErrorForAnUnavailablePlaylist() throws {
         let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaLiveAdd", "http://127.0.0.1:8776/failure.m3u"])
         XCTAssertTrue(shown("测试频道", in: app).waitForExistence(timeout: 60), "The loaded playlist (control) is missing")
