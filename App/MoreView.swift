@@ -84,6 +84,7 @@ extension AppSection {
         case .discover: Color(red: 0.43, green: 0.48, blue: 1.0)
         case .music, .nowPlaying: Color(red: 1.0, green: 0.34, blue: 0.56)
         case .search: Color(red: 0.36, green: 0.60, blue: 1.0)
+        case .live: Color(red: 0.95, green: 0.30, blue: 0.30)
         case .sites: Color(red: 0.60, green: 0.46, blue: 1.0)
         case .bilibili: Color(red: 0.98, green: 0.45, blue: 0.62)
         case .history: Brand.amber
