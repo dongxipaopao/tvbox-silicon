@@ -62,10 +62,13 @@ private final class MusicPlayerController: AVPlayerViewController {
     }
 }
 
-/// Up/Down song change while the bar is hidden is OFF: no run has shown it working, and it must not touch the remote until it
-/// does. The code stays for repair; `-musicUpDownSongChange YES` (or that defaults key) switches it on for a test.
+/// Up/Down song change while the bar is hidden is ON by default (the previous song, the next song). `-musicUpDownSongChange NO`
+/// (or that defaults key) switches it off, which the tests use as a negative control.
 enum MusicUpDownSongChange {
-    static var enabled: Bool { UserDefaults.standard.bool(forKey: "musicUpDownSongChange") }
+    static var enabled: Bool {
+        let d = UserDefaults.standard
+        return d.object(forKey: "musicUpDownSongChange") == nil ? true : d.bool(forKey: "musicUpDownSongChange")
+    }
 }
 
 private struct MusicNativePlayer: UIViewControllerRepresentable {
