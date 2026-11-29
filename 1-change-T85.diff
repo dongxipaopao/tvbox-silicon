@@ -1,0 +1,13 @@
+diff --git a/App/MusicTVScreen.swift b/App/MusicTVScreen.swift
+index 9b99a460..9d536cd7 100644
+--- a/App/MusicTVScreen.swift
++++ b/App/MusicTVScreen.swift
+@@ -83,8 +83,6 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+         let controller = MusicPlayerController()
+         controller.player = store.music.player
+         controller.delegate = context.coordinator
+-        // MusicRemoteControl publishes the song, its cover and previous/next; AVKit would replace them with its own skip buttons.
+-        controller.updatesNowPlayingInfoCenter = false
+         context.coordinator.store = store
+         for recognizer in [context.coordinator.up, context.coordinator.down] {
+             recognizer.cancelsTouchesInView = true
