@@ -1373,6 +1373,9 @@ extension DiscoverDetailView {
                             tvIconButton("play.rectangle", "Trailer", "discover.detail.playTrailer") { trailerShown = true }
                         }
                         tvIconButton("text.alignleft", "Overview", "discover.detail.overview") { tvOverviewShown = true }
+                        let saved = store.favorites.contains(followItem)
+                        tvIconButton(saved ? "heart.fill" : "heart", saved ? "Remove from Favorites" : "Add to Favorites",
+                                     "discover.detail.favorite") { store.favorites.toggle(followItem) }
                         if item.mediaType == .tv {
                             let following = store.followedShows.contains(item.id)
                             tvIconButton(following ? "calendar.badge.checkmark" : "calendar.badge.plus", following ? "Unfollow Show" : "Follow Show",

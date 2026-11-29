@@ -16,7 +16,7 @@ struct FavoritesView: View {
     }
     var body: some View {
         Group {
-            if favoriteKinds.isEmpty {
+            if favoriteKinds.isEmpty && store.favorites.discoverTitles.isEmpty {
                 EmptyPage(symbol: AppSection.favorites.icon, title: L10n.text("No Favorites Yet"),
                           message: L10n.text("Save a video, an episode, a song, or a cloud file with the heart."),
                           action: AppSection.discover.title, actionSymbol: AppSection.discover.icon, perform: { store.section = .discover })
@@ -27,7 +27,8 @@ struct FavoritesView: View {
                             StatusNotice(text: L10n.text("Unable to save favorites: %@", error))
                         }
                         if favoriteKinds.count > 1 { filterBar }
-                                        if shows(.video) { filmSection }
+                        if filter == nil, !store.favorites.discoverTitles.isEmpty { discoverSection }
+                        if shows(.video) { filmSection }
                         if shows(.episode) { episodeSection }
                         if shows(.music) { musicSection }
                         if shows(.cloud) { cloudSection }
@@ -72,6 +73,27 @@ struct FavoritesView: View {
             LazyVGrid(columns: Layout.posterColumns, spacing: Layout.gridRowSpacing) {
                 ForEach(store.favorites.items(.video)) { item in
                     if case .video(let video) = item { FavoriteFilmCard(video: video) }
+                }
+            }
+        }
+        .tvFocusSection()
+    }
+
+    /// Titles saved with the heart on a Discover page; opening one shows that page again.
+    private var discoverSection: some View {
+        VStack(alignment: .leading, spacing: Layout.headerSpacing) {
+            SectionHeader(title: L10n.text("Discover Titles"))
+            LazyVGrid(columns: Layout.posterColumns, spacing: Layout.gridRowSpacing) {
+                ForEach(store.favorites.discoverTitles) { title in
+                    RouteLink { DiscoverDetailView(item: title) } label: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            PosterImage(url: title.poster).aspectRatio(2 / 3, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 12))
+                            Text(title.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                        }
+                    }
+                    .cardButton()
+                    .contextMenu { Button(L10n.text("Remove from Favorites")) { store.favorites.toggle(title) } }
+                    .accessibilityIdentifier("favorites.discover.\(title.key)")
                 }
             }
         }

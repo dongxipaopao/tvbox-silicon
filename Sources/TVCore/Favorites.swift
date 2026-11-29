@@ -158,6 +158,10 @@ struct FavoriteDocument: Codable {
     /// case would make an older build, or another device on one, fail to read the whole list.
     public private(set) var musicCollections: [MusicCollection] = []
     private static let collectionsKey = "favoriteMusicCollections"
+    /// Discover (TMDB) titles saved with the heart on their page, newest first. Kept apart from `items` for the same
+    /// reason: they have no source video, and a new `FavoriteItem` case would stop an older build reading the list.
+    public private(set) var discoverTitles: [TMDBCatalog.Item] = []
+    private static let discoverKey = "favoriteDiscoverTitles"
     /// Called after the viewer changes the list (not after `adopt`), for iCloud sync.
     @ObservationIgnored public var onChange: (@MainActor () -> Void)?
 
@@ -165,6 +169,9 @@ struct FavoriteDocument: Codable {
         self.defaults = defaults
         if let data = defaults.data(forKey: Self.collectionsKey), let saved = try? JSONDecoder().decode([MusicCollection].self, from: data) {
             musicCollections = saved
+        }
+        if let data = defaults.data(forKey: Self.discoverKey), let saved = try? JSONDecoder().decode([TMDBCatalog.Item].self, from: data) {
+            discoverTitles = saved
         }
         var migrated = false
         if let data = defaults.data(forKey: Self.storageKey) {
@@ -266,6 +273,15 @@ struct FavoriteDocument: Codable {
         if let index = musicCollections.firstIndex(where: { $0.id == collection.id }) { musicCollections.remove(at: index) }
         else { musicCollections.insert(collection, at: 0) }
         if let data = try? JSONEncoder().encode(musicCollections) { defaults.set(data, forKey: Self.collectionsKey) }
+    }
+
+    public func contains(_ title: TMDBCatalog.Item) -> Bool { discoverTitles.contains { $0.key == title.key } }
+
+    /// Saves a Discover title, to the top, or removes it.
+    public func toggle(_ title: TMDBCatalog.Item) {
+        if let index = discoverTitles.firstIndex(where: { $0.key == title.key }) { discoverTitles.remove(at: index) }
+        else { discoverTitles.insert(title, at: 0) }
+        if let data = try? JSONEncoder().encode(discoverTitles) { defaults.set(data, forKey: Self.discoverKey) }
     }
 
     private func persist() {

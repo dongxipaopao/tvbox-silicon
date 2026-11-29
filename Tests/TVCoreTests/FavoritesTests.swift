@@ -211,3 +211,20 @@ private func episode(_ id: String, flag: String, name: String, episodeID: String
     #expect(Favorites(defaults: defaults).musicCollections.map(\.id) == [playlist.id])
     #expect(!Favorites(defaults: defaults).contains(album))
 }
+
+@Test @MainActor func discoverTitlesAreSavedNewestFirstAndSurviveReopening() throws {
+    let suite = "favorites." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    func title(_ id: Int, _ type: TMDBMatch.MediaType) -> TMDBCatalog.Item {
+        TMDBCatalog.Item(id: id, mediaType: type, name: "T\(id)", originalName: "T\(id)", year: 2024, overview: "", poster: nil, backdrop: nil, rating: nil, genreIDs: [])
+    }
+    let favorites = Favorites(defaults: defaults)
+    favorites.toggle(title(1, .movie)); favorites.toggle(title(1, .tv)); favorites.toggle(title(2, .movie))
+    #expect(favorites.discoverTitles.map(\.key) == ["movie:2", "tv:1", "movie:1"])
+    #expect(favorites.contains(title(1, .movie)) && favorites.listed.isEmpty)
+    #expect(Favorites(defaults: defaults).discoverTitles.map(\.key) == ["movie:2", "tv:1", "movie:1"])
+    favorites.toggle(title(1, .tv))
+    #expect(!favorites.contains(title(1, .tv)) && favorites.contains(title(1, .movie)))
+    #expect(Favorites(defaults: defaults).discoverTitles.map(\.key) == ["movie:2", "movie:1"])
+}
