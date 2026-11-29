@@ -45,7 +45,6 @@ struct PlaybackView: View {
     @State private var transportBar = TransportBarVisibility()
     /// Live TV: the channel and category lists on the right, and the name shown for a moment after Up or Down changes channel.
     @State private var liveRail = false
-    @State private var liveToast: String?
     /// A live-playlist channel (the playlist it was picked from is known). `PlaybackSession.isLive` is not used: this app
     /// opens every stream as non-live.
     private var liveListed: Bool { channel.historyContext == nil && store.liveAll.contains { $0.id == channel.id } }
@@ -98,13 +97,8 @@ struct PlaybackView: View {
                                  transportBar: transportBar,
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
                     .onAppear { playbackSpeed = session.player.defaultRate }
-                    .onChange(of: channel.id) { _, _ in
-                        guard liveListed else { return }
-                        liveToast = channel.name
-                        Task { try? await Task.sleep(for: .seconds(3)); if liveToast == channel.name { liveToast = nil } }
-                    }
                 if liveRail, liveListed { LiveRail(close: { liveRail = false }).environment(store) }
-                if let liveToast, !liveRail {
+                if let liveToast = store.liveToast, !liveRail {
                     Text(liveToast).font(.title3).padding(.horizontal, 28).padding(.vertical, 14)
                         .background(.black.opacity(0.7), in: Capsule()).foregroundStyle(.white)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(80)

@@ -65,7 +65,13 @@ import TVCore
         let index = playing.flatMap { current in list.firstIndex { $0.id == current.id } }
         let next = index.map { ($0 + delta + list.count) % list.count } ?? 0
         playing = list[next]
+        // The player view is rebuilt for the new channel, so the name is kept here, not in the view.
+        let name = list[next].name
+        liveToast = name
+        Task { try? await Task.sleep(for: .seconds(3)); if liveToast == name { liveToast = nil } }
     }
+    /// The channel name shown for a moment after Up or Down changes the live channel.
+    var liveToast: String?
     var playing: Channel? {
         // An episode of a listening source (audiobooks, radio, songs) plays in the music player instead (#289).
         didSet {
