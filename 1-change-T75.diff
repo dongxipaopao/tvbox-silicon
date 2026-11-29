@@ -1,0 +1,204 @@
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index d7d85d01..3fcc21b0 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -2192,7 +2192,7 @@ struct PlaybackInfoPanel: View {
+ }
+ 
+ #if !os(macOS)
+-/// The video's tags over the seek bar, as MiraPlay shows them: "HW  H265  HDR10  4K  24FPS" (#520, #519). Plain
++/// The video's tags over the seek bar, as MiraPlay shows them: "H265  HDR10  4K  24FPS  ↓2.4MB/s" (#520, #519). Plain
+ /// white type on the controls' scrim, read once a second while the controls show. On iPhone a tap shows the full info
+ /// panel (the bitrate, the sound and the download speed) or hides it; on Apple TV they only show (#758).
+ struct PlaybackBadges: View {
+@@ -2202,6 +2202,7 @@ struct PlaybackBadges: View {
+     var action: (() -> Void)? = nil
+     @State private var sampler = PlaybackInfoSampler()
+     @State private var badges: [String] = []
++    @State private var kinds: [PlaybackInfo.BadgeKind] = []
+ 
+     var body: some View {
+         content
+@@ -2209,7 +2210,7 @@ struct PlaybackBadges: View {
+             .animation(.smooth(duration: 0.25), value: badges)
+             .task(id: active) {
+                 while active && !Task.isCancelled {
+-                    if let info = await sampler.sample(session), info.badges != badges { badges = info.badges }
++                    if let info = await sampler.sample(session), info.badges != badges { badges = info.badges; kinds = info.taggedBadges.map(\.kind) }
+                     try? await Task.sleep(for: .seconds(1))
+                 }
+             }
+@@ -2232,16 +2233,37 @@ struct PlaybackBadges: View {
+     }
+ 
+     private var tags: some View {
+-        HStack(spacing: Metrics.spacing) { ForEach(badges, id: \.self) { Text($0) } }
+-            .font(.system(size: Metrics.font, weight: .semibold)).monospacedDigit()
+-            .shadow(color: .black.opacity(0.6), radius: 3)
++        HStack(spacing: Metrics.spacing) {
++            ForEach(Array(badges.enumerated()), id: \.offset) { index, tag in
++                let kind = index < kinds.count ? kinds[index] : .bitrate
++                let tint = Self.tint(kind)
++                Text(tag)
++                    .foregroundStyle(tint == nil ? Color.white : Color.black.opacity(0.85))
++                    .padding(.horizontal, Metrics.padH).padding(.vertical, Metrics.padV)
++                    .background(tint ?? Color.black.opacity(0.5), in: Capsule())
++                    .overlay(Capsule().strokeBorder(.white.opacity(tint == nil ? 0.35 : 0), lineWidth: 1))
++            }
++        }
++        .font(.system(size: Metrics.font, weight: .semibold)).monospacedDigit()
++        .lineLimit(1).fixedSize()
++    }
++
++    /// The colours of the supplied badge style's groups; the bitrate and the speed stay dark and neutral.
++    private static func tint(_ kind: PlaybackInfo.BadgeKind) -> Color? {
++        switch kind {
++        case .range: Color(red: 0x7F / 255, green: 0x8C / 255, blue: 1)           // HDR / Dolby Vision #7F8CFF
++        case .codec: Color(red: 0x67 / 255, green: 0xC7 / 255, blue: 0xE8 / 255)  // video codec #67C7E8
++        case .size: Color(red: 1, green: 0xBE / 255, blue: 0x01 / 255)            // resolution #FFBE01
++        case .rate: Color(red: 0xA9 / 255, green: 0xE7 / 255, blue: 1)            // frame rate #A9E7FF
++        case .bitrate, .speed: nil
++        }
+     }
+ 
+     private enum Metrics {
+         #if os(tvOS)
+-        static let font: CGFloat = 24, spacing: CGFloat = 22
++        static let font: CGFloat = 24, spacing: CGFloat = 12, padH: CGFloat = 16, padV: CGFloat = 6
+         #else
+-        static let font: CGFloat = 13, spacing: CGFloat = 12
++        static let font: CGFloat = 13, spacing: CGFloat = 6, padH: CGFloat = 8, padV: CGFloat = 3
+         #endif
+     }
+ }
+diff --git a/Sources/TVCore/PlaybackInfo.swift b/Sources/TVCore/PlaybackInfo.swift
+index 3a5c6c19..f1fcd8cd 100644
+--- a/Sources/TVCore/PlaybackInfo.swift
++++ b/Sources/TVCore/PlaybackInfo.swift
+@@ -73,24 +73,39 @@ public struct PlaybackInfo: Equatable, Sendable {
+     /// The tags over the seek bar, in MiraPlay's order: how the video is decoded, its range, its format, its size,
+     /// its frame rate and its bitrate. ["HW", "DV P8", "H265", "4K", "24FPS", "25Mbps"];
+     /// profile 7 played as its HDR10 base "DV P7→HDR10".
+-    public var badges: [String] {
+-        var tags: [String] = []
+-        if let hardwareDecoding, videoCodec != nil { tags.append(hardwareDecoding ? "HW" : "SW") }
++    public var badges: [String] { taggedBadges.map(\.text) }
++
++    /// What a tag tells, for its colour (the groups of the badge style the user supplied: resolution, HDR / Dolby Vision,
++    /// video codec, frame rate; the stream's bitrate and the measured speed have no group and stay neutral).
++    public enum BadgeKind: String, Sendable { case range, codec, size, rate, bitrate, speed }
++
++    public var taggedBadges: [(text: String, kind: BadgeKind)] {
++        var tags: [(text: String, kind: BadgeKind)] = []
+         let code = videoCodec.map(Self.fourCC)
+-        if let dolbyVisionProfile { tags.append("DV P\(dolbyVisionProfile)") }
+-        else if let code, Self.dolbyVision.contains(code) { tags.append("DV") }
++        if let dolbyVisionProfile { tags.append(("DV P\(dolbyVisionProfile)", .range)) }
++        else if let code, Self.dolbyVision.contains(code) { tags.append(("DV", .range)) }
+         else if let range = transferFunction.flatMap(Self.dynamicRange) {
+-            tags.append(droppedDolbyVisionProfile.map { "DV P\($0)→" + range } ?? range)
++            tags.append((droppedDolbyVisionProfile.map { "DV P\($0)→" + range } ?? range, .range))
+         }
+-        if let code, let short = Self.shortVideoName(code) { tags.append(short) }
+-        if let size = Self.sizeName(width: width, height: height) { tags.append(size) }
++        if let code, let short = Self.shortVideoName(code) { tags.append((short, .codec)) }
++        if let size = Self.sizeName(width: width, height: height) { tags.append((size, .size)) }
+         if let frameRate, frameRate.isFinite, frameRate > 0 {
+-            tags.append("\(Self.roundedRate(frameRate))FPS")
++            tags.append(("\(Self.roundedRate(frameRate))FPS", .rate))
+         }
+-        if let bitrate, bitrate.isFinite, bitrate > 0 { tags.append(Self.shortBits(bitrate)) }
++        if let bitrate, bitrate.isFinite, bitrate > 0 { tags.append((Self.shortBits(bitrate), .bitrate)) }
++        // Last: the measured network speed, in bytes (MB/s), with an arrow so it never reads as the stream's bitrate
++        // (bits, Mbps). Only a measured, positive transfer shows; nothing otherwise.
++        if let speed = speedBadge { tags.append((speed, .speed)) }
+         return tags
+     }
+ 
++    /// "↓2.4MB/s", "↓850KB/s": what arrives over the network now; nil when nothing was measured.
++    public var speedBadge: String? {
++        guard let download, download.isFinite, download > 0 else { return nil }
++        if download < 1_000_000 { return "↓\(max(1, Int((download / 1000).rounded())))KB/s" }
++        return "↓" + Self.number(download / 1_000_000, digits: download < 10_000_000 ? 1 : 0) + "MB/s"
++    }
++
+     /// 850Kbps, 2.5Mbps, 25Mbps.
+     static func shortBits(_ perSecond: Double) -> String {
+         if perSecond < 1_000_000 { return "\(Int((perSecond / 1000).rounded()))Kbps" }
+diff --git a/Tests/TVCoreTests/PlaybackInfoTests.swift b/Tests/TVCoreTests/PlaybackInfoTests.swift
+index 56addf7f..a0da400d 100644
+--- a/Tests/TVCoreTests/PlaybackInfoTests.swift
++++ b/Tests/TVCoreTests/PlaybackInfoTests.swift
+@@ -56,19 +56,19 @@ private func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { $0 << 8 | UI
+     var info = PlaybackInfo()
+     #expect(info.badges.isEmpty)
+     info.videoCodec = code("hvc1"); info.width = 1920; info.height = 1080; info.frameRate = 23.976; info.hardwareDecoding = true
+-    #expect(info.badges == ["HW", "H265", "1080P", "24FPS"])
++    #expect(info.badges == ["H265", "1080P", "24FPS"])
+     info.width = 3840; info.height = 1600; info.transferFunction = "SMPTE_ST_2084_PQ"
+-    #expect(info.badges == ["HW", "HDR10", "H265", "4K", "24FPS"])
++    #expect(info.badges == ["HDR10", "H265", "4K", "24FPS"])
+     // Dolby Vision: a DV tag before its base layer's codec, never HDR10 beside it.
+     info.videoCodec = code("dvh1")
+-    #expect(info.badges == ["HW", "DV", "H265", "4K", "24FPS"])
++    #expect(info.badges == ["DV", "H265", "4K", "24FPS"])
+     // Profile 8 rides on hvc1 with Dolby Vision's box; MiraPlay's "HW DV P8 H265 4K 24FPS 25Mbps".
+     info.videoCodec = code("hvc1"); info.dolbyVisionProfile = 8; info.bitrate = 25_200_000
+-    #expect(info.badges == ["HW", "DV P8", "H265", "4K", "24FPS", "25Mbps"])
++    #expect(info.badges == ["DV P8", "H265", "4K", "24FPS", "25Mbps"])
+     #expect(info.video == "Dolby Vision 8 (HEVC) · 3840×1600 · 23.98 fps")
+     // Profile 7 served as its HDR10 base.
+     info.dolbyVisionProfile = nil; info.droppedDolbyVisionProfile = 7; info.bitrate = 2_460_000
+-    #expect(info.badges == ["HW", "DV P7→HDR10", "H265", "4K", "24FPS", "2.5Mbps"])
++    #expect(info.badges == ["DV P7→HDR10", "H265", "4K", "24FPS", "2.5Mbps"])
+     info.droppedDolbyVisionProfile = nil; info.bitrate = 850_000
+     #expect(info.badges.last == "850Kbps")
+     info.bitrate = nil
+@@ -80,6 +80,17 @@ private func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { $0 << 8 | UI
+     info.videoCodec = code("avc1"); info.hardwareDecoding = nil; info.transferFunction = nil
+     info.width = 2560; info.height = 1440; info.frameRate = nil
+     #expect(info.badges == ["H264", "2K"])
++    // The measured speed closes the row and is not the bitrate; unmeasured or zero shows nothing.
++    info.bitrate = 4_000_000
++    #expect(info.badges == ["H264", "2K", "4Mbps"])
++    info.download = 2_400_000
++    #expect(info.badges == ["H264", "2K", "4Mbps", "↓2.4MB/s"])
++    info.download = 850_000
++    #expect(info.badges.last == "↓850KB/s")
++    info.download = 0
++    #expect(info.badges == ["H264", "2K", "4Mbps"])
++    info.download = nil
++    #expect(info.badges.allSatisfy { $0 != "HW" && $0 != "SW" })
+     info.width = 854; info.height = 480
+     #expect(info.badges == ["H264", "480P"])
+     // No decoding tag without a video format to tell it from.
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 1671cdc1..31c840c6 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -159,6 +159,25 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertTrue(shown("hello 01", in: app).waitForExistence(timeout: 20), "Pressing Search did not show results")
+         XCTAssertFalse(submit.exists, "The Search button stayed after its query ran")
+     }
++    /// The tags over the seek bar are small badges: no HW/SW, and the measured network speed (↓ MB/s) last.
++    func testPlayerBadgesHaveNoHardwareTagAndEndWithSpeed() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "sites", "-qaPage", "player"])
++        let badges = app.descendants(matching: .any)["player.badges"]
++        var value = ""
++        for _ in 0..<8 {
++            sleep(3)
++            XCUIRemote.shared.press(.down); sleep(1)
++            if badges.exists { value = badges.value as? String ?? badges.label; if value.contains("FPS") { break } }
++        }
++        note("badges: exists=\(badges.exists) value='\(value)' frame=\(badges.exists ? "\(badges.frame)" : "-")")
++        snap(app, "player-badges")
++        XCTAssertTrue(badges.exists, "The badges did not show with the controls")
++        XCTAssertFalse(value.contains("HW") || value.contains("SW"), "A HW/SW tag is still shown: \(value)")
++        XCTAssertFalse(value.isEmpty, "The badges are empty")
++        if value.contains("MB/s") || value.contains("KB/s") { XCTAssertTrue(value.hasSuffix("MB/s") || value.hasSuffix("KB/s"), "The speed is not last: \(value)") }
++        note("speed badge present: \(value.contains("B/s"))")
++    }
+     /// A source's own page opens on its content with no keyboard (the first cover is the default focus, not the search),
+     /// and the magnifier at the top right opens the search only when pressed.
+     func testSourcePageOpensOnFirstCoverWithMagnifier() throws {
