@@ -2012,6 +2012,30 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertLessThan(music.minY, discover.minY, "Music did not move above Discover")
     }
 
+    /// The Bilibili entry: not in the sidebar by default (control: Music is), in it once switched on, and its page opens.
+    func testBilibiliEntryIsOffByDefault() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "home", "-qaSubscription", "http://127.0.0.1:8776/config.json"])
+        func item(_ label: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch }
+        XCTAssertTrue(item("Music").waitForExistence(timeout: 60), "The sidebar did not load (control: Music)")
+        sleep(3)
+        snap(app, "bilibili-default-sidebar")
+        XCTAssertFalse(item("Bilibili").exists, "Bilibili is in the sidebar although it is off by default")
+    }
+
+    func testBilibiliEntryShowsInSidebarAndOpens() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "bilibili", "-sectionLayout.hidden", "", "-qaSubscription", "http://127.0.0.1:8776/config.json"])
+        func item(_ label: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch }
+        XCTAssertTrue(item("Music").waitForExistence(timeout: 60), "The sidebar did not load (control: Music)")
+        sleep(20)
+        snap(app, "bilibili-entry-page")
+        let labels = app.descendants(matching: .any).allElementsBoundByIndex.prefix(80).map { $0.label }.filter { !$0.isEmpty }
+        note("bilibili page labels: \(labels)")
+        XCTAssertTrue(item("Bilibili").exists, "Bilibili is not in the sidebar although it was switched on")
+        XCTAssertFalse(shown("Add a subscription to browse Bilibili", in: app).exists, "The Bilibili entry found no Bilibili source")
+    }
+
     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }

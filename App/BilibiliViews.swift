@@ -2158,3 +2158,17 @@ struct BilibiliTVPlateStyle: ButtonStyle {
 }
 
 #endif
+
+
+/// The Bilibili entry on Apple TV and Mac (Settings > Manage Sections turns it on): the Bilibili source's own page, with its
+/// categories, popular and recommended videos and search, opened straight from the sidebar instead of through Sources.
+struct BilibiliEntryView: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        if let config = store.subscription, let site = config.sites.first(where: \.isBilibili) ?? CloudSources.site(where: \.isBilibili) {
+            SiteView(site: site, origin: config.origin, jarURL: config.spiderURL)
+        } else {
+            Text(L10n.text("Add a subscription to browse Bilibili here.")).font(.title3).foregroundStyle(.secondary).padding()
+        }
+    }
+}

@@ -212,7 +212,7 @@ import TVCore
     /// subscription no longer removes it.
     /// Plus the ones the viewer switched off in Settings > Manage Sections (or the iPhone and iPad's Edit Tab Bar). Settings stays.
     var hiddenSections: [AppSection] {
-        SectionLayout.list(UserDefaults.standard.string(forKey: SectionLayout.hiddenKey) ?? "").filter { $0 != .settings && $0 != .more }
+        SectionLayout.list(UserDefaults.standard.string(forKey: SectionLayout.hiddenKey) ?? SectionLayout.defaultHidden).filter { $0 != .settings && $0 != .more }
     }
     /// The open profile's defaults: the main defaults for the main profile.
     private var defaults: UserDefaults

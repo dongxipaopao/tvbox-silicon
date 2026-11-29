@@ -19,6 +19,7 @@ enum QALaunch {
         case "live": .live
         case "search": .search
         case "sites": .sites
+        case "bilibili": .bilibili
         case "favorites": .favorites
         case "downloads": .downloads
         case "files": .files

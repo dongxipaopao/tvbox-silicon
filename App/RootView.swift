@@ -7,6 +7,8 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case messages = "Messages"
     /// Apple TV's sidebar item for the song playing, first while one is loaded; it opens the player.
     case nowPlaying = "Now Playing"
+    /// An entry of its own for Bilibili on Apple TV and Mac, beside Sources; off until Settings > Manage Sections turns it on.
+    case bilibili = "Bilibili"
     var id: String { rawValue }
     /// The raw values are also saved settings and QA arguments, so the offline cache keeps its old one.
     var title: String { self == .downloads ? L10n.text("Offline Cache") : L10n.text(rawValue) }
@@ -20,6 +22,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
         case .music: "music.note"
         case .live: "tv"
         case .sites: "square.grid.2x2.fill"
+        case .bilibili: "play.tv.fill"
         case .files: "folder.fill"
         case .favorites: "heart.fill"
         case .downloads: "arrow.down.circle.fill"
@@ -63,7 +66,7 @@ struct RootView: View {
     #endif
     /// Settings > Manage Sections: the order and which sections show (Apple TV and Mac).
     @AppStorage(SectionLayout.orderKey) private var sectionOrder = ""
-    @AppStorage(SectionLayout.hiddenKey) private var sectionHidden = ""
+    @AppStorage(SectionLayout.hiddenKey) private var sectionHidden = SectionLayout.defaultHidden
     private var tabs: [AppSection] {
         #if os(iOS)
         _ = sectionHidden // re-read when a section is switched off in the editor
@@ -392,6 +395,7 @@ struct SectionPage: View {
         case .music: MusicView()
         case .live: LiveTVView()
         case .sites: SitesView()
+        case .bilibili: BilibiliEntryView()
         case .files: CloudFilesView()
         case .favorites: FavoritesView()
         case .downloads: DownloadsView()
@@ -685,7 +689,9 @@ private struct MacRouteDestinations: ViewModifier {
 /// comma-separated `AppSection` raw values. Settings itself cannot be hidden, so the way back is always there.
 enum SectionLayout {
     static let orderKey = "sectionLayout.order", hiddenKey = "sectionLayout.hidden"
-    static let manageable: [AppSection] = [.home, .discover, .music, .live, .search, .sites, .files, .history, .favorites, .downloads, .settings]
+    /// Bilibili's own entry is off until the viewer switches it on; every other section starts shown.
+    static let defaultHidden = AppSection.bilibili.rawValue
+    static let manageable: [AppSection] = [.home, .discover, .music, .live, .search, .sites, .bilibili, .files, .history, .favorites, .downloads, .settings]
     static func list(_ stored: String) -> [AppSection] { stored.split(separator: ",").compactMap { AppSection(rawValue: String($0)) } }
     /// Every manageable section once: the stored order first, anything new or unstored after it in the standard order.
     static func ordered(stored: String) -> [AppSection] {
@@ -704,7 +710,7 @@ enum SectionLayout {
 /// Settings > Manage Sections: a switch per section and up/down buttons for its place.
 struct SectionManagementView: View {
     @AppStorage(SectionLayout.orderKey) private var order = ""
-    @AppStorage(SectionLayout.hiddenKey) private var hidden = ""
+    @AppStorage(SectionLayout.hiddenKey) private var hidden = SectionLayout.defaultHidden
     private func toggle(_ section: AppSection) {
         guard section != .settings else { return }
         var set = SectionLayout.list(hidden)
