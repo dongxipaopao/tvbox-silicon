@@ -1926,6 +1926,48 @@ final class TVNavigationUITests: XCTestCase {
         }
     }
 
+    /// 栏目管理: hidden sections leave the sidebar (control: the others stay) and the stored order is used.
+    func testSectionLayoutFromDefaultsHidesSections() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "home", "-sectionLayout.hidden", "Discover,Live TV"])
+        func item(_ label: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch }
+        XCTAssertTrue(item("Music").waitForExistence(timeout: 60), "The sidebar did not load (control: Music)")
+        sleep(3)
+        snap(app, "sections-hidden")
+        note("sidebar: Music=\(item("Music").exists) Discover=\(item("Discover").exists) LiveTV=\(item("Live TV").exists) Settings=\(item("Settings").exists)")
+        XCTAssertTrue(item("Settings").exists, "Settings (never hidden) is missing")
+        XCTAssertFalse(item("Discover").exists, "Discover is hidden in the defaults but still in the sidebar")
+        XCTAssertFalse(item("Live TV").exists, "Live TV is hidden in the defaults but still in the sidebar")
+    }
+
+    /// 栏目管理 in Settings: the switch on the page removes the section from the sidebar.
+    func testManageSectionsSwitchRemovesSectionFromSidebar() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "settings"])
+        let remote = XCUIRemote.shared
+        let row = shown("Manage Sections", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "Settings has no Manage Sections row")
+        focusRow(row, remote)
+        snap(app, "sections-0-settings-row")
+        remote.press(.select); sleep(3)
+        let toggle = app.buttons["sections.toggle.Discover"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 15), "The Manage Sections page did not open")
+        snap(app, "sections-1-page")
+        focusRow(toggle, remote)
+        note("before: Discover value=\(String(describing: toggle.value)) focus=\(focusInfo(app))")
+        remote.press(.select); sleep(2)
+        snap(app, "sections-2-discover-off")
+        XCTAssertEqual(toggle.value as? String, "Off", "The Discover switch did not turn off")
+        remote.press(.menu); sleep(3)
+        remote.press(.menu); sleep(3)
+        snap(app, "sections-3-sidebar")
+        let discover = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Discover'")).firstMatch
+        let music = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Music'")).firstMatch
+        note("sidebar after: Discover=\(discover.exists) Music=\(music.exists)")
+        XCTAssertTrue(music.exists, "The sidebar is not showing (control: Music)")
+        XCTAssertFalse(discover.exists, "Discover is still in the sidebar after the switch was turned off")
+    }
+
     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }

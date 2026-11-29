@@ -61,6 +61,9 @@ struct RootView: View {
     @State private var columnsBefore: NavigationSplitViewVisibility = .all
     #endif
     #endif
+    /// Settings > Manage Sections: the order and which sections show (Apple TV and Mac).
+    @AppStorage(SectionLayout.orderKey) private var sectionOrder = ""
+    @AppStorage(SectionLayout.hiddenKey) private var sectionHidden = ""
     private var tabs: [AppSection] {
         #if os(iOS)
         if phoneTabs { return PhoneTabs(stored: storedTabs).arranged(slots: barSlots, hiding: store.hiddenSections).bar + [.more] }
@@ -75,7 +78,7 @@ struct RootView: View {
         // The iPad's sidebar, in the order set in Settings > Edit Tab Bar (#427).
         return PhoneTabs.sidebar(stored: storedTabs, hiding: store.hiddenSections)
         #else
-        let sections = [AppSection.home, .discover, .music, .live, .search, .sites, .files, .history, .favorites, .downloads, .settings]
+        let sections = SectionLayout.visible(order: sectionOrder, hidden: sectionHidden)
             .filter { !store.hiddenSections.contains($0) }
         #if os(tvOS)
         // Where the remote already goes to change section, so the song is one move away from anywhere.
@@ -673,6 +676,69 @@ private struct MacRouteDestinations: ViewModifier {
         #else
         content.navigationDestination(for: Route.self) { $0.build().environment(\.openRoute, openRoute) }
         #endif
+    }
+}
+#endif
+
+/// 栏目管理: the order and visibility of the sidebar and top-bar sections on Apple TV and Mac, kept in the defaults as
+/// comma-separated `AppSection` raw values. Settings itself cannot be hidden, so the way back is always there.
+enum SectionLayout {
+    static let orderKey = "sectionLayout.order", hiddenKey = "sectionLayout.hidden"
+    static let manageable: [AppSection] = [.home, .discover, .music, .live, .search, .sites, .files, .history, .favorites, .downloads, .settings]
+    static func list(_ stored: String) -> [AppSection] { stored.split(separator: ",").compactMap { AppSection(rawValue: String($0)) } }
+    /// Every manageable section once: the stored order first, anything new or unstored after it in the standard order.
+    static func ordered(stored: String) -> [AppSection] {
+        var out: [AppSection] = []
+        for s in list(stored) where manageable.contains(s) && !out.contains(s) { out.append(s) }
+        for s in manageable where !out.contains(s) { out.append(s) }
+        return out
+    }
+    static func isShown(_ section: AppSection, hidden: String) -> Bool { section == .settings || !list(hidden).contains(section) }
+    static func visible(order: String, hidden: String) -> [AppSection] {
+        ordered(stored: order).filter { isShown($0, hidden: hidden) }
+    }
+}
+
+#if os(tvOS)
+/// Settings > Manage Sections: a switch per section and up/down buttons for its place.
+struct SectionManagementView: View {
+    @AppStorage(SectionLayout.orderKey) private var order = ""
+    @AppStorage(SectionLayout.hiddenKey) private var hidden = ""
+    private func toggle(_ section: AppSection) {
+        guard section != .settings else { return }
+        var set = SectionLayout.list(hidden)
+        if let i = set.firstIndex(of: section) { set.remove(at: i) } else { set.append(section) }
+        hidden = set.map(\.rawValue).joined(separator: ",")
+    }
+    private func move(_ section: AppSection, by step: Int) {
+        var items = SectionLayout.ordered(stored: order)
+        guard let i = items.firstIndex(of: section), items.indices.contains(i + step) else { return }
+        items.swapAt(i, i + step)
+        order = items.map(\.rawValue).joined(separator: ",")
+    }
+    var body: some View {
+        SettingsPage(title: L10n.text("Manage Sections"), symbol: "list.bullet") {
+            SettingsGroup(title: L10n.text("Sections"), footer: L10n.text("Choose which sections show in the sidebar and where. Settings always stays.")) {
+                let items = SectionLayout.ordered(stored: order)
+                ForEach(items) { section in
+                    let shown = SectionLayout.isShown(section, hidden: hidden)
+                    HStack(spacing: 16) {
+                        Button { toggle(section) } label: {
+                            TVSettingsRowLabel(title: section.title, value: L10n.text(shown ? "On" : "Off"))
+                        }
+                        .glassRow()
+                        .accessibilityIdentifier("sections.toggle.\(section.rawValue)")
+                        .accessibilityValue(shown ? "On" : "Off")
+                        Button { move(section, by: -1) } label: { Image(systemName: "chevron.up") }
+                            .disabled(items.first == section)
+                            .accessibilityIdentifier("sections.up.\(section.rawValue)")
+                        Button { move(section, by: 1) } label: { Image(systemName: "chevron.down") }
+                            .disabled(items.last == section)
+                            .accessibilityIdentifier("sections.down.\(section.rawValue)")
+                    }
+                }
+            }
+        }
     }
 }
 #endif
