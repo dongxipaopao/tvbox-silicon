@@ -1474,6 +1474,8 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertTrue(overview.waitForExistence(timeout: 30), "The work's page did not open")
         sleep(5); snap(app, "actor-flow-3-work")
         note("work page: overview frame=\(overview.frame) screen=\(app.frame)")
+        let geoms = app.descendants(matching: .any).matching(identifier: "qa.geom")
+        note("geom count=\(geoms.count) labels=\((0..<geoms.count).map { geoms.element(boundBy: $0).label })")
         XCTAssertEqual(overview.frame.minX, firstX, accuracy: 3, "The work page's content is shifted horizontally against the first title page (same layout)")
         XCTAssertEqual(overview.frame.minY, firstY, accuracy: 3, "The work page's content is shifted vertically against the first title page")
     }

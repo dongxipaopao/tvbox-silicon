@@ -1324,6 +1324,15 @@ extension DiscoverDetailView {
         .ignoresSafeArea()
         .foregroundStyle(.white).preferredColorScheme(.dark)
         .toolbar(.hidden, for: .navigationBar)
+        #if DEBUG
+        // QA only: the page's own frame and safe-area insets, read by the actor-to-work layout test.
+        .overlay(alignment: .topLeading) {
+            GeometryReader { g in
+                Color.clear.frame(width: 1, height: 1).accessibilityElement(children: .ignore).accessibilityIdentifier("qa.geom")
+                    .accessibilityLabel("detail x=\(Int(g.frame(in: .global).minX)) w=\(Int(g.size.width)) safeL=\(Int(g.safeAreaInsets.leading)) safeT=\(Int(g.safeAreaInsets.top))")
+            }.allowsHitTesting(false)
+        }
+        #endif
     }
 
     private var tvPlaysTrailer: Bool {
