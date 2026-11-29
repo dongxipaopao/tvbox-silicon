@@ -1372,7 +1372,6 @@ extension DiscoverDetailView {
                         if details?.trailer != nil {
                             tvIconButton("play.rectangle", "Trailer", "discover.detail.playTrailer") { trailerShown = true }
                         }
-                        tvIconButton("text.alignleft", "Overview", "discover.detail.overview") { tvOverviewShown = true }
                         let saved = store.favorites.contains(followItem)
                         tvIconButton(saved ? "heart.fill" : "heart", saved ? "Remove from Favorites" : "Add to Favorites",
                                      "discover.detail.favorite") { store.favorites.toggle(followItem) }
@@ -1388,7 +1387,10 @@ extension DiscoverDetailView {
                     }
                 }.frame(width: 368).focusSection()
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(details?.overview ?? item.overview).font(.system(size: 28)).lineLimit(2).lineSpacing(4)
+                    // The synopsis itself opens the whole text: it replaced the Overview round button.
+                    Button { tvOverviewShown = true } label: {
+                        Text(details?.overview ?? item.overview).font(.system(size: 28)).lineLimit(2).lineSpacing(4).multilineTextAlignment(.leading)
+                    }.buttonStyle(.plain).accessibilityIdentifier("discover.detail.synopsis")
                     Text(metadata).font(.system(size: 26)).opacity(0.65).lineLimit(1)
                     if let rating = details?.rating ?? item.rating {
                         HStack(spacing: 10) {
@@ -1424,7 +1426,7 @@ extension DiscoverDetailView {
             VStack(alignment: .leading, spacing: 24) {
                 Text(details?.name ?? item.name).font(.system(size: 56, weight: .bold)).lineLimit(2)
                 if let tagline = details?.tagline, !tagline.isEmpty { Text(tagline).font(.system(size: 30, weight: .medium)).opacity(0.7) }
-                Text(details?.overview ?? item.overview).font(.system(size: 30)).lineSpacing(6).lineLimit(14)
+                Text(details?.overview ?? item.overview).font(.system(size: 30)).lineSpacing(6).lineLimit(14).accessibilityIdentifier("discover.detail.overviewScreen")
                 Text(metadata).font(.system(size: 26)).opacity(0.6)
             }
             .frame(maxWidth: 1300, alignment: .leading)

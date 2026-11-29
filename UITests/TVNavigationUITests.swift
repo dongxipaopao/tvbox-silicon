@@ -1546,7 +1546,7 @@ final class TVNavigationUITests: XCTestCase {
         enterContent(app)
         XCTAssertTrue(focusId(app, "discover.person.work.movie:9002"), "Focus never reached the work: \(focusInfo(app))")
         XCUIRemote.shared.press(.select)
-        let overview = app.descendants(matching: .any)["discover.detail.overview"]
+        let overview = app.descendants(matching: .any)["discover.detail.favorite"]
         XCTAssertTrue(overview.waitForExistence(timeout: 30), "The work's page did not open")
         sleep(5); snap(app, "depth1-work"); geomNote(app, "work-depth1")
         note("depth1 work: overview frame=\(overview.frame)")
@@ -1591,9 +1591,34 @@ final class TVNavigationUITests: XCTestCase {
         let geoms = app.descendants(matching: .any).matching(identifier: "qa.geom")
         note("geom \(stage): count=\(geoms.count) labels=\((0..<geoms.count).map { geoms.element(boundBy: $0).label })")
     }
+    /// The hero's first round button is the favorite (heart); the synopsis text itself opens the whole text.
+    func testDiscoverHeartFavoriteAndSynopsisExpands() throws {
+        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture"])
+        let heart = app.descendants(matching: .any)["discover.detail.favorite"]
+        XCTAssertTrue(heart.waitForExistence(timeout: 60), "The title's page did not open")
+        XCTAssertFalse(app.descendants(matching: .any)["discover.detail.overview"].exists, "The Overview button should be gone")
+        sleep(3); enterContent(app)
+        XCTAssertTrue(focusId(app, "discover.detail.favorite"), "Focus never reached the heart: \(focusInfo(app))")
+        let before = heart.label
+        XCUIRemote.shared.press(.select); sleep(2)
+        note("heart label \(before) -> \(heart.label)"); snap(app, "heart-saved")
+        XCTAssertNotEqual(heart.label, before, "Select on the heart did not change it")
+        var reached = false
+        for _ in 0..<6 where !reached {
+            reached = focusInfo(app).contains("id=discover.detail.synopsis")
+            if !reached { XCUIRemote.shared.press(.right); sleep(1) }
+        }
+        note("synopsis focus: \(focusInfo(app))"); snap(app, "synopsis-focused")
+        XCTAssertTrue(reached, "Right from the heart never reached the synopsis: \(focusInfo(app))")
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(app.descendants(matching: .any)["discover.detail.overviewScreen"].waitForExistence(timeout: 15), "The synopsis did not open the full text")
+        sleep(1); snap(app, "synopsis-open")
+        XCUIRemote.shared.press(.menu); sleep(2)
+        XCTAssertTrue(heart.exists, "Menu did not return to the title page")
+    }
     func testActorToWorkKeepsTheDetailPageAligned() throws {
         let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture"])
-        let overview = app.descendants(matching: .any)["discover.detail.overview"]
+        let overview = app.descendants(matching: .any)["discover.detail.favorite"]
         XCTAssertTrue(overview.waitForExistence(timeout: 60), "The first title's page did not open")
         sleep(4); snap(app, "actor-flow-1-title")
         let firstX = overview.frame.minX, firstY = overview.frame.minY
