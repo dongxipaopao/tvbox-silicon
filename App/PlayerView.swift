@@ -722,7 +722,7 @@ private final class TitleSafePlayerController: AVPlayerViewController {
         if wanted != extra { additionalSafeAreaInsets = wanted }
     }
     /// With the controls hidden, a Down press is a focus move into the hidden bar, which AVKit takes before any gesture
-    /// recognizer sees the press (QA: no recognizer fired). Holding Down is the next-episode gesture, so the move is
+    /// recognizer sees the press (QA: no recognizer fired). The move is
     /// refused while the bar is hidden and the press goes on to the recognizers; with the bar showing it moves focus as usual.
     var barVisible: () -> Bool = { true }
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
@@ -846,8 +846,6 @@ private struct NativePlayerView: UIViewControllerRepresentable {
             onDoubleDown?()
         }
         @objc private func pressedDoubleRight() { onDoubleRight?() }
-        /// Holding Right for three seconds goes to the video's next line too, once per hold (an experiment beside the double-click).
-        let rightHold = UILongPressGestureRecognizer()
         /// A light swipe on the remote's touch surface jumps 15 s: right forward, left back. Not for a live stream.
         let swipeRight = UISwipeGestureRecognizer(), swipeLeft = UISwipeGestureRecognizer()
         weak var player: AVPlayer?
@@ -865,16 +863,6 @@ private struct NativePlayerView: UIViewControllerRepresentable {
             #endif
             player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
         }
-        /// Holding Down for three seconds goes to the next episode (the next item of the list, for a single video), once per hold.
-        let downHold = UILongPressGestureRecognizer()
-        @objc private func heldDown(_ recognizer: UILongPressGestureRecognizer) {
-            guard recognizer.state == .began else { return }
-            #if DEBUG
-            qaPlayerPost("gesture down hold handler=\(onDoubleDown != nil)")
-            #endif
-            onDoubleDown?()
-        }
-        @objc private func heldRight(_ recognizer: UILongPressGestureRecognizer) { if recognizer.state == .began { onDoubleRight?() } }
         #if DEBUG
         /// QA only: reports the playback position every 10 s and any jump of it (a seek) to the QA server.
         final class QAWatch: @unchecked Sendable { var last: (AVPlayerItem?, Double)?; var decade = -1; var token: Any? }
@@ -918,16 +906,6 @@ private struct NativePlayerView: UIViewControllerRepresentable {
                 recognizer.delegate = self
                 recognizer.addTarget(self, action: action)
             }
-            rightHold.allowedPressTypes = [NSNumber(value: UIPress.PressType.rightArrow.rawValue)]
-            rightHold.minimumPressDuration = 3
-            rightHold.cancelsTouchesInView = false
-            rightHold.delegate = self
-            rightHold.addTarget(self, action: #selector(heldRight))
-            downHold.allowedPressTypes = [NSNumber(value: UIPress.PressType.downArrow.rawValue)]
-            downHold.minimumPressDuration = 3
-            downHold.cancelsTouchesInView = false
-            downHold.delegate = self
-            downHold.addTarget(self, action: #selector(heldDown))
             swipeRight.direction = .right; swipeLeft.direction = .left
             for swipe in [swipeRight, swipeLeft] { swipe.delegate = self; swipe.addTarget(self, action: #selector(swiped)) }
             back.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
@@ -964,8 +942,6 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         controller.view.addGestureRecognizer(context.coordinator.back)
         controller.view.addGestureRecognizer(context.coordinator.down)
         controller.view.addGestureRecognizer(context.coordinator.right)
-        controller.view.addGestureRecognizer(context.coordinator.rightHold)
-        controller.view.addGestureRecognizer(context.coordinator.downHold)
         controller.view.addGestureRecognizer(context.coordinator.swipeRight)
         controller.view.addGestureRecognizer(context.coordinator.swipeLeft)
         #if DEBUG
@@ -984,7 +960,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         context.coordinator.player = player
         context.coordinator.swipeRight.isEnabled = !live; context.coordinator.swipeLeft.isEnabled = !live
         context.coordinator.onDoubleDown = doubleDown; context.coordinator.onDoubleRight = doubleRight
-        context.coordinator.down.isEnabled = false; context.coordinator.downHold.isEnabled = doubleDown != nil; context.coordinator.right.isEnabled = doubleRight != nil; context.coordinator.rightHold.isEnabled = doubleRight != nil
+        context.coordinator.down.isEnabled = false; context.coordinator.right.isEnabled = doubleRight != nil
         context.coordinator.back.isEnabled = exitWhileWaiting != nil
         // The episodes and the chapters are tabs in the info panel (swipe down), beside the video's own info.
         let listed = "\(chapters.map(\.start)):\(episodes?.key ?? ""):\(channels?.key ?? "")"
