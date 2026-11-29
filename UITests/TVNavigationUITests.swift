@@ -2080,6 +2080,12 @@ final class TVNavigationUITests: XCTestCase {
         let card = app.descendants(matching: .any).matching(identifier: "bilibili.card.0").firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 90), "No Bilibili video cards loaded")
         sleep(3)
+        // Focus starts in the sidebar: Right enters the page (category chips), Down reaches the first card.
+        XCUIRemote.shared.press(.right)
+        sleep(1)
+        XCUIRemote.shared.press(.down)
+        sleep(1)
+        snap(app, "bilibili-entry-before-select")
         XCUIRemote.shared.press(.select)
         sleep(25)
         snap(app, "bilibili-entry-after-select")
