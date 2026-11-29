@@ -83,6 +83,14 @@ class Spider(Spider):
     def playerContent(self, flag, id, vipFlags):
         return {'parse': 0, 'url': id}
 """,mime='text/x-python')
+        # Discover candidate cards: one source whose title QA Title One has two files for the same episode, on two lines.
+        if path == '/cand-config.json': return self.send({'sites': [{'key':'qa-cand','name':'候选版本 / Versions','type':4,'api':base+'/cand'}], 'lives': []})
+        if path == '/cand':
+            if 'play' in q: return self.send({'parse':0,'url':base+'/clip.mp4?f='+q['play']})
+            files = '第04集 2026.4K.中字.mp4$v4k#第04集 2026.1080p.高码.中字.mp4$v1080'
+            if 'ids' in q:
+                return self.send({'list':[{'vod_id':'cand1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png','vod_play_from':'夸克原画#0101$$$夸克智#0101','vod_play_url':files+'$$$'+files}]})
+            return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'cand1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png'}]})
         # Remote double-click: two lines of three episodes; line one plays clip.mp4, line two slow.mp4. Each play is reported.
         if path == '/rc-config.json': return self.send({'sites': [{'key':'qa-rc','name':'遥控切换 / Remote','type':4,'api':base+'/rc'}], 'lives': []})
         if path == '/rc':

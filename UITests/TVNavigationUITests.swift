@@ -1469,6 +1469,33 @@ final class TVNavigationUITests: XCTestCase {
         }
         return focusInfo(app).contains("id=\(id)")
     }
+    /// Discover's embedded source: two files for one episode show as two cards; from the line chips Down enters them,
+    /// Right chooses the other one, and select plays it.
+    func testDiscoverVersionCardsAreFocusable() throws {
+        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture", "-qaSubscription", "http://127.0.0.1:8776/cand-config.json"])
+        let cards = app.descendants(matching: .any).matching(identifier: "discover.sources.episode")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 90), "The version cards never showed")
+        sleep(3); snap(app, "cand-1-page")
+        note("cards=\(cards.count) labels=\((0..<cards.count).map { cards.element(boundBy: $0).label })")
+        XCTAssertGreaterThanOrEqual(cards.count, 2, "Two files of one episode did not show as two cards")
+        enterContent(app)
+        var seen = [String]()
+        for _ in 0..<16 {
+            let info = focusInfo(app); seen.append(info)
+            if info.contains("id=discover.sources.episode") { break }
+            XCUIRemote.shared.press(.down); sleep(1)
+        }
+        note("focus path: \(seen)")
+        snap(app, "cand-2-after-down")
+        let first = focusInfo(app)
+        XCTAssertTrue(first.contains("id=discover.sources.episode"), "Down never entered the version cards: \(first)")
+        XCUIRemote.shared.press(.right); sleep(1)
+        let second = focusInfo(app)
+        snap(app, "cand-3-after-right")
+        XCTAssertTrue(second.contains("id=discover.sources.episode"), "Right left the version cards: \(second)")
+        XCTAssertNotEqual(first, second, "Right did not choose the other version")
+    }
+
     private func geomNote(_ app: XCUIApplication, _ stage: String) {
         let geoms = app.descendants(matching: .any).matching(identifier: "qa.geom")
         note("geom \(stage): count=\(geoms.count) labels=\((0..<geoms.count).map { geoms.element(boundBy: $0).label })")
