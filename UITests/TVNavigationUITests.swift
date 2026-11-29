@@ -1656,10 +1656,13 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertGreaterThan(filteredRows, 0, "The category showed no channels")
         XCUIRemote.shared.press(.left); sleep(1)
         let beforeSwitch = now.label
+        XCUIRemote.shared.press(.down); sleep(1)
         XCUIRemote.shared.press(.select); sleep(4)
         snap(app, "live-rail-after-channel-select")
         let afterSwitch = now.exists ? now.label : "closed"
         note("channel select: \(beforeSwitch) -> \(afterSwitch); reports=\(serverReports().filter { $0.hasPrefix("item start") }.count) starts")
+        XCTAssertNotEqual(afterSwitch, beforeSwitch, "Selecting another channel in the rail did not switch the channel")
+        XCTAssertEqual(afterSwitch, "测试频道 04", "The wrong channel was selected from the filtered list")
         // Rapid double Menu: the first closes the rail, the second leaves the player; neither crashes or sticks.
         if !now.exists { XCUIRemote.shared.press(.select); sleep(2) }
         XCUIRemote.shared.press(.menu)
