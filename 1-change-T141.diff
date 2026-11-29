@@ -1,0 +1,51 @@
+diff --git a/App/MusicPlaybackSession.swift b/App/MusicPlaybackSession.swift
+index 5dff48a7..254d464a 100644
+--- a/App/MusicPlaybackSession.swift
++++ b/App/MusicPlaybackSession.swift
+@@ -297,6 +297,14 @@ typealias MusicTrack = TVCore.MusicTrack
+         loadCurrent(at: nil)
+     }
+ 
++    /// The Up key with the transport bar hidden: the previous song, always. `previous()` restarts a song that has played more than
++    /// three seconds, and the bar only hides after that, so Up would never have left the song.
++    func previousTrack() {
++        guard queue?.hasPrevious == true, var queue, queue.back() != nil else { seek(to: 0); return }
++        self.queue = queue
++        loadCurrent(at: nil)
++    }
++
+     func jump(to index: Int) {
+         guard var queue, queue.jump(to: index) != nil else { return }
+         self.queue = queue
+diff --git a/App/MusicTVScreen.swift b/App/MusicTVScreen.swift
+index 52e8f966..159c7bd8 100644
+--- a/App/MusicTVScreen.swift
++++ b/App/MusicTVScreen.swift
+@@ -109,7 +109,7 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+             #if DEBUG
+             qaPlayerPost("music key up")
+             #endif
+-            music.previous()
++            music.previousTrack()
+         }
+         @objc private func pressedDown() {
+             guard !barVisible, let music = store?.music else { return }
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 9dedc64a..1b94c176 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1635,7 +1635,13 @@ final class TVNavigationUITests: XCTestCase {
+         note("menu reports: \(serverReports().filter { $0.hasPrefix("rail ") || $0.hasPrefix("back ") || $0.hasPrefix("player ") })")
+         note("after Menu: rail exists=\(now.exists); player exists=\(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists)")
+         XCTAssertFalse(now.exists, "Menu did not close the lists")
+-        XCTAssertFalse(app.descendants(matching: .any)["live.channel"].exists, "Menu also left the player for the channel page")
++        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists, "Menu also left the player")
++        // The rail opens again after being closed with Menu (state not left half-closed).
++        XCUIRemote.shared.press(.select); sleep(2)
++        XCTAssertTrue(now.waitForExistence(timeout: 5), "The channel list did not open a second time after Menu closed it")
++        snap(app, "live-rail-reopened")
++        XCUIRemote.shared.press(.menu); sleep(3)
++        XCTAssertFalse(now.exists, "Menu did not close the lists the second time")
+     }
+     func testLiveTVShowsAnErrorForAnUnavailablePlaylist() throws {
+         let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaLiveAdd", "http://127.0.0.1:8776/failure.m3u"])
