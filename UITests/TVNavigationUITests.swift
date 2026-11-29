@@ -1947,6 +1947,17 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertFalse(item("Live TV").exists, "Live TV is hidden in the defaults but still in the sidebar")
     }
 
+    /// Subtitle search was removed: Settings no longer lists Subtitle Sources (control: the Manage Sections row is there).
+    func testSettingsHasNoSubtitleSourcesRow() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "settings"])
+        XCTAssertTrue(shown("Manage Sections", in: app).waitForExistence(timeout: 60), "Settings did not show (control: Manage Sections)")
+        sleep(2)
+        snap(app, "settings-no-subtitle-sources")
+        XCTAssertFalse(shown("Subtitle Sources", in: app).exists, "Settings still lists Subtitle Sources")
+        XCTAssertFalse(shown("Search Online", in: app).exists, "Settings still mentions Search Online")
+    }
+
     /// 栏目管理 in Settings: the switch on the page removes the section from the sidebar.
     func testManageSectionsSwitchRemovesSectionFromSidebar() throws {
         continueAfterFailure = true

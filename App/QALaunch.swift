@@ -274,10 +274,10 @@ enum QALaunch {
         if page == "resume-last", let entry = store.playbackHistory.entries.first {
             await store.resumeHistory(entry)
         }
-        if page == "player", let url = URL(string: "http://127.0.0.1:8765/clip.mp4") {
+        if page == "player", let url = URL(string: "http://127.0.0.1:8776/clip.mp4") {
             store.playing = Channel(name: "测试频道 01", url: url)
         }
-        if page == "player-error", let url = URL(string: "http://127.0.0.1:8765/missing.mp4") {
+        if page == "player-error", let url = URL(string: "http://127.0.0.1:8776/missing.mp4") {
             store.playing = Channel(name: "无法播放的频道", url: url)
         }
         // A live channel whose stream never answers, from Scripts/test-tv-ui.sh's server.
@@ -338,7 +338,7 @@ enum QALaunch {
                 if parts.count == 3, let site = config.sites.first(where: { $0.key == parts[1] }),
                    // `-qaVideoName`, `-qaVideoPoster` and `-qaVideoRemarks` stand in for the list card a real video opens from.
                    let video = Video(json: ["vod_id": .string(parts[2]), "vod_name": .string(UserDefaults.standard.string(forKey: "qaVideoName") ?? "测试影片 \(parts[2])"),
-                                            "vod_pic": .string(UserDefaults.standard.string(forKey: "qaVideoPoster") ?? "http://127.0.0.1:8765/poster.png"),
+                                            "vod_pic": .string(UserDefaults.standard.string(forKey: "qaVideoPoster") ?? "http://127.0.0.1:8776/poster.png"),
                                             "vod_remarks": .string(UserDefaults.standard.string(forKey: "qaVideoRemarks") ?? "更新至 36 集")],
                                      origin: config.origin) {
                     VideoDetailView(video: video, client: CatalogClient(site: site, origin: config.origin, jarURL: config.spiderURL))
