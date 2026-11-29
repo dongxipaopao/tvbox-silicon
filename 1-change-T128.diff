@@ -1,0 +1,21 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index d06faba7..a88107a9 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1306,7 +1306,7 @@ final class TVNavigationUITests: XCTestCase {
+     func testMusicPlayerUpDownChangeSongsWhenBarHidden() throws {
+         continueAfterFailure = true
+         let app = launch(["-qaSection", "music", "-qaMusicExtension", "http://127.0.0.1:8776/music-ext.js",
+-                          "-qaQuery", "ext晴天", "-qaMusicKind", "songs", "-qaMusicPlay", "1", "-qaPlayerReport", "http://127.0.0.1:8776"])
++                          "-qaQuery", "ext晴天", "-qaMusicKind", "songs", "-qaMusicPlay", "1", "-qaPlayerReport", "http://127.0.0.1:8776", "-musicUpDownSongChange", "YES"])
+         let remote = XCUIRemote.shared
+         var waited = 0
+         while (serverCounts()["/tone.wav"] ?? 0) == 0 && waited < 60 { sleep(1); waited += 1 }
+@@ -1560,6 +1560,7 @@ final class TVNavigationUITests: XCTestCase {
+     /// Live TV remote: Up/Down change channel with the bar hidden; centre click opens the lists on the right, where
+     /// the directions move inside the lists and never change channel; Menu closes them.
+     func testLiveTVUpDownStepsAndCentreClickShowsRail() throws {
++        continueAfterFailure = true
+         let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaPlayerReport", "http://127.0.0.1:8776"])
+         playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
+         sleep(6)
