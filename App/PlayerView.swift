@@ -980,6 +980,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         let controller = TitleSafePlayerController()
         controller.player = player
         controller.delegate = context.coordinator
+        // User 21:34: hide Picture in Picture. The documented switch turns the feature off, not only its button.
+        controller.allowsPictureInPicturePlayback = false
         controller.barVisible = { [weak coordinator = context.coordinator] in coordinator?.transportBar?.visible ?? true }
         context.coordinator.subtitles = subtitles
         context.coordinator.transportBar = transportBar
