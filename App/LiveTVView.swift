@@ -267,8 +267,9 @@ struct LiveRail: View {
             qaPlayerPost("rail move \(direction) focus=\(focus ?? "nil")")
             #endif
             switch direction {
-            case .right: if focus?.hasPrefix("c:") == true { focus = "g:" + (store.liveGroup ?? "") }
-            case .left: if focus?.hasPrefix("g:") == true, let id = store.playing?.id { focus = "c:" + id }
+            // Right drops focus off the buttons (focus reads nil): set it by name whatever it was, unless already on a category.
+            case .right: if focus?.hasPrefix("g:") != true { focus = "g:" + (store.liveGroup ?? "") }
+            case .left: if focus?.hasPrefix("c:") != true, let id = store.playing?.id { focus = "c:" + id }
             default: break
             }
         }

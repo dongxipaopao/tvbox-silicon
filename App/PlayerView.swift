@@ -49,7 +49,17 @@ struct PlaybackView: View {
     /// opens every stream as non-live.
     /// Menu reaches both the rail and the player's back handler in one press: closing at once let the second one dismiss the
     /// player. Closing a moment later leaves that press with the rail still open, so only the rail goes.
-    private func closeRailSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { liveRail = false } }
+    private func dismissPlayer() {
+        #if DEBUG
+        qaPlayerPost("player dismiss requested")
+        #endif
+        dismiss()
+    }
+    private func closeRailSoon() {
+        #if DEBUG
+        qaPlayerPost("rail close requested")
+        #endif
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { liveRail = false } }
     private var liveListed: Bool { channel.historyContext == nil && store.liveAll.contains { $0.id == channel.id } }
     #endif
     #if os(macOS)
@@ -90,7 +100,7 @@ struct PlaybackView: View {
                                  skipping: session.canSkip ? session.skipSettings : nil, setSkipping: { session.applySkipSettings($0) },
                                  markSkip: { session.markSkip(intro: $0) },
                                  chapters: session.chapters,
-                                 exitWhileWaiting: liveRail && liveListed ? { closeRailSoon() } : session.showsPicture ? nil : { dismiss() }, episodes: episodeChoices, channels: channelChoices,
+                                 exitWhileWaiting: liveRail && liveListed ? { closeRailSoon() } : session.showsPicture ? nil : { dismissPlayer() }, episodes: episodeChoices, channels: channelChoices,
                                  lines: session.lines.indices.map { L10n.text("Line %@", "\($0 + 1)") }, line: session.line,
                                  chooseLine: { session.choose(line: $0) },
                                  doubleDown: store.step(back: false, from: channel, session: session).map { step in { step.go() } },
@@ -981,7 +991,12 @@ private struct NativePlayerView: UIViewControllerRepresentable {
             back.delegate = self
             back.addTarget(self, action: #selector(pressedBack))
         }
-        @objc private func pressedBack() { exit?() }
+        @objc private func pressedBack() {
+            #if DEBUG
+            qaPlayerPost("back pressed handler=\(exit != nil)")
+            #endif
+            exit?()
+        }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
     }
     func makeCoordinator() -> Coordinator { Coordinator() }

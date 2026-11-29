@@ -1632,6 +1632,7 @@ final class TVNavigationUITests: XCTestCase {
         note("after Left: channel row has focus=\(channels.firstMatch.hasFocus) focus=\(focusInfo(app))")
         XCUIRemote.shared.press(.menu); sleep(3)
         snap(app, "live-rail-closed")
+        note("menu reports: \(serverReports().filter { $0.hasPrefix("rail ") || $0.hasPrefix("back ") || $0.hasPrefix("player ") })")
         note("after Menu: rail exists=\(now.exists); player exists=\(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists)")
         XCTAssertFalse(now.exists, "Menu did not close the lists")
         XCTAssertFalse(app.descendants(matching: .any)["live.channel"].exists, "Menu also left the player for the channel page")
