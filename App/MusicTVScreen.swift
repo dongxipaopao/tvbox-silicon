@@ -97,8 +97,13 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
             qaPlayerPost("music bar visible=\(visible)")
             #endif
         }
-        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { !barVisible }
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { false }
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            #if DEBUG
+            qaPlayerPost("music recognizer asked begin=\(!barVisible)")
+            #endif
+            return !barVisible
+        }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
         @objc private func pressedUp() {
             guard !barVisible, let music = store?.music else { return }
             #if DEBUG
