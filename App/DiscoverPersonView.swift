@@ -249,7 +249,7 @@ extension DiscoverPersonView {
         }
         .scrollClipDisabled()
         .background(color.ignoresSafeArea())
-        .ignoresSafeArea(edges: .top)
+        .ignoresSafeArea()
         .toolbar(.hidden, for: .navigationBar)
     }
 
