@@ -210,7 +210,10 @@ import TVCore
     }
     /// Sections kept out of the tab bar and sidebar. Music is built in like video: deleting every source or
     /// subscription no longer removes it.
-    var hiddenSections: [AppSection] { [] }
+    /// Plus the ones the viewer switched off in Settings > Manage Sections (or the iPhone and iPad's Edit Tab Bar). Settings stays.
+    var hiddenSections: [AppSection] {
+        SectionLayout.list(UserDefaults.standard.string(forKey: SectionLayout.hiddenKey) ?? "").filter { $0 != .settings && $0 != .more }
+    }
     /// The open profile's defaults: the main defaults for the main profile.
     private var defaults: UserDefaults
     /// The main defaults, which QA's switches are read from.

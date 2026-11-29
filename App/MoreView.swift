@@ -293,6 +293,7 @@ private struct TabBarEditor: View {
         }
     }
 
+    @AppStorage(SectionLayout.hiddenKey) private var hiddenSections = ""
     @Environment(\.dismiss) private var dismiss
     @State private var rows: [Row]
     @State private var done = false
@@ -354,6 +355,28 @@ private struct TabBarEditor: View {
                                : slots > PhoneTabs.barSlots
                                ? "Drag to reorder. Up to seven sections fit in the tab bar here, and four when the phone is closed; the rest stay in More."
                                : "Drag to reorder. Up to four sections fit in the tab bar; the rest stay in More."))
+            }
+            Section {
+                ForEach(PhoneTabs.sidebarStandard.filter { $0 != .settings }) { section in
+                    Toggle(isOn: Binding(
+                        get: { SectionLayout.isShown(section, hidden: hiddenSections) },
+                        set: { on in
+                            var set = SectionLayout.list(hiddenSections).filter { $0 != section }
+                            if !on { set.append(section) }
+                            hiddenSections = set.map(\.rawValue).joined(separator: ",")
+                        })) {
+                        HStack(spacing: 12) {
+                            SectionGlyph(section: section, size: 30)
+                            Text(section.title).font(.body.weight(.medium)).lineLimit(1)
+                        }
+                    }
+                    .accessibilityIdentifier("sections.toggle.\(section.rawValue)")
+                    .listRowBackground(Surface().clipShape(.rect(cornerRadius: 16, style: .continuous)))
+                }
+            } header: {
+                heading(L10n.text("Show Sections"), symbol: "eye")
+            } footer: {
+                Text(L10n.text("A section you switch off leaves the tab bar, More and the sidebar. Settings always stays."))
             }
         }
         .listRowSpacing(8)

@@ -66,6 +66,7 @@ struct RootView: View {
     @AppStorage(SectionLayout.hiddenKey) private var sectionHidden = ""
     private var tabs: [AppSection] {
         #if os(iOS)
+        _ = sectionHidden // re-read when a section is switched off in the editor
         if phoneTabs { return PhoneTabs(stored: storedTabs).arranged(slots: barSlots, hiding: store.hiddenSections).bar + [.more] }
         #endif
         #if os(tvOS)
@@ -192,7 +193,7 @@ struct RootView: View {
     @AppStorage(PhoneTabs.collapsesKey) private var collapsesTabBar = true
     private var phoneTabs: Bool { PhoneTabs.inUse(horizontal: tabSizes.horizontal) }
     /// Sections a phone reaches through More, as arranged in the tab bar editor.
-    private var inMore: [AppSection] { PhoneTabs(stored: storedTabs).arranged(slots: barSlots, hiding: store.hiddenSections).more }
+    private var inMore: [AppSection] { _ = sectionHidden; return PhoneTabs(stored: storedTabs).arranged(slots: barSlots, hiding: store.hiddenSections).more }
     private var barSlots: Int { PhoneTabs.slots(horizontal: tabSizes.horizontal, vertical: tabSizes.vertical) }
     private var tabSizes: TabSizeClasses { tabSizeClasses ?? TabSizeClasses(horizontal: sizeClass, vertical: verticalSizeClass) }
     struct TabSizeClasses: Equatable {
