@@ -1161,7 +1161,6 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         }
         // The video's own subtitles are in AVKit's Subtitles menu, not here: looking here, people took them for missing (#1524).
         var children: [UIMenuElement] = [UIMenu(title: ownSubtitles ? L10n.text(Self.ownSubtitlesNote) : "", options: .displayInline, children: files)]
-        if external.hasSources || external.onlineState != .idle { children.append(onlineMenu(external)) }
         children.append(UIAction(title: L10n.text("Add Subtitles from Address…"), image: UIImage(systemName: "link")) { [weak presenter] _ in
             if let presenter { askAddress(external, from: presenter) }
         })
@@ -1235,34 +1234,6 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         }
     }
 
-    /// Subtitle sources (#576 M2): Search Online, then the results best first as they come in. The search uses the
-    /// video's names as the catalog gives them; there is no editing them with the remote.
-    private static func onlineMenu(_ external: ExternalSubtitles) -> UIMenu {
-        var items: [UIMenuElement] = []
-        switch external.onlineState {
-        case .idle:
-            items.append(UIAction(title: L10n.text("Search Online"), image: UIImage(systemName: "magnifyingglass")) { _ in external.search() })
-        case .noSources:
-            items.append(UIAction(title: L10n.text("No subtitle sources are on."), subtitle: L10n.text("Settings › Subtitle Sources"), attributes: [.disabled]) { _ in })
-        case .searching, .done:
-            for candidate in external.online.candidates.prefix(12) {
-                let subtitle = ([candidate.detail] + candidate.tags).joined(separator: " · ")
-                items.append(UIAction(title: candidate.title, subtitle: subtitle, state: external.selected == candidate.id ? .on : .off) { _ in external.download(candidate) })
-            }
-            if external.onlineState == .searching {
-                items.append(UIAction(title: L10n.text("Searching…"), attributes: [.disabled]) { _ in })
-            } else {
-                if external.online.candidates.isEmpty { items.append(UIAction(title: L10n.text("No subtitles found."), attributes: [.disabled]) { _ in }) }
-                for source in external.sourceNames {
-                    if case .failed(let error)? = external.online.statuses[source.id] {
-                        items.append(UIAction(title: source.name, subtitle: error.localizedDescription, attributes: [.disabled]) { _ in })
-                    }
-                }
-                items.append(UIAction(title: L10n.text("Search Again"), image: UIImage(systemName: "arrow.clockwise")) { _ in external.search() })
-            }
-        }
-        return UIMenu(title: L10n.text("Online"), options: .displayInline, children: items)
-    }
     private var overlay: AnyView {
         AnyView(ZStack {
             if let subtitles { SubtitleOverlay(cues: subtitles, fills: fills.wrappedValue) }
