@@ -1,0 +1,68 @@
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+index e02c4854..82119495 100644
+--- a/App/LiveTVView.swift
++++ b/App/LiveTVView.swift
+@@ -159,7 +159,7 @@ struct LiveChannelsView: View {
+             }.pageContainer()
+         }
+         .screenBackdrop()
+-        .catalogSearchable(text: $query, prompt: L10n.text("Search channels"))
++        .tvSearchEntry(text: $query, prompt: L10n.text("Search channels"))
+         .task(id: source.id) { if !loaded { await load() } }
+     }
+ 
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 0601a4bd..8ecb7ba3 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -205,12 +205,16 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertTrue(entry.hasFocus, "Right from the source name did not reach the magnifier: \(focusInfo(app))")
+         XCUIRemote.shared.press(.left); sleep(1)
+         XCTAssertTrue(name.hasFocus, "Left from the magnifier did not return to the source name: \(focusInfo(app))")
++        // Below the name sits the category row (Recommendations is the first chip), then the covers.
+         XCUIRemote.shared.press(.down); sleep(2)
+-        XCTAssertTrue(focusInfo(app).contains("site.firstPoster") || shown("测试影片 01", in: app).hasFocus, "Down from the source name did not reach the first cover: \(focusInfo(app))")
++        XCTAssertTrue(focusInfo(app).contains("Recommendations"), "Down from the source name did not reach the category row: \(focusInfo(app))")
++        XCUIRemote.shared.press(.down); sleep(2)
++        XCTAssertTrue(focusInfo(app).contains("site.firstPoster") || shown("测试影片 01", in: app).hasFocus, "Down from the category row did not reach the first cover: \(focusInfo(app))")
++        XCUIRemote.shared.press(.up); sleep(1)
+         XCUIRemote.shared.press(.up); sleep(1)
+-        XCTAssertTrue(name.hasFocus, "Up from the first cover did not return to the source name: \(focusInfo(app))")
++        XCTAssertTrue(name.hasFocus, "Up from the first cover (twice) did not return to the source name: \(focusInfo(app))")
+         let remote = XCUIRemote.shared
+-        for _ in 0..<6 where !entry.hasFocus { remote.press(.up); sleep(1) }
++        remote.press(.right); sleep(1)
+         snap(app, "source-page-magnifier-focused")
+         XCTAssertTrue(entry.hasFocus, "Up from the first cover did not reach the magnifier: \(focusInfo(app))")
+         XCTAssertEqual(app.keyboards.count, 0, "Focus on the magnifier opened the keyboard")
+@@ -1410,6 +1414,8 @@ final class TVNavigationUITests: XCTestCase {
+         let channel = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", channelText)).firstMatch
+         XCTAssertTrue(channel.waitForExistence(timeout: 60), "The channel list did not open with \(channelText)")
+         sleep(2); snap(app, "live-channels")
++        XCTAssertTrue(app.buttons["search.entry"].exists, "The channel page has no search magnifier")
++        XCTAssertEqual(app.keyboards.count, 0, "The keyboard is open on the channel page before search was pressed")
+         XCTAssertTrue(moveDown(app, until: channelText), "Focus never reached \(channelText): \(focusInfo(app))")
+         XCUIRemote.shared.press(.select); sleep(8)
+         snap(app, "live-player")
+@@ -1490,18 +1496,20 @@ final class TVNavigationUITests: XCTestCase {
+             do { try bundleStep(name) } catch { XCTFail("\(name) threw \(error)") }
+             let failed = (testRun?.failureCount ?? 0) > before
+             print("ROUND-BUNDLE \(failed ? "FAIL" : "PASS") \(name)")
++            XCUIApplication().terminate(); sleep(3)
+         }
+     }
+ 
+     /// The three items of the bundle that did not run in #89 (the runner restarted during the second source test).
+     func testRoundBundleB() throws {
+         continueAfterFailure = true
+-        for name in ["source-opens-on-name", "source-switches-from-name", "player-badges"] {
++        for name in ["source-switches-from-name", "player-badges", "source-opens-on-name"] {
+             let before = testRun?.failureCount ?? 0
+             print("ROUND-BUNDLE START \(name)")
+             do { try bundleStep(name) } catch { XCTFail("\(name) threw \(error)") }
+             let failed = (testRun?.failureCount ?? 0) > before
+             print("ROUND-BUNDLE \(failed ? "FAIL" : "PASS") \(name)")
++            XCUIApplication().terminate(); sleep(3)
+         }
+     }
+ 
