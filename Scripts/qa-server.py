@@ -193,6 +193,12 @@ async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
                 lines += [f'#EXTINF:-1 tvg-logo="{base}/poster.png" group-title="{group}",测试频道 {i:02d}',f'{base}/clip.mp4?channel={i}']
             lines += ['#EXTINF:-1 group-title="故障测试",无法播放的频道',base+'/missing.mp4']
             return self.send('\n'.join(lines),mime='audio/x-mpegurl')
+        if path == '/live.txt':
+            rows=[]
+            for g,n in [('新闻',3),('电影',3)]:
+                rows.append(f'{g},#genre#')
+                rows += [f'TXT频道 {g}{i}, {base}/clip.mp4?txt={g}{i}' for i in range(1,n+1)]
+            return self.send('\n'.join(rows),mime='text/plain')
         if path == '/poster.png':
             return self.send((root/'Design/yingxia-icon.png').read_bytes(),mime='image/png')
         if path == '/frozen.mp4':

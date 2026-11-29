@@ -1523,6 +1523,54 @@ final class TVNavigationUITests: XCTestCase {
     }
 
     /// Poster titles are part of their card's label, so look for the text anywhere in a label.
+
+    // MARK: Live TV
+    private func focusLabel(_ app: XCUIApplication) -> String {
+        app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch.label
+    }
+    /// Presses Down until the focused element's label contains the text; false when it never did.
+    private func moveDown(_ app: XCUIApplication, until text: String, presses: Int = 6) -> Bool {
+        for _ in 0..<presses {
+            if focusLabel(app).contains(text) { return true }
+            XCUIRemote.shared.press(.down); sleep(1)
+        }
+        return focusLabel(app).contains(text)
+    }
+    private func playFirstLiveChannel(_ app: XCUIApplication, playlistText: String, channelText: String) {
+        let tile = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", playlistText)).firstMatch
+        XCTAssertTrue(tile.waitForExistence(timeout: 60), "The playlist tile is missing")
+        snap(app, "live-playlists")
+        XCUIRemote.shared.press(.right); sleep(2)
+        XCTAssertTrue(moveDown(app, until: playlistText), "Focus never reached the playlist tile: \(focusInfo(app))")
+        XCUIRemote.shared.press(.select)
+        let channel = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", channelText)).firstMatch
+        XCTAssertTrue(channel.waitForExistence(timeout: 60), "The channel list did not open with \(channelText)")
+        sleep(2); snap(app, "live-channels")
+        XCTAssertTrue(moveDown(app, until: channelText), "Focus never reached \(channelText): \(focusInfo(app))")
+        XCUIRemote.shared.press(.select); sleep(8)
+        snap(app, "live-player")
+        let player = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch
+        XCTAssertTrue(player.exists, "Selecting the channel did not open the player")
+    }
+    func testLiveTVListsAPlaylistChannelsAndPlaysOne() throws {
+        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json"])
+        playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
+        XCUIRemote.shared.press(.menu); sleep(3)
+        XCTAssertTrue(app.descendants(matching: .any)["live.channel"].firstMatch.exists, "Back did not return to the channel list")
+        // A group's chip is there, and the broken channel's group too (positive control for the list having loaded).
+        XCTAssertTrue(shown("故障测试", in: app).exists, "The playlist's last group is missing from the loaded list")
+    }
+    func testLiveTVAddsATXTPlaylist() throws {
+        let app = launch(["-qaSection", "live", "-qaLiveAdd", "http://127.0.0.1:8776/live.txt"])
+        playFirstLiveChannel(app, playlistText: "Live TV", channelText: "TXT频道 新闻1")
+    }
+    func testLiveTVShowsAnErrorForAnUnavailablePlaylist() throws {
+        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaLiveAdd", "http://127.0.0.1:8776/failure.m3u"])
+        XCTAssertTrue(shown("测试频道", in: app).waitForExistence(timeout: 60), "The loaded playlist (control) is missing")
+        sleep(5); snap(app, "live-failed-add")
+        XCTAssertTrue(app.descendants(matching: .any)["live.error"].exists, "A failed playlist address showed no error")
+    }
+
     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }

@@ -16,6 +16,7 @@ enum QALaunch {
         case "home": .home
         case "discover": .discover
         case "music": .music
+        case "live": .live
         case "search": .search
         case "sites": .sites
         case "favorites": .favorites
