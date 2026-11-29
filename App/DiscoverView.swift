@@ -119,7 +119,7 @@ struct DiscoverView: View {
         pageBody
         #endif
     }
-    private var pageBody: some View {
+    @ViewBuilder private var pageBody: some View {
         // Turning Featured Titles off in Edit Layout also drops its backdrop, trailer and colours (#447).
         let heroShown = visible(.hero)
         // Edit Layout and the TMDB note sit at the foot of the page: under the spinner they showed for a moment on every
