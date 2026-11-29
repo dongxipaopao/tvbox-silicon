@@ -655,6 +655,52 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertFalse(panel.exists, "The Episodes tab stayed open after choosing an episode")
     }
 
+    /// 选集 panel with a LONG title: the lines start to the right of the title, so an episode tile at the left has no line straight
+    /// above it. Up must still reach the line row, Right must choose the other line, and confirming must change the episode list.
+    func testPlayerEpisodesLongTitleLinesAreReachable() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-qaSection", "sites", "-qaPage", "play-source:qa-long", "-qaIsolatedData", "1",
+                               "-qaSubscription", "http://127.0.0.1:8776/config.json", "-autoPlayNextEpisode", "NO",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let remote = XCUIRemote.shared
+        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        func focus() -> String { focused.exists ? "\(focused.elementType.rawValue):\(focused.identifier):\(focused.label)" : "none" }
+        func snap(_ name: String) { let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot) }
+        let waiting = app.descendants(matching: .any)["player.waiting"]
+        _ = waiting.waitForExistence(timeout: 15)
+        for _ in 0..<30 where waiting.exists { sleep(1) }
+        XCTAssertFalse(waiting.exists, "The picture did not start")
+        sleep(2)
+        remote.press(.select); sleep(2)
+        let panel = app.descendants(matching: .any)["player.episodes.panel"]
+        var trail: [String] = []
+        for _ in 0..<4 where !panel.exists {
+            remote.press(.down); sleep(2); trail.append(focus())
+            if !panel.exists, focused.label == "Episodes" { remote.press(.select); sleep(2) }
+        }
+        XCTAssertTrue(panel.exists, "No Episodes tab: \(trail)")
+        sleep(1)
+        let first = focus(); snap("long-1-episodes")
+        note("start focus: \(first)")
+        XCTAssertTrue(first.contains("1"), "Focus did not start on the episode playing: \(first)")
+        let lineTwo = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "线路二")).firstMatch
+        let lineOne = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "线路一")).firstMatch
+        XCTAssertTrue(lineTwo.exists, "The second line chip is not shown")
+        note("tile frame \(focused.frame); chip frame \(lineOne.frame)")
+        remote.press(.up); sleep(1)
+        let onLine = focus(); snap("long-2-up")
+        note("after Up: \(onLine)")
+        XCTAssertTrue(onLine.contains("线路"), "Up from the first tile did not reach a line chip: \(onLine)")
+        if !focus().contains("线路二") { remote.press(.right); sleep(1) }
+        let chosen = focus(); snap("long-3-right")
+        XCTAssertTrue(chosen.contains("线路二"), "Right did not choose the second line chip: \(chosen)")
+        remote.press(.select); sleep(2); snap("long-4-confirmed")
+        remote.press(.down); sleep(1)
+        let tile = focus(); snap("long-5-down")
+        XCTAssertTrue(tile.contains("备用"), "After choosing the second line its episode list did not show (focus: \(tile))")
+    }
+
     /// A refresh that fails keeps the last good copy: the page says why and still shows the Sources it holds.
     func testSubscriptionRefreshFailureKeepsOldData() throws {
         let app = XCUIApplication()

@@ -49,7 +49,8 @@ class Handler(BaseHTTPRequestHandler):
                 {'key':'qa-slow','name':'慢速加载 / Slow','type':4,'api':base+'/slow'},
                 {'key':'qa-empty','name':'空结果 / Empty','type':4,'api':base+'/empty'},
                 {'key':'qa-error','name':'失败重试 / Unavailable','type':4,'api':base+'/failure'},
-                {'key':'qa-unsupported','name':'不支持的格式 / Unsupported','type':0,'api':base+'/unsupported'}
+                {'key':'qa-unsupported','name':'不支持的格式 / Unsupported','type':0,'api':base+'/unsupported'},
+                {'key':'qa-long','name':'长标题 / Long title','type':4,'api':base+'/api?long=1'}
             ],'lives':[
                 {'name':'测试频道 / Channels','url':base+'/live.m3u'},
                 {'name':'空播放列表 / Empty','url':base+'/empty.m3u'},
@@ -309,7 +310,7 @@ async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
                     'vod_content':'这是一段用于检查详情页布局的简介。 '*24,
                     'vod_play_from':'夸父原1$$$夸父智1$$$嘟嘟无限2','vod_play_url':'$$$'.join(f'[18.35GB] 玩-居-宗 01.mkv$file-{i}' for i in range(3))}]})
             if 'ids' in q:
-                return self.send({'list':[{'vod_id':q['ids'],'vod_name':'测试影片 '+q['ids'],'vod_pic':base+'/poster.png',
+                return self.send({'list':[{'vod_id':q['ids'],'vod_name':'测试影片 '+q['ids']+(' 蝙蝠侠：骑士陨落 Batman Knightfall Part One 超长标题' if q.get('long') else ''),'vod_pic':base+'/poster.png',
                     'vod_content':'这是一段用于检查详情页布局的简介。 '*24,
                     'vod_play_from':'线路一$$$线路二','vod_play_url':'#'.join(f'第 {i} 集$episode-{i}' for i in range(1,37))+'$$$备用$alternate'}]})
             if path=='/empty' or q.get('t')=='empty' or q.get('wd') in ['没有这个','notfound']:
