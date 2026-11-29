@@ -1082,7 +1082,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
                               state: info.wrappedValue ? .on : .off) { _ in info.wrappedValue.toggle() })
         // First layer: episodes, speed, aspect ratio, subtitles, then "…" with everything else (nothing removed).
         // The subtitle bubble beside "…" is AVKit's own; our Subtitle Files document button goes inside "…" (user 19:16).
-        let first = episodeItem + speedItem + pictureItem
+        // User 19:19: 选集, 画面比例, (字幕气泡), 调速, "…". AVKit draws its own subtitle bubble after all custom items, so ours run 选集, 画面比例, 调速, "…".
+        let first = episodeItem + pictureItem + speedItem
         let more = subtitleItem + items
         items = first + (more.isEmpty ? [] : [UIMenu(title: L10n.text("More"), image: UIImage(systemName: "ellipsis"), children: more)])
         controller.transportBarCustomMenuItems = items
