@@ -175,9 +175,14 @@ final class TVNavigationUITests: XCTestCase {
         for _ in 0..<8 {
             sleep(3)
             XCUIRemote.shared.press(.down); sleep(1)
-            if badges.exists { value = badges.value as? String ?? badges.label; if value.contains("FPS") { break } }
+            // The tags are one combined element on Apple TV: their text is its label, its value stays an empty string.
+            if badges.exists {
+                let spoken = badges.value as? String ?? ""
+                value = spoken.isEmpty ? badges.label : spoken
+                if value.contains("FPS") { snap(app, "player-badges-with-controls"); break }
+            }
         }
-        note("badges: exists=\(badges.exists) value='\(value)' frame=\(badges.exists ? "\(badges.frame)" : "-")")
+        note("badges: exists=\(badges.exists) value='\(value)' label='\(badges.exists ? badges.label : "")' frame=\(badges.exists ? "\(badges.frame)" : "-")")
         snap(app, "player-badges")
         XCTAssertTrue(badges.exists, "The badges did not show with the controls")
         XCTAssertFalse(value.contains("HW") || value.contains("SW"), "A HW/SW tag is still shown: \(value)")
