@@ -36,6 +36,19 @@ private final class MusicPlayerController: AVPlayerViewController {
                                   bottom: max(0, Self.titleSafe.bottom - (given.bottom - extra.bottom)), right: max(0, Self.titleSafe.right - (given.right - extra.right)))
         if wanted != extra { additionalSafeAreaInsets = wanted }
     }
+    /// With the bar hidden, Up or Down is a focus move into the hidden bar, which AVKit takes before any gesture recognizer
+    /// sees the press (the video player has the same behaviour). Refuse that move while the bar is hidden so the press reaches
+    /// the recognizers; with the bar showing, focus moves along it as usual.
+    var barVisible: () -> Bool = { true }
+    override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        if (context.focusHeading.contains(.down) || context.focusHeading.contains(.up)), !barVisible() {
+            #if DEBUG
+            qaPlayerPost("music focus refused (bar hidden)")
+            #endif
+            return false
+        }
+        return super.shouldUpdateFocus(in: context)
+    }
 }
 
 private struct MusicNativePlayer: UIViewControllerRepresentable {
@@ -46,7 +59,8 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
     /// With the bar showing, they move AVKit's focus along it as before, so the bar's own buttons stay reachable.
     final class Coordinator: NSObject, UIGestureRecognizerDelegate, @preconcurrency AVPlayerViewControllerDelegate {
         var host: UIHostingController<AnyView>?
-        var barVisible = false
+        // The bar is showing when a song starts; AVKit reports when it hides.
+        var barVisible = true
         var menuSignature = ""
         weak var store: Store?
         let up = UITapGestureRecognizer(), down = UITapGestureRecognizer()
@@ -85,6 +99,7 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         controller.player = store.music.player
         controller.delegate = context.coordinator
         context.coordinator.store = store
+        controller.barVisible = { [weak coordinator = context.coordinator] in coordinator?.barVisible ?? true }
         for recognizer in [context.coordinator.up, context.coordinator.down] {
             recognizer.cancelsTouchesInView = true
             controller.view.addGestureRecognizer(recognizer)
