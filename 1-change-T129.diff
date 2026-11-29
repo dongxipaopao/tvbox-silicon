@@ -1,0 +1,36 @@
+diff --git a/App/Store.swift b/App/Store.swift
+index b9cf8aad..67b6406e 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -68,7 +68,7 @@ import TVCore
+         // The player view is rebuilt for the new channel, so the name is kept here, not in the view.
+         let name = list[next].name
+         liveToast = name
+-        Task { try? await Task.sleep(for: .seconds(3)); if liveToast == name { liveToast = nil } }
++        Task { try? await Task.sleep(for: .seconds(4)); if liveToast == name { liveToast = nil } }
+     }
+     /// The channel name shown for a moment after Up or Down changes the live channel.
+     var liveToast: String?
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index a88107a9..bf75e4f7 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1566,12 +1566,16 @@ final class TVNavigationUITests: XCTestCase {
+         sleep(6)
+         let toast = app.descendants(matching: .any)["live.toast"].firstMatch
+         note("before Down: waitingOverlay=\(app.descendants(matching: .any)["player.waiting"].exists); focus=\(focusInfo(app)); reports=\(serverReports())")
+-        XCUIRemote.shared.press(.down); sleep(3)
++        XCUIRemote.shared.press(.down)
++        _ = toast.waitForExistence(timeout: 2)
+         snap(app, "live-after-down")
++        sleep(3)
+         note("reports after Down: \(serverReports())")
+         note("after Down: toast exists=\(toast.exists) label=\(toast.exists ? toast.label : "-")")
+         XCTAssertTrue(toast.exists && toast.label.contains("02"), "Down did not change to channel 02: toast exists=\(toast.exists)")
+-        XCUIRemote.shared.press(.up); sleep(3)
++        XCUIRemote.shared.press(.up)
++        _ = toast.waitForExistence(timeout: 2)
++        snap(app, "live-after-up")
+         note("after Up: toast exists=\(toast.exists) label=\(toast.exists ? toast.label : "-")")
+         XCTAssertTrue(toast.exists && toast.label.contains("01"), "Up did not return to channel 01: toast exists=\(toast.exists)")
+         sleep(4)
