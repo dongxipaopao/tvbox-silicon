@@ -1316,18 +1316,25 @@ final class TVNavigationUITests: XCTestCase {
         sleep(15) // the transport bar hides by itself once the song plays
         snap(app, "musicud-0-playing-bar-hidden")
         func keys(_ which: String) -> Int { serverReports().filter { $0 == "music key \(which)" }.count }
-        let clips0 = serverCounts()["/tone.wav"] ?? 0
+        func starts() -> Int { serverReports().filter { $0.hasPrefix("start ") }.count }
+        func hides() -> Int { serverReports().filter { $0 == "music bar visible=false" }.count }
+        // A new song shows AVKit's bar again: wait for it to hide before the next press, so the press meets a hidden bar.
+        func waitHidden(after hidesBefore: Int) { var w = 0; while hides() <= hidesBefore && w < 30 { sleep(1); w += 1 } }
+        let starts0 = starts(), hides0 = hides()
         remote.press(.down); sleep(4)
         snap(app, "musicud-1-after-down")
-        let down1 = keys("down"), clips1 = serverCounts()["/tone.wav"] ?? 0
+        let down1 = keys("down"), starts1 = starts()
+        waitHidden(after: hides0); sleep(2)
+        let hides1 = hides()
         remote.press(.up); sleep(4)
         snap(app, "musicud-2-after-up")
-        let up1 = keys("up"), clips2 = serverCounts()["/tone.wav"] ?? 0
-        note("bar hidden: down keys=\(down1) up keys=\(up1); clip requests \(clips0) -> \(clips1) -> \(clips2); reports=\(serverReports())")
+        let up1 = keys("up"), starts2 = starts()
+        waitHidden(after: hides1)
+        note("bar hidden: down keys=\(down1) up keys=\(up1); song starts \(starts0) -> \(starts1) -> \(starts2); reports=\(serverReports())")
         XCTAssertEqual(down1, 1, "Down with the bar hidden was not handled exactly once")
         XCTAssertEqual(up1, 1, "Up with the bar hidden was not handled exactly once")
-        XCTAssertGreaterThan(clips1, clips0, "Down did not start the next song's stream")
-        XCTAssertGreaterThan(clips2, clips1, "Up did not start the previous song's stream")
+        XCTAssertGreaterThan(starts1, starts0, "Down did not start the next song")
+        XCTAssertGreaterThan(starts2, starts1, "Up did not start the previous song")
         // Centre click shows the bar; now Down must belong to the bar.
         remote.press(.select); sleep(2)
         snap(app, "musicud-3-bar-shown")

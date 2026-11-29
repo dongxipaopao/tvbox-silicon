@@ -238,7 +238,7 @@ struct LiveRail: View {
                             }
                         }
                         .onAppear { if let id = store.playing?.id { proxy.scrollTo(id, anchor: .center) } }
-                    }.frame(width: 560).tvFocusSection()
+                    }.frame(width: 560, maxHeight: .infinity).tvFocusSection()
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 8) {
                             Button { store.liveGroup = nil } label: { Text(L10n.text("All")).frame(width: 260, alignment: .leading) }
@@ -248,7 +248,7 @@ struct LiveRail: View {
                                     .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:" + name)
                             }
                         }
-                    }.frame(width: 300).tvFocusSection()
+                    }.frame(width: 300, maxHeight: .infinity, alignment: .top).tvFocusSection()
                 }
             }
             .padding(30)
@@ -257,7 +257,7 @@ struct LiveRail: View {
         }
         .ignoresSafeArea()
         .onAppear { if let id = store.playing?.id { focus = "c:" + id } }
-        .onExitCommand(perform: close)
+        // Menu is handled by the player's back recognizer (it closes only the rail): a second handler here also left the player.
         // Right goes to the category list and Left back to the channels, by name: the focus engine alone left focus on nothing here.
         .onMoveCommand { direction in
             switch direction {
