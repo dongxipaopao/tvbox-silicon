@@ -1,0 +1,74 @@
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+index 049e9149..045bbdda 100644
+--- a/App/LiveTVView.swift
++++ b/App/LiveTVView.swift
+@@ -267,8 +267,9 @@ struct LiveRail: View {
+             qaPlayerPost("rail move \(direction) focus=\(focus ?? "nil")")
+             #endif
+             switch direction {
+-            case .right: if focus?.hasPrefix("c:") == true { focus = "g:" + (store.liveGroup ?? "") }
+-            case .left: if focus?.hasPrefix("g:") == true, let id = store.playing?.id { focus = "c:" + id }
++            // Right drops focus off the buttons (focus reads nil): set it by name whatever it was, unless already on a category.
++            case .right: if focus?.hasPrefix("g:") != true { focus = "g:" + (store.liveGroup ?? "") }
++            case .left: if focus?.hasPrefix("c:") != true, let id = store.playing?.id { focus = "c:" + id }
+             default: break
+             }
+         }
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index f1fb4a24..f137d0ff 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -49,7 +49,17 @@ struct PlaybackView: View {
+     /// opens every stream as non-live.
+     /// Menu reaches both the rail and the player's back handler in one press: closing at once let the second one dismiss the
+     /// player. Closing a moment later leaves that press with the rail still open, so only the rail goes.
+-    private func closeRailSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { liveRail = false } }
++    private func dismissPlayer() {
++        #if DEBUG
++        qaPlayerPost("player dismiss requested")
++        #endif
++        dismiss()
++    }
++    private func closeRailSoon() {
++        #if DEBUG
++        qaPlayerPost("rail close requested")
++        #endif
++        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { liveRail = false } }
+     private var liveListed: Bool { channel.historyContext == nil && store.liveAll.contains { $0.id == channel.id } }
+     #endif
+     #if os(macOS)
+@@ -90,7 +100,7 @@ struct PlaybackView: View {
+                                  skipping: session.canSkip ? session.skipSettings : nil, setSkipping: { session.applySkipSettings($0) },
+                                  markSkip: { session.markSkip(intro: $0) },
+                                  chapters: session.chapters,
+-                                 exitWhileWaiting: liveRail && liveListed ? { closeRailSoon() } : session.showsPicture ? nil : { dismiss() }, episodes: episodeChoices, channels: channelChoices,
++                                 exitWhileWaiting: liveRail && liveListed ? { closeRailSoon() } : session.showsPicture ? nil : { dismissPlayer() }, episodes: episodeChoices, channels: channelChoices,
+                                  lines: session.lines.indices.map { L10n.text("Line %@", "\($0 + 1)") }, line: session.line,
+                                  chooseLine: { session.choose(line: $0) },
+                                  doubleDown: store.step(back: false, from: channel, session: session).map { step in { step.go() } },
+@@ -981,7 +991,12 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+             back.delegate = self
+             back.addTarget(self, action: #selector(pressedBack))
+         }
+-        @objc private func pressedBack() { exit?() }
++        @objc private func pressedBack() {
++            #if DEBUG
++            qaPlayerPost("back pressed handler=\(exit != nil)")
++            #endif
++            exit?()
++        }
+         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+     }
+     func makeCoordinator() -> Coordinator { Coordinator() }
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 1d508957..9dedc64a 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1632,6 +1632,7 @@ final class TVNavigationUITests: XCTestCase {
+         note("after Left: channel row has focus=\(channels.firstMatch.hasFocus) focus=\(focusInfo(app))")
+         XCUIRemote.shared.press(.menu); sleep(3)
+         snap(app, "live-rail-closed")
++        note("menu reports: \(serverReports().filter { $0.hasPrefix("rail ") || $0.hasPrefix("back ") || $0.hasPrefix("player ") })")
+         note("after Menu: rail exists=\(now.exists); player exists=\(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists)")
+         XCTAssertFalse(now.exists, "Menu did not close the lists")
+         XCTAssertFalse(app.descendants(matching: .any)["live.channel"].exists, "Menu also left the player for the channel page")
