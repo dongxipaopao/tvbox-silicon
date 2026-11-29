@@ -73,22 +73,37 @@ public struct PlaybackInfo: Equatable, Sendable {
     /// The tags over the seek bar, in MiraPlay's order: how the video is decoded, its range, its format, its size,
     /// its frame rate and its bitrate. ["HW", "DV P8", "H265", "4K", "24FPS", "25Mbps"];
     /// profile 7 played as its HDR10 base "DV P7→HDR10".
-    public var badges: [String] {
-        var tags: [String] = []
-        if let hardwareDecoding, videoCodec != nil { tags.append(hardwareDecoding ? "HW" : "SW") }
+    public var badges: [String] { taggedBadges.map(\.text) }
+
+    /// What a tag tells, for its colour (the groups of the badge style the user supplied: resolution, HDR / Dolby Vision,
+    /// video codec, frame rate; the stream's bitrate and the measured speed have no group and stay neutral).
+    public enum BadgeKind: String, Sendable { case range, codec, size, rate, bitrate, speed }
+
+    public var taggedBadges: [(text: String, kind: BadgeKind)] {
+        var tags: [(text: String, kind: BadgeKind)] = []
         let code = videoCodec.map(Self.fourCC)
-        if let dolbyVisionProfile { tags.append("DV P\(dolbyVisionProfile)") }
-        else if let code, Self.dolbyVision.contains(code) { tags.append("DV") }
+        if let dolbyVisionProfile { tags.append(("DV P\(dolbyVisionProfile)", .range)) }
+        else if let code, Self.dolbyVision.contains(code) { tags.append(("DV", .range)) }
         else if let range = transferFunction.flatMap(Self.dynamicRange) {
-            tags.append(droppedDolbyVisionProfile.map { "DV P\($0)→" + range } ?? range)
+            tags.append((droppedDolbyVisionProfile.map { "DV P\($0)→" + range } ?? range, .range))
         }
-        if let code, let short = Self.shortVideoName(code) { tags.append(short) }
-        if let size = Self.sizeName(width: width, height: height) { tags.append(size) }
+        if let code, let short = Self.shortVideoName(code) { tags.append((short, .codec)) }
+        if let size = Self.sizeName(width: width, height: height) { tags.append((size, .size)) }
         if let frameRate, frameRate.isFinite, frameRate > 0 {
-            tags.append("\(Self.roundedRate(frameRate))FPS")
+            tags.append(("\(Self.roundedRate(frameRate))FPS", .rate))
         }
-        if let bitrate, bitrate.isFinite, bitrate > 0 { tags.append(Self.shortBits(bitrate)) }
+        if let bitrate, bitrate.isFinite, bitrate > 0 { tags.append((Self.shortBits(bitrate), .bitrate)) }
+        // Last: the measured network speed, in bytes (MB/s), with an arrow so it never reads as the stream's bitrate
+        // (bits, Mbps). Only a measured, positive transfer shows; nothing otherwise.
+        if let speed = speedBadge { tags.append((speed, .speed)) }
         return tags
+    }
+
+    /// "↓2.4MB/s", "↓850KB/s": what arrives over the network now; nil when nothing was measured.
+    public var speedBadge: String? {
+        guard let download, download.isFinite, download > 0 else { return nil }
+        if download < 1_000_000 { return "↓\(max(1, Int((download / 1000).rounded())))KB/s" }
+        return "↓" + Self.number(download / 1_000_000, digits: download < 10_000_000 ? 1 : 0) + "MB/s"
     }
 
     /// 850Kbps, 2.5Mbps, 25Mbps.

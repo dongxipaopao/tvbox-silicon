@@ -2192,7 +2192,7 @@ struct PlaybackInfoPanel: View {
 }
 
 #if !os(macOS)
-/// The video's tags over the seek bar, as MiraPlay shows them: "HW  H265  HDR10  4K  24FPS" (#520, #519). Plain
+/// The video's tags over the seek bar, as MiraPlay shows them: "H265  HDR10  4K  24FPS  ↓2.4MB/s" (#520, #519). Plain
 /// white type on the controls' scrim, read once a second while the controls show. On iPhone a tap shows the full info
 /// panel (the bitrate, the sound and the download speed) or hides it; on Apple TV they only show (#758).
 struct PlaybackBadges: View {
@@ -2202,6 +2202,7 @@ struct PlaybackBadges: View {
     var action: (() -> Void)? = nil
     @State private var sampler = PlaybackInfoSampler()
     @State private var badges: [String] = []
+    @State private var kinds: [PlaybackInfo.BadgeKind] = []
 
     var body: some View {
         content
@@ -2209,7 +2210,7 @@ struct PlaybackBadges: View {
             .animation(.smooth(duration: 0.25), value: badges)
             .task(id: active) {
                 while active && !Task.isCancelled {
-                    if let info = await sampler.sample(session), info.badges != badges { badges = info.badges }
+                    if let info = await sampler.sample(session), info.badges != badges { badges = info.badges; kinds = info.taggedBadges.map(\.kind) }
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
@@ -2232,16 +2233,37 @@ struct PlaybackBadges: View {
     }
 
     private var tags: some View {
-        HStack(spacing: Metrics.spacing) { ForEach(badges, id: \.self) { Text($0) } }
-            .font(.system(size: Metrics.font, weight: .semibold)).monospacedDigit()
-            .shadow(color: .black.opacity(0.6), radius: 3)
+        HStack(spacing: Metrics.spacing) {
+            ForEach(Array(badges.enumerated()), id: \.offset) { index, tag in
+                let kind = index < kinds.count ? kinds[index] : .bitrate
+                let tint = Self.tint(kind)
+                Text(tag)
+                    .foregroundStyle(tint == nil ? Color.white : Color.black.opacity(0.85))
+                    .padding(.horizontal, Metrics.padH).padding(.vertical, Metrics.padV)
+                    .background(tint ?? Color.black.opacity(0.5), in: Capsule())
+                    .overlay(Capsule().strokeBorder(.white.opacity(tint == nil ? 0.35 : 0), lineWidth: 1))
+            }
+        }
+        .font(.system(size: Metrics.font, weight: .semibold)).monospacedDigit()
+        .lineLimit(1).fixedSize()
+    }
+
+    /// The colours of the supplied badge style's groups; the bitrate and the speed stay dark and neutral.
+    private static func tint(_ kind: PlaybackInfo.BadgeKind) -> Color? {
+        switch kind {
+        case .range: Color(red: 0x7F / 255, green: 0x8C / 255, blue: 1)           // HDR / Dolby Vision #7F8CFF
+        case .codec: Color(red: 0x67 / 255, green: 0xC7 / 255, blue: 0xE8 / 255)  // video codec #67C7E8
+        case .size: Color(red: 1, green: 0xBE / 255, blue: 0x01 / 255)            // resolution #FFBE01
+        case .rate: Color(red: 0xA9 / 255, green: 0xE7 / 255, blue: 1)            // frame rate #A9E7FF
+        case .bitrate, .speed: nil
+        }
     }
 
     private enum Metrics {
         #if os(tvOS)
-        static let font: CGFloat = 24, spacing: CGFloat = 22
+        static let font: CGFloat = 24, spacing: CGFloat = 12, padH: CGFloat = 16, padV: CGFloat = 6
         #else
-        static let font: CGFloat = 13, spacing: CGFloat = 12
+        static let font: CGFloat = 13, spacing: CGFloat = 6, padH: CGFloat = 8, padV: CGFloat = 3
         #endif
     }
 }

@@ -159,6 +159,25 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertTrue(shown("hello 01", in: app).waitForExistence(timeout: 20), "Pressing Search did not show results")
         XCTAssertFalse(submit.exists, "The Search button stayed after its query ran")
     }
+    /// The tags over the seek bar are small badges: no HW/SW, and the measured network speed (↓ MB/s) last.
+    func testPlayerBadgesHaveNoHardwareTagAndEndWithSpeed() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "sites", "-qaPage", "player"])
+        let badges = app.descendants(matching: .any)["player.badges"]
+        var value = ""
+        for _ in 0..<8 {
+            sleep(3)
+            XCUIRemote.shared.press(.down); sleep(1)
+            if badges.exists { value = badges.value as? String ?? badges.label; if value.contains("FPS") { break } }
+        }
+        note("badges: exists=\(badges.exists) value='\(value)' frame=\(badges.exists ? "\(badges.frame)" : "-")")
+        snap(app, "player-badges")
+        XCTAssertTrue(badges.exists, "The badges did not show with the controls")
+        XCTAssertFalse(value.contains("HW") || value.contains("SW"), "A HW/SW tag is still shown: \(value)")
+        XCTAssertFalse(value.isEmpty, "The badges are empty")
+        if value.contains("MB/s") || value.contains("KB/s") { XCTAssertTrue(value.hasSuffix("MB/s") || value.hasSuffix("KB/s"), "The speed is not last: \(value)") }
+        note("speed badge present: \(value.contains("B/s"))")
+    }
     /// A source's own page opens on its content with no keyboard (the first cover is the default focus, not the search),
     /// and the magnifier at the top right opens the search only when pressed.
     func testSourcePageOpensOnFirstCoverWithMagnifier() throws {

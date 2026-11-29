@@ -56,19 +56,19 @@ private func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { $0 << 8 | UI
     var info = PlaybackInfo()
     #expect(info.badges.isEmpty)
     info.videoCodec = code("hvc1"); info.width = 1920; info.height = 1080; info.frameRate = 23.976; info.hardwareDecoding = true
-    #expect(info.badges == ["HW", "H265", "1080P", "24FPS"])
+    #expect(info.badges == ["H265", "1080P", "24FPS"])
     info.width = 3840; info.height = 1600; info.transferFunction = "SMPTE_ST_2084_PQ"
-    #expect(info.badges == ["HW", "HDR10", "H265", "4K", "24FPS"])
+    #expect(info.badges == ["HDR10", "H265", "4K", "24FPS"])
     // Dolby Vision: a DV tag before its base layer's codec, never HDR10 beside it.
     info.videoCodec = code("dvh1")
-    #expect(info.badges == ["HW", "DV", "H265", "4K", "24FPS"])
+    #expect(info.badges == ["DV", "H265", "4K", "24FPS"])
     // Profile 8 rides on hvc1 with Dolby Vision's box; MiraPlay's "HW DV P8 H265 4K 24FPS 25Mbps".
     info.videoCodec = code("hvc1"); info.dolbyVisionProfile = 8; info.bitrate = 25_200_000
-    #expect(info.badges == ["HW", "DV P8", "H265", "4K", "24FPS", "25Mbps"])
+    #expect(info.badges == ["DV P8", "H265", "4K", "24FPS", "25Mbps"])
     #expect(info.video == "Dolby Vision 8 (HEVC) · 3840×1600 · 23.98 fps")
     // Profile 7 served as its HDR10 base.
     info.dolbyVisionProfile = nil; info.droppedDolbyVisionProfile = 7; info.bitrate = 2_460_000
-    #expect(info.badges == ["HW", "DV P7→HDR10", "H265", "4K", "24FPS", "2.5Mbps"])
+    #expect(info.badges == ["DV P7→HDR10", "H265", "4K", "24FPS", "2.5Mbps"])
     info.droppedDolbyVisionProfile = nil; info.bitrate = 850_000
     #expect(info.badges.last == "850Kbps")
     info.bitrate = nil
@@ -80,6 +80,17 @@ private func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { $0 << 8 | UI
     info.videoCodec = code("avc1"); info.hardwareDecoding = nil; info.transferFunction = nil
     info.width = 2560; info.height = 1440; info.frameRate = nil
     #expect(info.badges == ["H264", "2K"])
+    // The measured speed closes the row and is not the bitrate; unmeasured or zero shows nothing.
+    info.bitrate = 4_000_000
+    #expect(info.badges == ["H264", "2K", "4Mbps"])
+    info.download = 2_400_000
+    #expect(info.badges == ["H264", "2K", "4Mbps", "↓2.4MB/s"])
+    info.download = 850_000
+    #expect(info.badges.last == "↓850KB/s")
+    info.download = 0
+    #expect(info.badges == ["H264", "2K", "4Mbps"])
+    info.download = nil
+    #expect(info.badges.allSatisfy { $0 != "HW" && $0 != "SW" })
     info.width = 854; info.height = 480
     #expect(info.badges == ["H264", "480P"])
     // No decoding tag without a video format to tell it from.
