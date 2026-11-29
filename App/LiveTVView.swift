@@ -159,7 +159,7 @@ struct LiveChannelsView: View {
             }.pageContainer()
         }
         .screenBackdrop()
-        .catalogSearchable(text: $query, prompt: L10n.text("Search channels"))
+        .tvSearchEntry(text: $query, prompt: L10n.text("Search channels"))
         .task(id: source.id) { if !loaded { await load() } }
     }
 
