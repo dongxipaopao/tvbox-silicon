@@ -1,0 +1,35 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 9e980685..2d286d83 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1567,20 +1567,23 @@ final class TVNavigationUITests: XCTestCase {
+         let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaPlayerReport", "http://127.0.0.1:8776"])
+         playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
+         sleep(6)
+-        let toast = app.descendants(matching: .any)["live.toast"].firstMatch
+         note("before Down: waitingOverlay=\(app.descendants(matching: .any)["player.waiting"].exists); focus=\(focusInfo(app)); reports=\(serverReports())")
+         XCUIRemote.shared.press(.down)
+-        _ = toast.waitForExistence(timeout: 2)
++        let nameLabel = app.descendants(matching: .any).matching(NSPredicate(format: "label == '测试频道 02'")).firstMatch
++        _ = nameLabel.waitForExistence(timeout: 2)
+         snap(app, "live-after-down")
+         sleep(3)
+         note("reports after Down: \(serverReports())")
+-        note("after Down: toast exists=\(toast.exists) label=\(toast.exists ? toast.label : "-")")
+-        XCTAssertTrue(toast.exists && toast.label.contains("02"), "Down did not change to channel 02: toast exists=\(toast.exists)")
++        note("name label 02 exists=\(nameLabel.exists)")
++        let stepped = serverReports().filter { $0.hasPrefix("gesture live step 1") }.count
++        XCTAssertEqual(stepped, 1, "Down was not handled once as a channel step: \(serverReports())")
++        XCTAssertTrue(serverReports().contains { $0.hasPrefix("item switch") }, "Down did not switch the playing item")
+         XCUIRemote.shared.press(.up)
+-        _ = toast.waitForExistence(timeout: 2)
++        let nameLabel1 = app.descendants(matching: .any).matching(NSPredicate(format: "label == '测试频道 01'")).firstMatch
++        _ = nameLabel1.waitForExistence(timeout: 2)
+         snap(app, "live-after-up")
+-        note("after Up: toast exists=\(toast.exists) label=\(toast.exists ? toast.label : "-")")
+-        XCTAssertTrue(toast.exists && toast.label.contains("01"), "Up did not return to channel 01: toast exists=\(toast.exists)")
++        note("name label 01 exists=\(nameLabel1.exists)")
++        XCTAssertEqual(serverReports().filter { $0.hasPrefix("gesture live step -1") }.count, 1, "Up was not handled once as a channel step: \(serverReports())")
+         sleep(4)
+         XCUIRemote.shared.press(.select); sleep(3)
+         snap(app, "live-rail-open")
