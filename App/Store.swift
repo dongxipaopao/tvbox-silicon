@@ -68,7 +68,7 @@ import TVCore
         // The player view is rebuilt for the new channel, so the name is kept here, not in the view.
         let name = list[next].name
         liveToast = name
-        Task { try? await Task.sleep(for: .seconds(3)); if liveToast == name { liveToast = nil } }
+        Task { try? await Task.sleep(for: .seconds(4)); if liveToast == name { liveToast = nil } }
     }
     /// The channel name shown for a moment after Up or Down changes the live channel.
     var liveToast: String?
