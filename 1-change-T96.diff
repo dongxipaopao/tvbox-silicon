@@ -1,0 +1,31 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 72ab9d8d..ec8beeea 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1469,20 +1469,24 @@ final class TVNavigationUITests: XCTestCase {
+         }
+         return focusInfo(app).contains("id=\(id)")
+     }
++    private func geomNote(_ app: XCUIApplication, _ stage: String) {
++        let geoms = app.descendants(matching: .any).matching(identifier: "qa.geom")
++        note("geom \(stage): count=\(geoms.count) labels=\((0..<geoms.count).map { geoms.element(boundBy: $0).label })")
++    }
+     func testActorToWorkKeepsTheDetailPageAligned() throws {
+         let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture"])
+         let overview = app.descendants(matching: .any)["discover.detail.overview"]
+         XCTAssertTrue(overview.waitForExistence(timeout: 60), "The first title's page did not open")
+         sleep(4); snap(app, "actor-flow-1-title")
+         let firstX = overview.frame.minX, firstY = overview.frame.minY
+-        note("title one: overview frame=\(overview.frame) screen=\(app.frame)")
++        note("title one: overview frame=\(overview.frame) screen=\(app.frame)"); geomNote(app, "title")
+         enterContent(app)
+         XCTAssertTrue(focusActor(app, "discover.detail.person.7001"), "Focus never reached the actor: \(focusInfo(app))")
+         XCUIRemote.shared.press(.select)
+         let work = app.descendants(matching: .any)["discover.person.work.movie:9002"]
+         XCTAssertTrue(work.waitForExistence(timeout: 30), "The actor's page did not open")
+         sleep(4); snap(app, "actor-flow-2-actor")
+-        note("actor page: work frame=\(work.frame)")
++        note("actor page: work frame=\(work.frame)"); geomNote(app, "actor")
+         XCTAssertTrue(focusId(app, "discover.person.work.movie:9002"), "Focus never reached the work: \(focusInfo(app))")
+         XCUIRemote.shared.press(.select)
+         XCTAssertTrue(overview.waitForExistence(timeout: 30), "The work's page did not open")
