@@ -2,6 +2,36 @@
   "releases": [
     {
       "version": "1.8.32",
+      "build": 83,
+      "date": "2026-11-29",
+      "links": {},
+      "features": [
+        {
+          "symbol": "tv",
+          "title": {
+            "en": "Apple TV: Live TV",
+            "zh-Hans": "Apple TV：直播"
+          },
+          "detail": {
+            "en": "A Live entry plays TXT, M3U and TVBox live sources. Channels open on the first channel and search opens only from the magnifier. No program guide yet.",
+            "zh-Hans": "新增“直播”入口，支持 TXT、M3U 和 TVBox 直播源。进入后默认停在第一个频道，搜索只在按下放大镜后出现。暂不含节目单。"
+          }
+        },
+        {
+          "symbol": "magnifyingglass",
+          "title": {
+            "en": "Apple TV: Sources page layout",
+            "zh-Hans": "Apple TV：点播源页布局"
+          },
+          "detail": {
+            "en": "The source name and the magnifier share one row, and focus starts on the source name.",
+            "zh-Hans": "源名称与放大镜在同一行，默认焦点在源名称上。"
+          }
+        }
+      ]
+    },
+    {
+      "version": "1.8.32",
       "build": 82,
       "date": "2026-11-28",
       "links": {},
