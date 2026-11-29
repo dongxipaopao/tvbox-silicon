@@ -1480,6 +1480,27 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertEqual(overview.frame.minY, firstY, accuracy: 3, "The work page's content is shifted vertically against the first title page")
     }
 
+    /// One CI run for the tests of this round that share no state: each runs in its own activity and the run goes on
+    /// after a failure, so one build and one simulator boot report every result (read them per activity in the log).
+    func testRoundBundle() throws {
+        continueAfterFailure = true
+        let steps: [(String, () throws -> Void)] = [
+            ("live-playlist-plays", testLiveTVListsAPlaylistChannelsAndPlaysOne),
+            ("live-inline-tvbox", testLiveTVListsInlineTVBoxChannels),
+            ("live-add-txt", testLiveTVAddsATXTPlaylist),
+            ("live-error", testLiveTVShowsAnErrorForAnUnavailablePlaylist),
+            ("live-back-while-loading", testBackWhileLiveLoadsClosesThePlayer),
+            ("source-opens-on-name", testSourcePageOpensOnFirstCoverWithMagnifier),
+            ("source-switches-from-name", testSourcePageSwitchesSourceFromItsName),
+            ("player-badges", testPlayerBadgesHaveNoHardwareTagAndEndWithSpeed),
+        ]
+        for (name, step) in steps {
+            XCTContext.runActivity(named: "round-bundle:\(name)") { _ in
+                do { try step() } catch { XCTFail("\(name) threw \(error)") }
+            }
+        }
+    }
+
     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
