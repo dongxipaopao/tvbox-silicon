@@ -1,0 +1,28 @@
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+index 82119495..b8a2be27 100644
+--- a/App/LiveTVView.swift
++++ b/App/LiveTVView.swift
+@@ -118,6 +118,7 @@ struct LiveChannelsView: View {
+     @State private var loading = false
+     @State private var loaded = false
+     @State private var error: String?
++    @FocusState private var focusedChannel: String?
+ 
+     /// The groups in the order the playlist lists them.
+     private var groups: [String] {
+@@ -153,6 +154,7 @@ struct LiveChannelsView: View {
+                         ForEach(filtered) { channel in
+                             Button { store.playing = channel } label: { LiveChannelTile(channel: channel) }
+                                 .tileButton().accessibilityIdentifier("live.channel")
++                                .focused($focusedChannel, equals: channel.id)
+                         }
+                     }.tvFocusSection()
+                 }
+@@ -169,6 +171,7 @@ struct LiveChannelsView: View {
+         defer { loading = false; if !Task.isCancelled { loaded = true } }
+         do {
+             channels = try await HTTPClient().liveChannels(source)
++            focusedChannel = channels.first?.id
+             if let group, !groups.contains(group) { self.group = nil }
+         } catch is CancellationError {
+         } catch {
