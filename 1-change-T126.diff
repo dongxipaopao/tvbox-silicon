@@ -1,0 +1,80 @@
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index 1bee4fc2..4b847a8e 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -45,8 +45,6 @@ struct PlaybackView: View {
+     @State private var transportBar = TransportBarVisibility()
+     /// Live TV: the channel and category lists on the right, and the name shown for a moment after Up or Down changes channel.
+     @State private var liveRail = false
+-    /// AVKit shows the bar once when a stream starts; that is not a centre click, so the lists wait a moment.
+-    @State private var liveRailArmed = false
+     @State private var liveToast: String?
+     /// A live-playlist channel (the playlist it was picked from is known). `PlaybackSession.isLive` is not used: this app
+     /// opens every stream as non-live.
+@@ -96,12 +94,10 @@ struct PlaybackView: View {
+                                  doubleDown: store.step(back: false, from: channel, session: session).map { step in { step.go() } },
+                                  doubleRight: store.catalog(for: channel).map { _ in { [channel] in store.switchToNextLine(from: channel) } },
+                                  liveStep: liveListed && !liveRail ? { store.stepLive($0) } : nil,
++                                 liveSelect: liveListed && !liveRail ? { liveRail = true } : nil,
+                                  transportBar: transportBar,
+                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
+-                    .onAppear { playbackSpeed = session.player.defaultRate; Task { try? await Task.sleep(for: .seconds(2)); liveRailArmed = true } }
+-                    .onChange(of: transportBar.visible) { _, visible in
+-                        if visible, liveListed, liveRailArmed { liveRail = true }
+-                    }
++                    .onAppear { playbackSpeed = session.player.defaultRate }
+                     .onChange(of: channel.id) { _, _ in
+                         guard liveListed else { return }
+                         liveToast = channel.name
+@@ -855,6 +851,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+     var doubleRight: (@MainActor () -> Void)? = nil
+     /// Live TV: Up (-1) and Down (+1) with the bar hidden change channel; nil when there is no list to step through.
+     var liveStep: (@MainActor (Int) -> Void)? = nil
++    /// Live TV: a centre click with the lists closed opens them. AVKit showing its bar on its own does not.
++    var liveSelect: (@MainActor () -> Void)? = nil
+     /// Told when AVKit shows or hides the transport bar, for `titleRow`.
+     var transportBar: TransportBarVisibility? = nil
+     /// The title's logo and the video's tags, over the transport bar while it shows (#758).
+@@ -875,6 +873,14 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         let down = UITapGestureRecognizer(), right = UITapGestureRecognizer()
+         var onDoubleDown: (@MainActor () -> Void)?, onDoubleRight: (@MainActor () -> Void)?
+         var onLiveStep: (@MainActor (Int) -> Void)?
++        var onLiveSelect: (@MainActor () -> Void)?
++        let selectTap = UITapGestureRecognizer()
++        @objc private func pressedSelect() {
++            #if DEBUG
++            qaPlayerPost("gesture live select handler=\(onLiveSelect != nil)")
++            #endif
++            onLiveSelect?()
++        }
+         let stepUp = UITapGestureRecognizer(), stepDown = UITapGestureRecognizer()
+         @objc private func pressedStepUp() { liveStepped(-1) }
+         @objc private func pressedStepDown() { liveStepped(1) }
+@@ -965,6 +971,10 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+                 recognizer.delegate = self
+                 recognizer.addTarget(self, action: action)
+             }
++            selectTap.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
++            selectTap.cancelsTouchesInView = false
++            selectTap.delegate = self
++            selectTap.addTarget(self, action: #selector(pressedSelect))
+             swipeRight.direction = .right; swipeLeft.direction = .left
+             for swipe in [swipeRight, swipeLeft] {
+                 swipe.delegate = self; swipe.addTarget(self, action: #selector(swiped))
+@@ -1008,6 +1018,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         controller.view.addGestureRecognizer(context.coordinator.right)
+         controller.view.addGestureRecognizer(context.coordinator.stepUp)
+         controller.view.addGestureRecognizer(context.coordinator.stepDown)
++        controller.view.addGestureRecognizer(context.coordinator.selectTap)
+         controller.view.addGestureRecognizer(context.coordinator.swipeRight)
+         controller.view.addGestureRecognizer(context.coordinator.swipeLeft)
+         #if DEBUG
+@@ -1028,6 +1039,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         context.coordinator.onDoubleDown = doubleDown; context.coordinator.onDoubleRight = doubleRight
+         context.coordinator.down.isEnabled = false; context.coordinator.right.isEnabled = doubleRight != nil
+         context.coordinator.onLiveStep = liveStep
++        context.coordinator.onLiveSelect = liveSelect
++        context.coordinator.selectTap.isEnabled = liveSelect != nil
+         context.coordinator.stepUp.isEnabled = liveStep != nil; context.coordinator.stepDown.isEnabled = liveStep != nil
+         (controller as? TitleSafePlayerController)?.stepsChannels = { liveStep != nil }
+         context.coordinator.back.isEnabled = exitWhileWaiting != nil
