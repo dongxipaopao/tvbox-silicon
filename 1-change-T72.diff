@@ -1,0 +1,198 @@
+diff --git a/App/DiscoverPersonView.swift b/App/DiscoverPersonView.swift
+index fead10a4..45318ecd 100644
+--- a/App/DiscoverPersonView.swift
++++ b/App/DiscoverPersonView.swift
+@@ -99,7 +99,12 @@ struct DiscoverPersonView: View {
+         .task(id: revision) {
+             loading = true; failed = false
+             do {
+-                let loaded = try await TMDBCatalog.person(id)
++                #if DEBUG
++                let qa = DiscoverQAFixture.person(id)
++                #else
++                let qa: TMDBCatalog.PersonProfile? = nil
++                #endif
++                let loaded = try await qa ?? TMDBCatalog.person(id)
+                 try Task.checkCancellation()
+                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) { person = loaded; loading = false }
+                 // Use the central collage poster's palette so the wall and timeline share one colour.
+diff --git a/App/DiscoverQAFixture.swift b/App/DiscoverQAFixture.swift
+new file mode 100644
+index 00000000..ca297969
+--- /dev/null
++++ b/App/DiscoverQAFixture.swift
+@@ -0,0 +1,43 @@
++#if DEBUG
++import Foundation
++import TVCore
++
++/// QA only (`-qaDiscoverOpen fixture`): an actor and two titles that the Discover pages show without asking TMDB, so the
++/// path title -> cast -> actor -> work can be driven and screenshotted offline. The first title lists the actor in its
++/// cast, and the actor lists twelve works, the first of which is the second title.
++@MainActor enum DiscoverQAFixture {
++    static var offline: Bool { UserDefaults.standard.string(forKey: "qaDiscoverOpen") == "fixture" }
++    private static let art = "http://127.0.0.1:8776/poster.png"
++    private static let actorID = 7001
++
++    private static func decode<T: Decodable>(_ type: T.Type, _ json: String) -> T? {
++        try? JSONDecoder().decode(type, from: Data(json.utf8))
++    }
++    private static func details(_ id: Int, _ name: String, cast: String) -> TMDBMatch.Details? {
++        decode(TMDBMatch.Details.self, """
++        {"mediaType":"movie","id":\(id),"name":"\(name)","originalName":"\(name)","tagline":"","overview":"QA fixture title.",
++         "year":2023,"genres":["Drama"],"voteCount":10,"countries":["CN"],"poster":"\(art)","backdrop":"\(art)",
++         "cast":[\(cast)],"crew":[],"networks":[],"seasons":[],"link":"https://example.invalid/\(id)"}
++        """)
++    }
++    /// Seeds the detail cache the pages read first.
++    static func seed() {
++        let cast = (0..<8).map { #"{"id":\#($0 == 0 ? actorID : 7100 + $0),"name":"QA Actor \#($0)","role":"Role \#($0)","profile":"\#(art)"}"# }.joined(separator: ",")
++        if let value = details(9001, "QA Title One", cast: cast) { DiscoverDetailCache.values["movie:9001"] = value }
++        if let value = details(9002, "QA Title Two", cast: cast) { DiscoverDetailCache.values["movie:9002"] = value }
++    }
++    static var firstItem: TMDBCatalog.Item {
++        TMDBCatalog.Item(id: 9001, mediaType: .movie, name: "QA Title One", originalName: "QA Title One", year: 2023, overview: "", poster: URL(string: art),
++                         backdrop: URL(string: art), rating: 7, genreIDs: [])
++    }
++    static func person(_ id: Int) -> TMDBCatalog.PersonProfile? {
++        guard offline else { return nil }
++        let works = (0..<12).map { index in
++            #"{"item":{"id":\#(9002 + index),"mediaType":"movie","name":"QA Title \#(index + 2)","originalName":"QA Title \#(index + 2)","year":2023,"overview":"","poster":"\#(art)","genreIDs":[18]},"date":"2023-01-01","roles":["Role"],"departments":["Acting"]}"#
++        }.joined(separator: ",")
++        return decode(TMDBCatalog.PersonProfile.self, """
++        {"id":\(id),"name":"QA Actor 0","profile":"\(art)","biography":"A fixture biography.","birthday":null,"birthplace":"","department":"Acting","instagram":null,"works":[\(works)]}
++        """)
++    }
++}
++#endif
+diff --git a/App/DiscoverView.swift b/App/DiscoverView.swift
+index c81a7dc6..db15cc25 100644
+--- a/App/DiscoverView.swift
++++ b/App/DiscoverView.swift
+@@ -112,6 +112,14 @@ struct DiscoverView: View {
+         return Array(model.items(.trending).filter { $0.poster != nil }.prefix(8))
+     }
+     var body: some View {
++        #if DEBUG
++        // QA fixture: no Discover request; the page just opens the fixture title.
++        if DiscoverQAFixture.offline { Color.black.ignoresSafeArea().task { await qaFollowing() } } else { pageBody }
++        #else
++        pageBody
++        #endif
++    }
++    private var pageBody: some View {
+         // Turning Featured Titles off in Edit Layout also drops its backdrop, trailer and colours (#447).
+         let heroShown = visible(.hero)
+         // Edit Layout and the TMDB note sit at the foot of the page: under the spinner they showed for a moment on every
+@@ -364,7 +372,11 @@ struct DiscoverView: View {
+         }
+         if let page = defaults.string(forKey: "qaDiscoverOpen"), !DiscoverQA.pageOpened {
+             DiscoverQA.pageOpened = true
+-            if page == "following" { openRoute?(Route { AnyView(DiscoverFollowingView()) }) }
++            if page == "fixture" {
++                DiscoverQAFixture.seed()
++                openRoute?(Route { AnyView(DiscoverDetailView(item: DiscoverQAFixture.firstItem)) })
++            }
++            else if page == "following" { openRoute?(Route { AnyView(DiscoverFollowingView()) }) }
+             else if page.hasPrefix("douban:") {
+                 // `douban:<title>` opens that title as a Douban list does: matched to TMDB while its own card shows.
+                 let item = DoubanCatalog.Item(id: "qa-" + page, title: String(page.dropFirst(7)), year: nil, rating: nil, cover: nil, mediaType: .tv)
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index b0b1d6e1..0243d5fa 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -848,6 +848,23 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         @objc private func pressedDoubleRight() { onDoubleRight?() }
+         /// Holding Right for three seconds goes to the video's next line too, once per hold (an experiment beside the double-click).
+         let rightHold = UILongPressGestureRecognizer()
++        /// A light swipe on the remote's touch surface jumps 15 s: right forward, left back. Not for a live stream.
++        let swipeRight = UISwipeGestureRecognizer(), swipeLeft = UISwipeGestureRecognizer()
++        weak var player: AVPlayer?
++        @objc private func swiped(_ recognizer: UISwipeGestureRecognizer) {
++            seek(by: recognizer.direction == .right ? 15 : -15)
++        }
++        func seek(by seconds: Double) {
++            guard let player, let item = player.currentItem, !item.duration.isIndefinite, item.duration.isNumeric else { return }
++            let now = player.currentTime().seconds
++            guard now.isFinite else { return }
++            let end = item.duration.seconds
++            let target = min(max(now + seconds, 0), max(end - 1, 0))
++            #if DEBUG
++            qaPlayerPost("swipe seek \(Int(now)) -> \(Int(target))")
++            #endif
++            player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
++        }
+         /// Holding Down for three seconds goes to the next episode (the next item of the list, for a single video), once per hold.
+         let downHold = UILongPressGestureRecognizer()
+         @objc private func heldDown(_ recognizer: UILongPressGestureRecognizer) {
+@@ -911,6 +928,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+             downHold.cancelsTouchesInView = false
+             downHold.delegate = self
+             downHold.addTarget(self, action: #selector(heldDown))
++            swipeRight.direction = .right; swipeLeft.direction = .left
++            for swipe in [swipeRight, swipeLeft] { swipe.delegate = self; swipe.addTarget(self, action: #selector(swiped)) }
+             back.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
+             back.delegate = self
+             back.addTarget(self, action: #selector(pressedBack))
+@@ -947,6 +966,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         controller.view.addGestureRecognizer(context.coordinator.right)
+         controller.view.addGestureRecognizer(context.coordinator.rightHold)
+         controller.view.addGestureRecognizer(context.coordinator.downHold)
++        controller.view.addGestureRecognizer(context.coordinator.swipeRight)
++        controller.view.addGestureRecognizer(context.coordinator.swipeLeft)
+         #if DEBUG
+         context.coordinator.watchPosition(player)
+         #endif
+@@ -960,6 +981,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         if controller.videoGravity != gravity { controller.videoGravity = gravity }
+         context.coordinator.host?.rootView = overlay
+         context.coordinator.exit = exitWhileWaiting
++        context.coordinator.player = player
++        context.coordinator.swipeRight.isEnabled = !live; context.coordinator.swipeLeft.isEnabled = !live
+         context.coordinator.onDoubleDown = doubleDown; context.coordinator.onDoubleRight = doubleRight
+         context.coordinator.down.isEnabled = false; context.coordinator.downHold.isEnabled = doubleDown != nil; context.coordinator.right.isEnabled = doubleRight != nil; context.coordinator.rightHold.isEnabled = doubleRight != nil
+         context.coordinator.back.isEnabled = exitWhileWaiting != nil
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index c70eb170..930b98c8 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1581,6 +1581,39 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertTrue(app.descendants(matching: .any)["live.error"].exists, "A failed playlist address showed no error")
+     }
+ 
++
++    // MARK: Actor -> work layout (offline fixture)
++    /// Presses Down (then Right) until the focused element has this identifier; false when it never did.
++    private func focusId(_ app: XCUIApplication, _ id: String, presses: Int = 14) -> Bool {
++        for step in 0..<presses {
++            if focusInfo(app).contains("id=\(id)") { return true }
++            XCUIRemote.shared.press(step % 5 == 4 ? .right : .down); sleep(1)
++        }
++        return focusInfo(app).contains("id=\(id)")
++    }
++    func testActorToWorkKeepsTheDetailPageAligned() throws {
++        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture"])
++        let overview = app.descendants(matching: .any)["discover.detail.overview"]
++        XCTAssertTrue(overview.waitForExistence(timeout: 60), "The first title's page did not open")
++        sleep(4); snap(app, "actor-flow-1-title")
++        let firstX = overview.frame.minX, firstY = overview.frame.minY
++        note("title one: overview frame=\(overview.frame) screen=\(app.frame)")
++        enterContent(app)
++        XCTAssertTrue(focusId(app, "discover.detail.person.7001"), "Focus never reached the actor: \(focusInfo(app))")
++        XCUIRemote.shared.press(.select)
++        let work = app.descendants(matching: .any)["discover.person.work.movie:9002"]
++        XCTAssertTrue(work.waitForExistence(timeout: 30), "The actor's page did not open")
++        sleep(4); snap(app, "actor-flow-2-actor")
++        note("actor page: work frame=\(work.frame)")
++        XCTAssertTrue(focusId(app, "discover.person.work.movie:9002"), "Focus never reached the work: \(focusInfo(app))")
++        XCUIRemote.shared.press(.select)
++        XCTAssertTrue(overview.waitForExistence(timeout: 30), "The work's page did not open")
++        sleep(5); snap(app, "actor-flow-3-work")
++        note("work page: overview frame=\(overview.frame) screen=\(app.frame)")
++        XCTAssertEqual(overview.frame.minX, firstX, accuracy: 3, "The work page's content is shifted horizontally against the first title page (same layout)")
++        XCTAssertEqual(overview.frame.minY, firstY, accuracy: 3, "The work page's content is shifted vertically against the first title page")
++    }
++
+     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
+         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+     }
