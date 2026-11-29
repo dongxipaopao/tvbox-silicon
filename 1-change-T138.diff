@@ -1,0 +1,26 @@
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+index d005e8f7..049e9149 100644
+--- a/App/LiveTVView.swift
++++ b/App/LiveTVView.swift
+@@ -258,6 +258,9 @@ struct LiveRail: View {
+         .ignoresSafeArea()
+         .onAppear { if let id = store.playing?.id { focus = "c:" + id } }
+         .onExitCommand(perform: close)
++        #if DEBUG
++        .onChange(of: focus) { _, new in qaPlayerPost("rail focus=\(new ?? "nil")") }
++        #endif
+         // Right goes to the category list and Left back to the channels, by name: the focus engine alone left focus on nothing here.
+         .onMoveCommand { direction in
+             #if DEBUG
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 1aff5c33..19dcde55 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1608,6 +1608,7 @@ final class TVNavigationUITests: XCTestCase {
+         snap(app, "live-rail-categories")
+         let group = app.descendants(matching: .any).matching(identifier: "live.rail.group").firstMatch
+         note("after Right: group exists=\(group.exists) hasFocus=\(group.hasFocus) focus=\(focusInfo(app))")
++        note("rail reports: \(serverReports().filter { $0.hasPrefix("rail ") || $0.hasPrefix("focus ") || $0.hasPrefix("press ") || $0.hasPrefix("gesture ") })")
+         XCTAssertTrue(group.hasFocus, "Right did not move to the category list")
+         XCTAssertEqual(now.label, before, "Right changed the channel")
+         XCUIRemote.shared.press(.left); sleep(2)
