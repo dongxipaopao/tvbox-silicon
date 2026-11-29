@@ -1006,7 +1006,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
             }
             controller.customInfoViewControllers = tabs
         }
-        var items: [UIMenuElement] = []
+        var items: [UIMenuElement] = []   // the "…" second level
+        var episodeItem: [UIMenuElement] = [], speedItem: [UIMenuElement] = [], pictureItem: [UIMenuElement] = [], subtitleItem: [UIMenuElement] = []
         if qualities.count > 1 {
             let choose = choose
             let current = qualities.first { $0.id == quality }?.label ?? L10n.text("Auto")
@@ -1020,7 +1021,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
             items.append(UIMenu(title: L10n.text("Audio"), image: UIImage(systemName: "speaker.wave.2"), children: options))
         }
         // Always there (but for live): adding a file by its address starts here (#576).
-        if let external, !live { items.append(Self.subtitleFilesMenu(external, ownSubtitles: ownSubtitles, presenter: controller)) }
+        if let external, !live { subtitleItem.append(Self.subtitleFilesMenu(external, ownSubtitles: ownSubtitles, presenter: controller)) }
         let skipSource = skipSource
         let skips = skip.map { [UIAction(title: $0.kind == .intro ? L10n.text("Skip Intro") : L10n.text("Skip Outro"), image: UIImage(systemName: "forward.fill")) { _ in skipSource() }] } ?? []
         if controller.contextualActions.map(\.title) != skips.map(\.title) { controller.contextualActions = skips }
@@ -1028,7 +1029,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         if !live {
             let setSpeed = setSpeed, speed = speed
             let options = Self.speeds.map { rate in UIAction(title: Self.speedLabel(rate), state: rate == speed ? .on : .off) { _ in setSpeed(rate) } }
-            items.append(UIMenu(title: L10n.text("Playback Speed") + " · " + Self.speedLabel(speed), image: UIImage(systemName: "gauge.with.dots.needle.67percent"), children: options))
+            speedItem.append(UIMenu(title: L10n.text("Playback Speed") + " · " + Self.speedLabel(speed), image: UIImage(systemName: "gauge.with.dots.needle.67percent"), children: options))
         }
         if lines.count > 1 {
             let choose = chooseLine, line = line
@@ -1064,7 +1065,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
                                   image: playing ? UIImage(systemName: "speaker.wave.2.fill") : nil, children: actions(line.episodes))
                 }
             let at = (previous == nil ? 0 : 1) + (next == nil ? 0 : 1)
-            items.insert(UIMenu(title: L10n.text("Episodes"), image: UIImage(systemName: "rectangle.stack"), children: children), at: at)
+            _ = at
+            episodeItem.append(UIMenu(title: L10n.text("Episodes"), image: UIImage(systemName: "rectangle.stack"), children: children))
         }
         do {
             let fills = fills
@@ -1072,12 +1074,15 @@ private struct NativePlayerView: UIViewControllerRepresentable {
                 UIAction(title: L10n.text("Fill Screen"), image: UIImage(systemName: "arrow.up.left.and.arrow.down.right"),
                          state: fills.wrappedValue ? .on : .off) { _ in fills.wrappedValue.toggle() },
             ]
-            items.append(UIMenu(title: L10n.text("Picture"), image: UIImage(systemName: "aspectratio"), children: options))
+            pictureItem.append(UIMenu(title: L10n.text("Picture"), image: UIImage(systemName: "aspectratio"), children: options))
         }
         items.append(SleepTimer.shared.uiMenu(item: .episode, offersEnd: !live))
         let info = info
         items.append(UIAction(title: L10n.text("Show Video Info"), image: UIImage(systemName: "info.circle"),
                               state: info.wrappedValue ? .on : .off) { _ in info.wrappedValue.toggle() })
+        // First layer: episodes, speed, aspect ratio, subtitles, then "…" with everything else (nothing removed).
+        let first = episodeItem + speedItem + pictureItem + subtitleItem
+        items = first + (items.isEmpty ? [] : [UIMenu(title: L10n.text("More"), image: UIImage(systemName: "ellipsis"), children: items)])
         controller.transportBarCustomMenuItems = items
     }
 

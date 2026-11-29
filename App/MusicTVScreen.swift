@@ -47,6 +47,7 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
     final class Coordinator: NSObject, UIGestureRecognizerDelegate, @preconcurrency AVPlayerViewControllerDelegate {
         var host: UIHostingController<AnyView>?
         var barVisible = false
+        var menuSignature = ""
         weak var store: Store?
         let up = UITapGestureRecognizer(), down = UITapGestureRecognizer()
         override init() {
@@ -143,7 +144,7 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         }
         if let queue = music.queue, queue.tracks.count > 1 {
             let tracks = queue.tracks.enumerated().map { index, track in
-                UIAction(title: track.title, subtitle: track.artistLine, state: index == queue.index ? .on : .off) { _ in
+                UIAction(title: track.title, subtitle: track.artistLine.isEmpty ? nil : track.artistLine, state: index == queue.index ? .on : .off) { _ in
                     if index != queue.index { music.jump(to: index) }
                 } as UIMenuElement
             }
@@ -163,7 +164,21 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
             items.append(SkipTimesMenu.make(music.skipSettings, set: { music.applySkipSettings($0) }, mark: { music.markSkip(intro: $0) }))
         }
         items.append(SleepTimer.shared.uiMenu(item: music.sleepItem))
-        controller.transportBarCustomMenuItems = items
+        // Rebuilt on every SwiftUI update (each progress tick), the menu was replaced under an open popup and its rows were
+        // laid out again while they scrolled. Only a real change of the rows is handed to AVKit.
+        let signature = Self.signature(of: items)
+        if context.coordinator.menuSignature != signature {
+            context.coordinator.menuSignature = signature
+            controller.transportBarCustomMenuItems = items
+        }
+    }
+
+    private static func signature(of elements: [UIMenuElement]) -> String {
+        elements.map { element -> String in
+            if let menu = element as? UIMenu { return "M(\(menu.title)|\(menu.subtitle ?? "")|\(signature(of: menu.children)))" }
+            if let action = element as? UIAction { return "A(\(action.title)|\(action.subtitle ?? "")|\(action.state.rawValue)|\(action.attributes.rawValue))" }
+            return "?"
+        }.joined(separator: ",")
     }
 
     private var overlay: AnyView {

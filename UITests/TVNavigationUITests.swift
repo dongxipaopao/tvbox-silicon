@@ -1493,6 +1493,18 @@ final class TVNavigationUITests: XCTestCase {
         }
     }
 
+    /// The three items of the bundle that did not run in #89 (the runner restarted during the second source test).
+    func testRoundBundleB() throws {
+        continueAfterFailure = true
+        for name in ["source-opens-on-name", "source-switches-from-name", "player-badges"] {
+            let before = testRun?.failureCount ?? 0
+            print("ROUND-BUNDLE START \(name)")
+            do { try bundleStep(name) } catch { XCTFail("\(name) threw \(error)") }
+            let failed = (testRun?.failureCount ?? 0) > before
+            print("ROUND-BUNDLE \(failed ? "FAIL" : "PASS") \(name)")
+        }
+    }
+
     private func bundleStep(_ name: String) throws {
         switch name {
         case "live-playlist-plays": try testLiveTVListsAPlaylistChannelsAndPlaysOne()
