@@ -1,0 +1,51 @@
+diff --git a/App/DiscoverView.swift b/App/DiscoverView.swift
+index dbb06b78..a47a1806 100644
+--- a/App/DiscoverView.swift
++++ b/App/DiscoverView.swift
+@@ -377,6 +377,11 @@ struct DiscoverView: View {
+                 openRoute?(Route { AnyView(DiscoverDetailView(item: DiscoverQAFixture.firstItem)) })
+             }
+             else if page == "following" { openRoute?(Route { AnyView(DiscoverFollowingView()) }) }
++            else if page == "person" {
++                // The fixture's actor page as the first page of the stack, so the work page it opens is one level deep.
++                DiscoverQAFixture.seed()
++                openRoute?(Route { AnyView(DiscoverPersonView(id: 7001, name: "QA Actor 0", profile: nil)) })
++            }
+             else if page.hasPrefix("douban:") {
+                 // `douban:<title>` opens that title as a Douban list does: matched to TMDB while its own card shows.
+                 let item = DoubanCatalog.Item(id: "qa-" + page, title: String(page.dropFirst(7)), year: nil, rating: nil, cover: nil, mediaType: .tv)
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 6aad43bf..14e63e22 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1494,6 +1494,30 @@ final class TVNavigationUITests: XCTestCase {
+         snap(app, "cand-3-after-right")
+         XCTAssertTrue(second.contains("id=discover.sources.episode"), "Right left the version cards: \(second)")
+         XCTAssertNotEqual(first, second, "Right did not choose the other version")
++        // From the second line chip, as on the user's page (the selected chip is not the first).
++        XCUIRemote.shared.press(.up); sleep(1)
++        XCUIRemote.shared.press(.right); sleep(1)
++        let chip = focusInfo(app); note("second chip focus: \(chip)")
++        XCUIRemote.shared.press(.down); sleep(1)
++        let fromSecond = focusInfo(app)
++        snap(app, "cand-4-down-from-second-chip")
++        XCTAssertTrue(fromSecond.contains("id=discover.sources.episode"), "Down from the second chip did not enter the cards: chip=\(chip) after=\(fromSecond)")
++    }
++
++    /// The same work page opened one level deep (the actor page is the stack's first page): is the offset about depth?
++    func testWorkPageOpenedOneLevelDeepIsAligned() throws {
++        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "person"])
++        let work = app.descendants(matching: .any)["discover.person.work.movie:9002"]
++        XCTAssertTrue(work.waitForExistence(timeout: 60), "The actor's page did not open")
++        sleep(3); geomNote(app, "actor-first"); snap(app, "depth1-actor")
++        enterContent(app)
++        XCTAssertTrue(focusId(app, "discover.person.work.movie:9002"), "Focus never reached the work: \(focusInfo(app))")
++        XCUIRemote.shared.press(.select)
++        let overview = app.descendants(matching: .any)["discover.detail.overview"]
++        XCTAssertTrue(overview.waitForExistence(timeout: 30), "The work's page did not open")
++        sleep(5); snap(app, "depth1-work"); geomNote(app, "work-depth1")
++        note("depth1 work: overview frame=\(overview.frame)")
++        XCTAssertEqual(overview.frame.minX, 96, accuracy: 3, "Opened one level deep the work page is still shifted")
+     }
+ 
+     private func geomNote(_ app: XCUIApplication, _ stage: String) {
