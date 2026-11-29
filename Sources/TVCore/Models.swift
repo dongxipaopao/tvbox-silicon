@@ -258,9 +258,12 @@ public struct LiveSource: Identifiable, Codable, Hashable, Sendable {
     public let headers: [String: String]
     /// The program guide its subscription entry names (`epg`): an XMLTV file, or an address with `{name}` (#802).
     public let guide: String?
-    public var id: String { name + "|" + url.absoluteString }
-    public init(name: String, url: URL, headers: [String: String] = [:], guide: String? = nil) {
-        self.name = name; self.url = url; self.headers = headers; self.guide = guide
+    /// The channels a TVBox configuration lists in the entry itself (`group` and `channels`, no `url`), as TXT playlist
+    /// text; `url` is then the configuration's own address and nothing is fetched.
+    public let inline: String?
+    public var id: String { name + "|" + url.absoluteString + (inline.map { "|" + String($0.count) } ?? "") }
+    public init(name: String, url: URL, headers: [String: String] = [:], guide: String? = nil, inline: String? = nil) {
+        self.name = name; self.url = url; self.headers = headers; self.guide = guide; self.inline = inline
     }
 }
 
@@ -296,6 +299,11 @@ public struct Subscription: Codable, Sendable {
             return Site(key: key, name: Site.localizedName(v) ?? v["name"]?.string ?? key, type: type, api: api, raw: v)
         }
         let lives = (raw["lives"]?.array ?? []).compactMap { entry -> LiveSource? in
+            if let v = entry.object, (v["url"]?.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty, let text = inlineChannels(v) {
+                let group = v["group"]?.string ?? ""
+                return LiveSource(name: Site.localizedName(v) ?? v["name"]?.string ?? (group.isEmpty ? L10n.text("Live TV") : group),
+                                  url: origin, headers: [:], guide: nil, inline: text)
+            }
             guard let v = entry.object, let address = v["url"]?.string,
                   let url = try? WebAddress.resolve(address, relativeTo: origin) else { return nil }
             var headers = v["header"]?.object?.compactMapValues(\.string) ?? [:]
@@ -305,6 +313,22 @@ public struct Subscription: Codable, Sendable {
         }
         guard !sites.isEmpty || !lives.isEmpty else { throw TVError.invalidConfiguration }
         return Subscription(origin: origin, importedAt: Date(), sites: sites, lives: lives, raw: raw)
+    }
+    /// TVBox's inline live entry, `{"group": "…", "channels": [{"name": "…", "urls": ["…"]}]}`, as TXT playlist text; nil when
+    /// it lists no channel with an address.
+    static func inlineChannels(_ entry: [String: JSONValue]) -> String? {
+        func clean(_ text: String) -> String { text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ").trimmingCharacters(in: .whitespaces) }
+        var rows: [String] = []
+        if let group = entry["group"]?.string, !clean(group).isEmpty { rows.append(clean(group) + ",#genre#") }
+        var count = 0
+        for channel in entry["channels"]?.array ?? [] {
+            guard let v = channel.object, let name = v["name"]?.string, !clean(name).isEmpty else { continue }
+            var addresses = (v["urls"]?.array ?? []).compactMap { $0.string }.map(clean).filter { !$0.isEmpty }
+            if let one = v["url"]?.string, !clean(one).isEmpty { addresses.append(clean(one)) }
+            guard !addresses.isEmpty else { continue }
+            rows.append(clean(name).replacingOccurrences(of: ",", with: " ") + "," + addresses.joined(separator: "#")); count += 1
+        }
+        return count == 0 ? nil : rows.joined(separator: "\n")
     }
     /// An M3U playlist, or a TXT one that opens with a `group,#genre#` header or a `name,url` channel,
     /// with at least one channel. A malformed JSON configuration never qualifies.

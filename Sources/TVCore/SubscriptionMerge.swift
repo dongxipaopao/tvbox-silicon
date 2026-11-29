@@ -56,7 +56,7 @@ extension Subscription {
     public static func merge(_ parts: [Subscription]) -> Subscription? {
         guard let first = parts.first else { return nil }
         var sites: [Site] = [], keys = Set<String>(), offered = Set<String>()
-        var lives: [LiveSource] = [], liveURLs = Set<URL>()
+        var lives: [LiveSource] = [], liveURLs = Set<String>()
         var parses: [JSONValue] = [], parseURLs = Set<String>()
         for part in parts {
             let provenance = SourceProvenance(origin: part.origin, spider: part.spiderURL)
@@ -74,7 +74,7 @@ extension Subscription {
                 sites.append(site)
             }
             offered.formUnion(own)
-            for live in part.lives where liveURLs.insert(live.url).inserted { lives.append(live) }
+            for live in part.lives where liveURLs.insert(live.inline == nil ? live.url.absoluteString : live.id).inserted { lives.append(live) }
             for parse in part.raw["parses"]?.array ?? [] {
                 guard let url = parse.object?["url"]?.string, parseURLs.insert(url).inserted else { continue }
                 parses.append(parse)

@@ -193,6 +193,11 @@ async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
                 lines += [f'#EXTINF:-1 tvg-logo="{base}/poster.png" group-title="{group}",测试频道 {i:02d}',f'{base}/clip.mp4?channel={i}']
             lines += ['#EXTINF:-1 group-title="故障测试",无法播放的频道',base+'/missing.mp4']
             return self.send('\n'.join(lines),mime='audio/x-mpegurl')
+        if path == '/inline-config.json':
+            return self.send({'sites': [], 'lives': [
+                {'group':'内联央视','channels':[{'name':'内联频道一','urls':[base+'/clip.mp4?inline=1a',base+'/clip.mp4?inline=1b']},{'name':'内联频道二','urls':[base+'/clip.mp4?inline=2']},{'name':'无地址频道','urls':[]}]},
+                {'name':'内联第二组','channels':[{'name':'内联频道三','url':base+'/clip.mp4?inline=3'}]},
+                {'name':'URL型列表','url':base+'/live.m3u'}]})
         if path == '/live.txt':
             rows=[]
             for g,n in [('新闻',3),('电影',3)]:

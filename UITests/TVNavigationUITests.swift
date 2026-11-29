@@ -1560,6 +1560,16 @@ final class TVNavigationUITests: XCTestCase {
         // A group's chip is there, and the broken channel's group too (positive control for the list having loaded).
         XCTAssertTrue(shown("故障测试", in: app).exists, "The playlist's last group is missing from the loaded list")
     }
+    func testLiveTVListsInlineTVBoxChannels() throws {
+        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/inline-config.json"])
+        // The config's URL-type list is the positive control that the page listed every entry.
+        XCTAssertTrue(shown("URL型列表", in: app).waitForExistence(timeout: 60), "The config's URL list is missing")
+        XCTAssertTrue(shown("内联第二组", in: app).exists, "The second inline group is missing")
+        playFirstLiveChannel(app, playlistText: "内联央视", channelText: "内联频道一")
+        XCUIRemote.shared.press(.menu); sleep(3)
+        XCTAssertTrue(shown("内联频道二", in: app).exists, "The group's second channel is missing")
+        XCTAssertFalse(shown("无地址频道", in: app).exists, "A channel without an address was listed")
+    }
     func testLiveTVAddsATXTPlaylist() throws {
         let app = launch(["-qaSection", "live", "-qaLiveAdd", "http://127.0.0.1:8776/live.txt"])
         playFirstLiveChannel(app, playlistText: "Live TV", channelText: "TXT频道 新闻1")
