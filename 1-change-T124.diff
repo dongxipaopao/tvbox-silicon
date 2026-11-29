@@ -1,0 +1,170 @@
+diff --git a/App/ExternalSubtitles.swift b/App/ExternalSubtitles.swift
+index 8e83f3c8..bbb3f986 100644
+--- a/App/ExternalSubtitles.swift
++++ b/App/ExternalSubtitles.swift
+@@ -446,7 +446,6 @@ struct ExternalSubtitleMenu: View {
+             }
+         }
+         Section {
+-            Button(L10n.text("Search Online…"), action: searchOnline)
+             Button(L10n.text("Add Subtitle File…"), action: addFile)
+             Button(L10n.text("Add Subtitles from Address…"), action: addAddress)
+         }
+@@ -528,7 +527,6 @@ extension View {
+             if case .success(let url) = result { subtitles.add(file: url) }
+         }
+         .modifier(SubtitleAddressPrompt(isPresented: address, subtitles: subtitles))
+-        .sheet(isPresented: search) { SubtitleSearchSheet(subtitles: subtitles) }
+     }
+ }
+ #endif
+diff --git a/App/MobilePlayer.swift b/App/MobilePlayer.swift
+index d8dfe5a7..34e8df0b 100644
+--- a/App/MobilePlayer.swift
++++ b/App/MobilePlayer.swift
+@@ -904,7 +904,7 @@ struct MobilePlayerView: View {
+     }
+ 
+     private static let speeds: [Float] = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3, 4]
+-    static let driveCopyNote = "The drive plays only a compressed copy of this video for this account, without its own subtitles. Use Search Online to add some."
++    static let driveCopyNote = "The drive plays only a compressed copy of this video for this account, without its own subtitles."
+     private static func speedLabel(_ speed: Float) -> String {
+         Double(speed).formatted(.number.precision(.fractionLength(0...2))) + "×"
+     }
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index 0d6e6fd4..d132a507 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -1161,7 +1161,6 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         }
+         // The video's own subtitles are in AVKit's Subtitles menu, not here: looking here, people took them for missing (#1524).
+         var children: [UIMenuElement] = [UIMenu(title: ownSubtitles ? L10n.text(Self.ownSubtitlesNote) : "", options: .displayInline, children: files)]
+-        if external.hasSources || external.onlineState != .idle { children.append(onlineMenu(external)) }
+         children.append(UIAction(title: L10n.text("Add Subtitles from Address…"), image: UIImage(systemName: "link")) { [weak presenter] _ in
+             if let presenter { askAddress(external, from: presenter) }
+         })
+@@ -1235,34 +1234,6 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         }
+     }
+ 
+-    /// Subtitle sources (#576 M2): Search Online, then the results best first as they come in. The search uses the
+-    /// video's names as the catalog gives them; there is no editing them with the remote.
+-    private static func onlineMenu(_ external: ExternalSubtitles) -> UIMenu {
+-        var items: [UIMenuElement] = []
+-        switch external.onlineState {
+-        case .idle:
+-            items.append(UIAction(title: L10n.text("Search Online"), image: UIImage(systemName: "magnifyingglass")) { _ in external.search() })
+-        case .noSources:
+-            items.append(UIAction(title: L10n.text("No subtitle sources are on."), subtitle: L10n.text("Settings › Subtitle Sources"), attributes: [.disabled]) { _ in })
+-        case .searching, .done:
+-            for candidate in external.online.candidates.prefix(12) {
+-                let subtitle = ([candidate.detail] + candidate.tags).joined(separator: " · ")
+-                items.append(UIAction(title: candidate.title, subtitle: subtitle, state: external.selected == candidate.id ? .on : .off) { _ in external.download(candidate) })
+-            }
+-            if external.onlineState == .searching {
+-                items.append(UIAction(title: L10n.text("Searching…"), attributes: [.disabled]) { _ in })
+-            } else {
+-                if external.online.candidates.isEmpty { items.append(UIAction(title: L10n.text("No subtitles found."), attributes: [.disabled]) { _ in }) }
+-                for source in external.sourceNames {
+-                    if case .failed(let error)? = external.online.statuses[source.id] {
+-                        items.append(UIAction(title: source.name, subtitle: error.localizedDescription, attributes: [.disabled]) { _ in })
+-                    }
+-                }
+-                items.append(UIAction(title: L10n.text("Search Again"), image: UIImage(systemName: "arrow.clockwise")) { _ in external.search() })
+-            }
+-        }
+-        return UIMenu(title: L10n.text("Online"), options: .displayInline, children: items)
+-    }
+     private var overlay: AnyView {
+         AnyView(ZStack {
+             if let subtitles { SubtitleOverlay(cues: subtitles, fills: fills.wrappedValue) }
+diff --git a/App/SettingsView.swift b/App/SettingsView.swift
+index 35cfac0d..5b2bd9d2 100644
+--- a/App/SettingsView.swift
++++ b/App/SettingsView.swift
+@@ -819,8 +819,6 @@ struct FormSettingsView: View {
+                 .settingsAnchor(.skipIntroOutro)
+                 FormLink(symbol: "captions.bubble.fill", tint: .orange, title: L10n.text("Subtitle Style")) { SubtitleStyleView() }
+                     .settingsAnchor(.subtitleStyle)
+-                FormLink(symbol: "text.magnifyingglass", tint: .orange, title: L10n.text("Subtitle Sources")) { SubtitleSourcesView() }
+-                    .settingsAnchor(.subtitleSources)
+                 FormLink(symbol: "play.fill", tint: Brand.indigo, title: L10n.text("Play a URL")) { PlayURLView() }
+                     .settingsAnchor(.playURL)
+             } header: {
+@@ -1324,8 +1322,6 @@ private extension FormSettingsView {
+             keywords: ["skip", "intro", "outro", "跳过", "片头", "片尾"])
+         add(.subtitleStyle, title: L10n.text("Subtitle Style"), section: secPlayback,
+             keywords: ["subtitle", "font", "size", "color", "ass", "srt", "字幕", "样式", "字体"])
+-        add(.subtitleSources, title: L10n.text("Subtitle Sources"), section: secPlayback,
+-            keywords: ["subtitle", "search", "shooter", "opensubtitles", "字幕", "刮削", "搜索"])
+         add(.playURL, title: L10n.text("Play a URL"), section: secPlayback,
+             keywords: ["url", "stream", "link", "播放链接", "串流"])
+ 
+@@ -1534,7 +1530,6 @@ struct PlaybackSettingsView: View {
+             }
+             SettingsGroup(footer: SettingsNote.playbackInfo + " " + L10n.text("Video Tags are the short labels above the progress bar in full screen, such as 4K and H265.")) {
+                 FormLink(symbol: "captions.bubble.fill", tint: .orange, title: L10n.text("Subtitle Style")) { SubtitleStyleView() }
+-                FormLink(symbol: "text.magnifyingglass", tint: .orange, title: L10n.text("Subtitle Sources")) { SubtitleSourcesView() }
+                 Toggle(isOn: $showsPlaybackInfo) {
+                     FormLabel(symbol: "info.circle.fill", tint: .blue, title: L10n.text("Show Video Info"))
+                 }
+@@ -2335,7 +2330,6 @@ struct TVSettingsView: View {
+             }
+             TVSettingsSection(footer: L10n.text("Shows the video's format, resolution, frame rate and bitrate in a corner of the player.")) {
+                 TVSettingsLink(title: L10n.text("Subtitle Style")) { SubtitleStyleView() }
+-                TVSettingsLink(title: L10n.text("Subtitle Sources")) { SubtitleSourcesView() }
+                 TVSettingsToggle(title: L10n.text("Show Video Info"), isOn: $showsPlaybackInfo)
+             }
+             TVSettingsSection(title: L10n.text("Advanced"),
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index a036bb03..d09859d0 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2206,7 +2206,7 @@
+ "Times apply to this book and all its chapters. Automatic skipping is a global switch. The outro is remembered as time remaining." = "Times apply to this book and all its chapters. Automatic skipping is a global switch. The outro is remembered as time remaining.";
+ "Each series and audiobook keeps its own times. While one plays, open the menu in the playback controls, choose Skip intro / outro, and pick Intro Ends Here when the intro ends." = "Each series and audiobook keeps its own times. While one plays, open the menu in the playback controls, choose Skip intro / outro, and pick Intro Ends Here when the intro ends.";
+ "Each series and audiobook keeps its own times. While one plays, choose Skip intro / outro in the player's settings menu, or in an audiobook's More menu." = "Each series and audiobook keeps its own times. While one plays, choose Skip intro / outro in the player's settings menu, or in an audiobook's More menu.";
+-"The drive plays only a compressed copy of this video for this account, without its own subtitles. Use Search Online to add some." = "The drive plays only a compressed copy of this video for this account, without its own subtitles. Use Search Online to add some.";
++"The drive plays only a compressed copy of this video for this account, without its own subtitles." = "The drive plays only a compressed copy of this video for this account, without its own subtitles.";
+ "Telegram returned a page Yingxia can't read." = "Telegram returned a page XiPlayer can't read.";
+ "This Telegram post is no longer in the channel's public preview." = "This Telegram post is no longer in the channel's public preview.";
+ "This Telegram post has no playable video." = "This Telegram post has no playable video.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index fa92d24a..26e32bf9 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2206,7 +2206,7 @@
+ "Times apply to this book and all its chapters. Automatic skipping is a global switch. The outro is remembered as time remaining." = "時間はこの本の全章で共有します。自動スキップの切り替えは全作品共通です。エンディングは残り時間で記憶します。";
+ "Each series and audiobook keeps its own times. While one plays, open the menu in the playback controls, choose Skip intro / outro, and pick Intro Ends Here when the intro ends." = "作品とオーディオブックごとに時間を記憶します。再生中に再生コントロールのメニューを開いて「オープニング・エンディングをスキップ」を選び、オープニングが終わったら「オープニングはここまで」を選びます。";
+ "Each series and audiobook keeps its own times. While one plays, choose Skip intro / outro in the player's settings menu, or in an audiobook's More menu." = "作品とオーディオブックごとに時間を記憶します。再生中にプレーヤーの設定メニューで「オープニング・エンディングをスキップ」を選びます。オーディオブックは「その他」メニューにあります。";
+-"The drive plays only a compressed copy of this video for this account, without its own subtitles. Use Search Online to add some." = "このアカウントではドライブがこの動画の圧縮コピーしか再生させないため、動画の字幕は含まれません。「オンラインで検索」で字幕を追加できます。";
++"The drive plays only a compressed copy of this video for this account, without its own subtitles." = "このアカウントではドライブがこの動画の圧縮コピーしか再生させないため、動画の字幕は含まれません。";
+ "Telegram returned a page Yingxia can't read." = "Telegram が読み取れないページを返しました。";
+ "This Telegram post is no longer in the channel's public preview." = "この Telegram 投稿はチャンネルの公開プレビューにありません。";
+ "This Telegram post has no playable video." = "この Telegram 投稿には再生できる動画がありません。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index b8b77171..1afcf691 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2206,7 +2206,7 @@
+ "Times apply to this book and all its chapters. Automatic skipping is a global switch. The outro is remembered as time remaining." = "时间用于这本书的所有章节，自动跳过开关为全局开关。片尾按剩余时长记忆。";
+ "Each series and audiobook keeps its own times. While one plays, open the menu in the playback controls, choose Skip intro / outro, and pick Intro Ends Here when the intro ends." = "每部剧和每本有声书各自记住时间。播放时打开播放控制里的菜单，选择“跳过片头片尾”，在片头结束时选“片头到此结束”。";
+ "Each series and audiobook keeps its own times. While one plays, choose Skip intro / outro in the player's settings menu, or in an audiobook's More menu." = "每部剧和每本有声书各自记住时间。播放时在播放器的设置菜单里选择“跳过片头片尾”；有声书在“更多”菜单里。";
+-"The drive plays only a compressed copy of this video for this account, without its own subtitles. Use Search Online to add some." = "网盘只给这个账号播放这部视频的压缩副本，不含视频自带的字幕。可以用“在线搜索”添加字幕。";
++"The drive plays only a compressed copy of this video for this account, without its own subtitles." = "网盘只给这个账号播放这部视频的压缩副本，不含视频自带的字幕。";
+ "Telegram returned a page Yingxia can't read." = "Telegram 返回了XiPlayer无法读取的页面。";
+ "This Telegram post is no longer in the channel's public preview." = "这条 Telegram 帖子已不在频道的公开预览中。";
+ "This Telegram post has no playable video." = "这条 Telegram 帖子没有可播放的视频。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 09032a24..3e7ae62f 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2206,7 +2206,7 @@
+ "Times apply to this book and all its chapters. Automatic skipping is a global switch. The outro is remembered as time remaining." = "時間用於這本書的所有章節，自動跳過開關為全域開關。片尾按剩餘時長記憶。";
+ "Each series and audiobook keeps its own times. While one plays, open the menu in the playback controls, choose Skip intro / outro, and pick Intro Ends Here when the intro ends." = "每部劇和每本有聲書各自記住時間。播放時打開播放控制裡的選單，選擇「跳過片頭片尾」，在片頭結束時選「片頭到此結束」。";
+ "Each series and audiobook keeps its own times. While one plays, choose Skip intro / outro in the player's settings menu, or in an audiobook's More menu." = "每部劇和每本有聲書各自記住時間。播放時在播放器的設定選單裡選擇「跳過片頭片尾」；有聲書在「更多」選單裡。";
+-"The drive plays only a compressed copy of this video for this account, without its own subtitles. Use Search Online to add some." = "網盤只給這個帳號播放這部影片的壓縮副本，不含影片自帶的字幕。可以用「線上搜尋」加入字幕。";
++"The drive plays only a compressed copy of this video for this account, without its own subtitles." = "網盤只給這個帳號播放這部影片的壓縮副本，不含影片自帶的字幕。";
+ "Telegram returned a page Yingxia can't read." = "Telegram 回傳了XiPlayer無法讀取的頁面。";
+ "This Telegram post is no longer in the channel's public preview." = "這則 Telegram 貼文已不在頻道的公開預覽中。";
+ "This Telegram post has no playable video." = "這則 Telegram 貼文沒有可播放的影片。";
