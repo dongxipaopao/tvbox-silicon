@@ -1560,12 +1560,13 @@ final class TVNavigationUITests: XCTestCase {
     /// Live TV remote: Up/Down change channel with the bar hidden; centre click opens the lists on the right, where
     /// the directions move inside the lists and never change channel; Menu closes them.
     func testLiveTVUpDownStepsAndCentreClickShowsRail() throws {
-        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json"])
+        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaPlayerReport", "http://127.0.0.1:8776"])
         playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
         sleep(6)
         let toast = app.descendants(matching: .any)["live.toast"].firstMatch
         XCUIRemote.shared.press(.down); sleep(3)
         snap(app, "live-after-down")
+        note("reports after Down: \(serverReports())")
         note("after Down: toast exists=\(toast.exists) label=\(toast.exists ? toast.label : "-")")
         XCTAssertTrue(toast.exists && toast.label.contains("02"), "Down did not change to channel 02: toast exists=\(toast.exists)")
         XCUIRemote.shared.press(.up); sleep(3)

@@ -46,6 +46,9 @@ struct PlaybackView: View {
     /// Live TV: the channel and category lists on the right, and the name shown for a moment after Up or Down changes channel.
     @State private var liveRail = false
     @State private var liveToast: String?
+    /// A live-playlist channel (the playlist it was picked from is known). `PlaybackSession.isLive` is not used: this app
+    /// opens every stream as non-live.
+    private var liveListed: Bool { channel.historyContext == nil && store.liveAll.contains { $0.id == channel.id } }
     #endif
     #if os(macOS)
     @State private var importsSubtitleFile = false
@@ -90,19 +93,19 @@ struct PlaybackView: View {
                                  chooseLine: { session.choose(line: $0) },
                                  doubleDown: store.step(back: false, from: channel, session: session).map { step in { step.go() } },
                                  doubleRight: store.catalog(for: channel).map { _ in { [channel] in store.switchToNextLine(from: channel) } },
-                                 liveStep: session.isLive && !store.liveAll.isEmpty && !liveRail ? { store.stepLive($0) } : nil,
+                                 liveStep: liveListed && !liveRail ? { store.stepLive($0) } : nil,
                                  transportBar: transportBar,
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
                     .onAppear { playbackSpeed = session.player.defaultRate }
                     .onChange(of: transportBar.visible) { _, visible in
-                        if visible, session.isLive, !store.liveAll.isEmpty { liveRail = true }
+                        if visible, liveListed { liveRail = true }
                     }
                     .onChange(of: channel.id) { _, _ in
-                        guard session.isLive || !store.liveAll.isEmpty else { return }
+                        guard liveListed else { return }
                         liveToast = channel.name
                         Task { try? await Task.sleep(for: .seconds(3)); if liveToast == channel.name { liveToast = nil } }
                     }
-                if liveRail, !store.liveAll.isEmpty { LiveRail(close: { liveRail = false }).environment(store) }
+                if liveRail, liveListed { LiveRail(close: { liveRail = false }).environment(store) }
                 if let liveToast, !liveRail {
                     Text(liveToast).font(.title3).padding(.horizontal, 28).padding(.vertical, 14)
                         .background(.black.opacity(0.7), in: Capsule()).foregroundStyle(.white)
