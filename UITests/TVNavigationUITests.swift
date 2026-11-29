@@ -1581,6 +1581,39 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["live.error"].exists, "A failed playlist address showed no error")
     }
 
+
+    // MARK: Actor -> work layout (offline fixture)
+    /// Presses Down (then Right) until the focused element has this identifier; false when it never did.
+    private func focusId(_ app: XCUIApplication, _ id: String, presses: Int = 14) -> Bool {
+        for step in 0..<presses {
+            if focusInfo(app).contains("id=\(id)") { return true }
+            XCUIRemote.shared.press(step % 5 == 4 ? .right : .down); sleep(1)
+        }
+        return focusInfo(app).contains("id=\(id)")
+    }
+    func testActorToWorkKeepsTheDetailPageAligned() throws {
+        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture"])
+        let overview = app.descendants(matching: .any)["discover.detail.overview"]
+        XCTAssertTrue(overview.waitForExistence(timeout: 60), "The first title's page did not open")
+        sleep(4); snap(app, "actor-flow-1-title")
+        let firstX = overview.frame.minX, firstY = overview.frame.minY
+        note("title one: overview frame=\(overview.frame) screen=\(app.frame)")
+        enterContent(app)
+        XCTAssertTrue(focusId(app, "discover.detail.person.7001"), "Focus never reached the actor: \(focusInfo(app))")
+        XCUIRemote.shared.press(.select)
+        let work = app.descendants(matching: .any)["discover.person.work.movie:9002"]
+        XCTAssertTrue(work.waitForExistence(timeout: 30), "The actor's page did not open")
+        sleep(4); snap(app, "actor-flow-2-actor")
+        note("actor page: work frame=\(work.frame)")
+        XCTAssertTrue(focusId(app, "discover.person.work.movie:9002"), "Focus never reached the work: \(focusInfo(app))")
+        XCUIRemote.shared.press(.select)
+        XCTAssertTrue(overview.waitForExistence(timeout: 30), "The work's page did not open")
+        sleep(5); snap(app, "actor-flow-3-work")
+        note("work page: overview frame=\(overview.frame) screen=\(app.frame)")
+        XCTAssertEqual(overview.frame.minX, firstX, accuracy: 3, "The work page's content is shifted horizontally against the first title page (same layout)")
+        XCTAssertEqual(overview.frame.minY, firstY, accuracy: 3, "The work page's content is shifted vertically against the first title page")
+    }
+
     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }

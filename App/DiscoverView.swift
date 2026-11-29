@@ -112,6 +112,14 @@ struct DiscoverView: View {
         return Array(model.items(.trending).filter { $0.poster != nil }.prefix(8))
     }
     var body: some View {
+        #if DEBUG
+        // QA fixture: no Discover request; the page just opens the fixture title.
+        if DiscoverQAFixture.offline { Color.black.ignoresSafeArea().task { await qaFollowing() } } else { pageBody }
+        #else
+        pageBody
+        #endif
+    }
+    private var pageBody: some View {
         // Turning Featured Titles off in Edit Layout also drops its backdrop, trailer and colours (#447).
         let heroShown = visible(.hero)
         // Edit Layout and the TMDB note sit at the foot of the page: under the spinner they showed for a moment on every
@@ -364,7 +372,11 @@ struct DiscoverView: View {
         }
         if let page = defaults.string(forKey: "qaDiscoverOpen"), !DiscoverQA.pageOpened {
             DiscoverQA.pageOpened = true
-            if page == "following" { openRoute?(Route { AnyView(DiscoverFollowingView()) }) }
+            if page == "fixture" {
+                DiscoverQAFixture.seed()
+                openRoute?(Route { AnyView(DiscoverDetailView(item: DiscoverQAFixture.firstItem)) })
+            }
+            else if page == "following" { openRoute?(Route { AnyView(DiscoverFollowingView()) }) }
             else if page.hasPrefix("douban:") {
                 // `douban:<title>` opens that title as a Douban list does: matched to TMDB while its own card shows.
                 let item = DoubanCatalog.Item(id: "qa-" + page, title: String(page.dropFirst(7)), year: nil, rating: nil, cover: nil, mediaType: .tv)

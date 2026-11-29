@@ -848,6 +848,23 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         @objc private func pressedDoubleRight() { onDoubleRight?() }
         /// Holding Right for three seconds goes to the video's next line too, once per hold (an experiment beside the double-click).
         let rightHold = UILongPressGestureRecognizer()
+        /// A light swipe on the remote's touch surface jumps 15 s: right forward, left back. Not for a live stream.
+        let swipeRight = UISwipeGestureRecognizer(), swipeLeft = UISwipeGestureRecognizer()
+        weak var player: AVPlayer?
+        @objc private func swiped(_ recognizer: UISwipeGestureRecognizer) {
+            seek(by: recognizer.direction == .right ? 15 : -15)
+        }
+        func seek(by seconds: Double) {
+            guard let player, let item = player.currentItem, !item.duration.isIndefinite, item.duration.isNumeric else { return }
+            let now = player.currentTime().seconds
+            guard now.isFinite else { return }
+            let end = item.duration.seconds
+            let target = min(max(now + seconds, 0), max(end - 1, 0))
+            #if DEBUG
+            qaPlayerPost("swipe seek \(Int(now)) -> \(Int(target))")
+            #endif
+            player.seek(to: CMTime(seconds: target, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        }
         /// Holding Down for three seconds goes to the next episode (the next item of the list, for a single video), once per hold.
         let downHold = UILongPressGestureRecognizer()
         @objc private func heldDown(_ recognizer: UILongPressGestureRecognizer) {
@@ -911,6 +928,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
             downHold.cancelsTouchesInView = false
             downHold.delegate = self
             downHold.addTarget(self, action: #selector(heldDown))
+            swipeRight.direction = .right; swipeLeft.direction = .left
+            for swipe in [swipeRight, swipeLeft] { swipe.delegate = self; swipe.addTarget(self, action: #selector(swiped)) }
             back.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
             back.delegate = self
             back.addTarget(self, action: #selector(pressedBack))
@@ -947,6 +966,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         controller.view.addGestureRecognizer(context.coordinator.right)
         controller.view.addGestureRecognizer(context.coordinator.rightHold)
         controller.view.addGestureRecognizer(context.coordinator.downHold)
+        controller.view.addGestureRecognizer(context.coordinator.swipeRight)
+        controller.view.addGestureRecognizer(context.coordinator.swipeLeft)
         #if DEBUG
         context.coordinator.watchPosition(player)
         #endif
@@ -960,6 +981,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         if controller.videoGravity != gravity { controller.videoGravity = gravity }
         context.coordinator.host?.rootView = overlay
         context.coordinator.exit = exitWhileWaiting
+        context.coordinator.player = player
+        context.coordinator.swipeRight.isEnabled = !live; context.coordinator.swipeLeft.isEnabled = !live
         context.coordinator.onDoubleDown = doubleDown; context.coordinator.onDoubleRight = doubleRight
         context.coordinator.down.isEnabled = false; context.coordinator.downHold.isEnabled = doubleDown != nil; context.coordinator.right.isEnabled = doubleRight != nil; context.coordinator.rightHold.isEnabled = doubleRight != nil
         context.coordinator.back.isEnabled = exitWhileWaiting != nil

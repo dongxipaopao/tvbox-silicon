@@ -99,7 +99,12 @@ struct DiscoverPersonView: View {
         .task(id: revision) {
             loading = true; failed = false
             do {
-                let loaded = try await TMDBCatalog.person(id)
+                #if DEBUG
+                let qa = DiscoverQAFixture.person(id)
+                #else
+                let qa: TMDBCatalog.PersonProfile? = nil
+                #endif
+                let loaded = try await qa ?? TMDBCatalog.person(id)
                 try Task.checkCancellation()
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) { person = loaded; loading = false }
                 // Use the central collage poster's palette so the wall and timeline share one colour.
