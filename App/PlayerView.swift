@@ -45,6 +45,8 @@ struct PlaybackView: View {
     @State private var transportBar = TransportBarVisibility()
     /// Live TV: the channel and category lists on the right, and the name shown for a moment after Up or Down changes channel.
     @State private var liveRail = false
+    /// AVKit shows the bar once when a stream starts; that is not a centre click, so the lists wait a moment.
+    @State private var liveRailArmed = false
     @State private var liveToast: String?
     /// A live-playlist channel (the playlist it was picked from is known). `PlaybackSession.isLive` is not used: this app
     /// opens every stream as non-live.
@@ -96,9 +98,9 @@ struct PlaybackView: View {
                                  liveStep: liveListed && !liveRail ? { store.stepLive($0) } : nil,
                                  transportBar: transportBar,
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
-                    .onAppear { playbackSpeed = session.player.defaultRate }
+                    .onAppear { playbackSpeed = session.player.defaultRate; Task { try? await Task.sleep(for: .seconds(2)); liveRailArmed = true } }
                     .onChange(of: transportBar.visible) { _, visible in
-                        if visible, liveListed { liveRail = true }
+                        if visible, liveListed, liveRailArmed { liveRail = true }
                     }
                     .onChange(of: channel.id) { _, _ in
                         guard liveListed else { return }
@@ -751,13 +753,13 @@ private final class TitleSafePlayerController: AVPlayerViewController {
     /// A live channel list is known: with the bar hidden, Up and Down belong to the channel step too.
     var stepsChannels: () -> Bool = { false }
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-        if context.focusHeading.contains(.up), stepsChannels(), !barVisible() {
+        if context.focusHeading.contains(.up), stepsChannels() {
             #if DEBUG
             qaPlayerPost("focus up refused (live, bar hidden)")
             #endif
             return false
         }
-        if context.focusHeading.contains(.down), !barVisible() {
+        if context.focusHeading.contains(.down), stepsChannels() || !barVisible() {
             #if DEBUG
             qaPlayerPost("focus down refused (bar hidden)")
             #endif
@@ -881,7 +883,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
             #if DEBUG
             qaPlayerPost("gesture live step \(delta) handler=\(onLiveStep != nil) barHidden=\(hidden)")
             #endif
-            if hidden { onLiveStep?(delta) }
+            onLiveStep?(delta)
         }
         @objc private func pressedDoubleDown() {
             #if DEBUG
