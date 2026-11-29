@@ -1,0 +1,130 @@
+diff --git a/App/LivePlaylistLoader.swift b/App/LivePlaylistLoader.swift
+index 1f1120ce..761ca872 100644
+--- a/App/LivePlaylistLoader.swift
++++ b/App/LivePlaylistLoader.swift
+@@ -1,9 +1,11 @@
+ import Foundation
++import TVCore
+ 
+ extension HTTPClient {
+     /// The channels of a live playlist (M3U or TXT). A TXT list from a Chinese site is often GBK, so UTF-8 is tried first and
+     /// GB 18030 after it.
+     func liveChannels(_ source: LiveSource) async throws -> [Channel] {
++        if let inline = source.inline { return try Playlist.parse(inline, origin: source.url, headers: source.headers) }
+         let (data, finalURL) = try await get(source.url, headers: source.headers)
+         guard let text = LivePlaylistText.decode(data) else {
+             throw TVError.unsupported(L10n.text("This live playlist's text encoding is not supported."))
+diff --git a/Scripts/qa-server.py b/Scripts/qa-server.py
+index bb2f6190..4a67ed31 100644
+--- a/Scripts/qa-server.py
++++ b/Scripts/qa-server.py
+@@ -193,6 +193,11 @@ async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
+                 lines += [f'#EXTINF:-1 tvg-logo="{base}/poster.png" group-title="{group}",测试频道 {i:02d}',f'{base}/clip.mp4?channel={i}']
+             lines += ['#EXTINF:-1 group-title="故障测试",无法播放的频道',base+'/missing.mp4']
+             return self.send('\n'.join(lines),mime='audio/x-mpegurl')
++        if path == '/inline-config.json':
++            return self.send({'sites': [], 'lives': [
++                {'group':'内联央视','channels':[{'name':'内联频道一','urls':[base+'/clip.mp4?inline=1a',base+'/clip.mp4?inline=1b']},{'name':'内联频道二','urls':[base+'/clip.mp4?inline=2']},{'name':'无地址频道','urls':[]}]},
++                {'name':'内联第二组','channels':[{'name':'内联频道三','url':base+'/clip.mp4?inline=3'}]},
++                {'name':'URL型列表','url':base+'/live.m3u'}]})
+         if path == '/live.txt':
+             rows=[]
+             for g,n in [('新闻',3),('电影',3)]:
+diff --git a/Sources/TVCore/Models.swift b/Sources/TVCore/Models.swift
+index 46dbd856..704ce987 100644
+--- a/Sources/TVCore/Models.swift
++++ b/Sources/TVCore/Models.swift
+@@ -258,9 +258,12 @@ public struct LiveSource: Identifiable, Codable, Hashable, Sendable {
+     public let headers: [String: String]
+     /// The program guide its subscription entry names (`epg`): an XMLTV file, or an address with `{name}` (#802).
+     public let guide: String?
+-    public var id: String { name + "|" + url.absoluteString }
+-    public init(name: String, url: URL, headers: [String: String] = [:], guide: String? = nil) {
+-        self.name = name; self.url = url; self.headers = headers; self.guide = guide
++    /// The channels a TVBox configuration lists in the entry itself (`group` and `channels`, no `url`), as TXT playlist
++    /// text; `url` is then the configuration's own address and nothing is fetched.
++    public let inline: String?
++    public var id: String { name + "|" + url.absoluteString + (inline.map { "|" + String($0.count) } ?? "") }
++    public init(name: String, url: URL, headers: [String: String] = [:], guide: String? = nil, inline: String? = nil) {
++        self.name = name; self.url = url; self.headers = headers; self.guide = guide; self.inline = inline
+     }
+ }
+ 
+@@ -296,6 +299,11 @@ public struct Subscription: Codable, Sendable {
+             return Site(key: key, name: Site.localizedName(v) ?? v["name"]?.string ?? key, type: type, api: api, raw: v)
+         }
+         let lives = (raw["lives"]?.array ?? []).compactMap { entry -> LiveSource? in
++            if let v = entry.object, (v["url"]?.string ?? "").trimmingCharacters(in: .whitespaces).isEmpty, let text = inlineChannels(v) {
++                let group = v["group"]?.string ?? ""
++                return LiveSource(name: Site.localizedName(v) ?? v["name"]?.string ?? (group.isEmpty ? L10n.text("Live TV") : group),
++                                  url: origin, headers: [:], guide: nil, inline: text)
++            }
+             guard let v = entry.object, let address = v["url"]?.string,
+                   let url = try? WebAddress.resolve(address, relativeTo: origin) else { return nil }
+             var headers = v["header"]?.object?.compactMapValues(\.string) ?? [:]
+@@ -306,6 +314,22 @@ public struct Subscription: Codable, Sendable {
+         guard !sites.isEmpty || !lives.isEmpty else { throw TVError.invalidConfiguration }
+         return Subscription(origin: origin, importedAt: Date(), sites: sites, lives: lives, raw: raw)
+     }
++    /// TVBox's inline live entry, `{"group": "…", "channels": [{"name": "…", "urls": ["…"]}]}`, as TXT playlist text; nil when
++    /// it lists no channel with an address.
++    static func inlineChannels(_ entry: [String: JSONValue]) -> String? {
++        func clean(_ text: String) -> String { text.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ").trimmingCharacters(in: .whitespaces) }
++        var rows: [String] = []
++        if let group = entry["group"]?.string, !clean(group).isEmpty { rows.append(clean(group) + ",#genre#") }
++        var count = 0
++        for channel in entry["channels"]?.array ?? [] {
++            guard let v = channel.object, let name = v["name"]?.string, !clean(name).isEmpty else { continue }
++            var addresses = (v["urls"]?.array ?? []).compactMap { $0.string }.map(clean).filter { !$0.isEmpty }
++            if let one = v["url"]?.string, !clean(one).isEmpty { addresses.append(clean(one)) }
++            guard !addresses.isEmpty else { continue }
++            rows.append(clean(name).replacingOccurrences(of: ",", with: " ") + "," + addresses.joined(separator: "#")); count += 1
++        }
++        return count == 0 ? nil : rows.joined(separator: "\n")
++    }
+     /// An M3U playlist, or a TXT one that opens with a `group,#genre#` header or a `name,url` channel,
+     /// with at least one channel. A malformed JSON configuration never qualifies.
+     static func isLivePlaylist(_ data: Data, origin: URL) -> Bool {
+diff --git a/Sources/TVCore/SubscriptionMerge.swift b/Sources/TVCore/SubscriptionMerge.swift
+index 181a6615..a483935d 100644
+--- a/Sources/TVCore/SubscriptionMerge.swift
++++ b/Sources/TVCore/SubscriptionMerge.swift
+@@ -56,7 +56,7 @@ extension Subscription {
+     public static func merge(_ parts: [Subscription]) -> Subscription? {
+         guard let first = parts.first else { return nil }
+         var sites: [Site] = [], keys = Set<String>(), offered = Set<String>()
+-        var lives: [LiveSource] = [], liveURLs = Set<URL>()
++        var lives: [LiveSource] = [], liveURLs = Set<String>()
+         var parses: [JSONValue] = [], parseURLs = Set<String>()
+         for part in parts {
+             let provenance = SourceProvenance(origin: part.origin, spider: part.spiderURL)
+@@ -74,7 +74,7 @@ extension Subscription {
+                 sites.append(site)
+             }
+             offered.formUnion(own)
+-            for live in part.lives where liveURLs.insert(live.url).inserted { lives.append(live) }
++            for live in part.lives where liveURLs.insert(live.inline == nil ? live.url.absoluteString : live.id).inserted { lives.append(live) }
+             for parse in part.raw["parses"]?.array ?? [] {
+                 guard let url = parse.object?["url"]?.string, parseURLs.insert(url).inserted else { continue }
+                 parses.append(parse)
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index cbc08220..c70eb170 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1560,6 +1560,16 @@ final class TVNavigationUITests: XCTestCase {
+         // A group's chip is there, and the broken channel's group too (positive control for the list having loaded).
+         XCTAssertTrue(shown("故障测试", in: app).exists, "The playlist's last group is missing from the loaded list")
+     }
++    func testLiveTVListsInlineTVBoxChannels() throws {
++        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/inline-config.json"])
++        // The config's URL-type list is the positive control that the page listed every entry.
++        XCTAssertTrue(shown("URL型列表", in: app).waitForExistence(timeout: 60), "The config's URL list is missing")
++        XCTAssertTrue(shown("内联第二组", in: app).exists, "The second inline group is missing")
++        playFirstLiveChannel(app, playlistText: "内联央视", channelText: "内联频道一")
++        XCUIRemote.shared.press(.menu); sleep(3)
++        XCTAssertTrue(shown("内联频道二", in: app).exists, "The group's second channel is missing")
++        XCTAssertFalse(shown("无地址频道", in: app).exists, "A channel without an address was listed")
++    }
+     func testLiveTVAddsATXTPlaylist() throws {
+         let app = launch(["-qaSection", "live", "-qaLiveAdd", "http://127.0.0.1:8776/live.txt"])
+         playFirstLiveChannel(app, playlistText: "Live TV", channelText: "TXT频道 新闻1")
