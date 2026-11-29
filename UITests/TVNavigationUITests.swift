@@ -1564,6 +1564,7 @@ final class TVNavigationUITests: XCTestCase {
         playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
         sleep(6)
         let toast = app.descendants(matching: .any)["live.toast"].firstMatch
+        note("before Down: waitingOverlay=\(app.descendants(matching: .any)["player.waiting"].exists); focus=\(focusInfo(app)); reports=\(serverReports())")
         XCUIRemote.shared.press(.down); sleep(3)
         snap(app, "live-after-down")
         note("reports after Down: \(serverReports())")
