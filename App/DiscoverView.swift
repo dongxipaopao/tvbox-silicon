@@ -377,6 +377,11 @@ struct DiscoverView: View {
                 openRoute?(Route { AnyView(DiscoverDetailView(item: DiscoverQAFixture.firstItem)) })
             }
             else if page == "following" { openRoute?(Route { AnyView(DiscoverFollowingView()) }) }
+            else if page == "person" {
+                // The fixture's actor page as the first page of the stack, so the work page it opens is one level deep.
+                DiscoverQAFixture.seed()
+                openRoute?(Route { AnyView(DiscoverPersonView(id: 7001, name: "QA Actor 0", profile: nil)) })
+            }
             else if page.hasPrefix("douban:") {
                 // `douban:<title>` opens that title as a Douban list does: matched to TMDB while its own card shows.
                 let item = DoubanCatalog.Item(id: "qa-" + page, title: String(page.dropFirst(7)), year: nil, rating: nil, cover: nil, mediaType: .tv)
