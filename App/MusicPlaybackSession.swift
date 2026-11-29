@@ -297,6 +297,14 @@ typealias MusicTrack = TVCore.MusicTrack
         loadCurrent(at: nil)
     }
 
+    /// The Up key with the transport bar hidden: the previous song, always. `previous()` restarts a song that has played more than
+    /// three seconds, and the bar only hides after that, so Up would never have left the song.
+    func previousTrack() {
+        guard queue?.hasPrevious == true, var queue, queue.back() != nil else { seek(to: 0); return }
+        self.queue = queue
+        loadCurrent(at: nil)
+    }
+
     func jump(to index: Int) {
         guard var queue, queue.jump(to: index) != nil else { return }
         self.queue = queue

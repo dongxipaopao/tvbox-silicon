@@ -109,7 +109,7 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
             #if DEBUG
             qaPlayerPost("music key up")
             #endif
-            music.previous()
+            music.previousTrack()
         }
         @objc private func pressedDown() {
             guard !barVisible, let music = store?.music else { return }

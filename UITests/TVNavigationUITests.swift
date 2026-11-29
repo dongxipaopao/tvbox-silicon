@@ -1635,7 +1635,13 @@ final class TVNavigationUITests: XCTestCase {
         note("menu reports: \(serverReports().filter { $0.hasPrefix("rail ") || $0.hasPrefix("back ") || $0.hasPrefix("player ") })")
         note("after Menu: rail exists=\(now.exists); player exists=\(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists)")
         XCTAssertFalse(now.exists, "Menu did not close the lists")
-        XCTAssertFalse(app.descendants(matching: .any)["live.channel"].exists, "Menu also left the player for the channel page")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists, "Menu also left the player")
+        // The rail opens again after being closed with Menu (state not left half-closed).
+        XCUIRemote.shared.press(.select); sleep(2)
+        XCTAssertTrue(now.waitForExistence(timeout: 5), "The channel list did not open a second time after Menu closed it")
+        snap(app, "live-rail-reopened")
+        XCUIRemote.shared.press(.menu); sleep(3)
+        XCTAssertFalse(now.exists, "Menu did not close the lists the second time")
     }
     func testLiveTVShowsAnErrorForAnUnavailablePlaylist() throws {
         let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaLiveAdd", "http://127.0.0.1:8776/failure.m3u"])
