@@ -2266,3 +2266,15 @@
 "This line is not a web address, so it cannot play." = "This line is not a web address, so it cannot play.";
 "%lld lines had no address and were skipped." = "%lld lines had no address and were skipped.";
 "This module answered in a form this app does not understand yet." = "This module answered in a form this app does not understand yet.";
+"Couldn't Load Bilibili" = "Couldn't Load Bilibili";
+"Nothing to show here yet." = "Nothing to show here yet.";
+"Opening…" = "Opening…";
+"Sign in to Bilibili in Settings to see your subscriptions." = "Sign in to Bilibili in Settings to see your subscriptions.";
+" views" = " views";
+"Bilibili gave no stream for this video." = "Bilibili gave no stream for this video.";
+"Show Sections" = "Show Sections";
+"Sections" = "Sections";
+"Manage Sections" = "Manage Sections";
+"Choose which sections show in the sidebar and where. Settings always stays." = "Choose which sections show in the sidebar and where. Settings always stays.";
+"A section you switch off leaves the tab bar, More and the sidebar. Settings always stays." = "A section you switch off leaves the tab bar, More and the sidebar. Settings always stays.";
+"A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything." = "A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything.";

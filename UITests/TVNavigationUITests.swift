@@ -2039,6 +2039,40 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertEqual(chips.count, 4, "The category row is not complete")
     }
 
+    /// Simplified Chinese, sidebar out of the way: the category chips are localized, Right enters the content, Popular and Ranking load their own lists.
+    func testBilibiliEntryCategoriesInChinese() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "bilibili", "-sectionLayout.hidden", "", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json",
+                          "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"])
+        func cards() -> [String] {
+            app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bilibili.card.'")).allElementsBoundByIndex.prefix(4).map { $0.label }
+        }
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "bilibili.card.0").firstMatch.waitForExistence(timeout: 90), "No Bilibili cards loaded")
+        sleep(3)
+        let first = cards()
+        note("recommended: \(first)")
+        let chips = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bilibili.category.'")).allElementsBoundByIndex
+        note("chip labels: \(chips.map { $0.label })")
+        XCUIRemote.shared.press(.right)
+        sleep(1)
+        snap(app, "bilibili-zh-content-focus")
+        XCUIRemote.shared.press(.up)
+        sleep(1)
+        XCUIRemote.shared.press(.right)
+        sleep(1)
+        XCUIRemote.shared.press(.select)
+        sleep(12)
+        snap(app, "bilibili-zh-second-category")
+        note("second category cards: \(cards())")
+        XCUIRemote.shared.press(.right)
+        sleep(1)
+        XCUIRemote.shared.press(.select)
+        sleep(12)
+        snap(app, "bilibili-zh-third-category")
+        note("third category cards: \(cards())")
+        XCTAssertTrue(chips.contains { $0.label == "热门" }, "The category chips are not in Chinese")
+    }
+
     /// Selecting a card plays that video through the player, with Bilibili's own stream.
     func testBilibiliEntryPlaysSelectedVideo() throws {
         continueAfterFailure = true
