@@ -1663,6 +1663,19 @@ final class TVNavigationUITests: XCTestCase {
         XCUIRemote.shared.press(.menu); sleep(2)
         XCTAssertTrue(heart.exists, "Menu did not return to the title page")
     }
+    /// The network-speed badge keeps one width whatever the number or the unit.
+    func testSpeedBadgeKeepsOneWidth() throws {
+        let app = launch(["-qaSection", "home", "-qaBadgeWidth", "1"])
+        let badges = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH %@", "↓"))
+        XCTAssertTrue(badges.firstMatch.waitForExistence(timeout: 60), "No speed badge appeared")
+        sleep(2)
+        let widths = (0..<badges.count).map { (badges.element(boundBy: $0).label, badges.element(boundBy: $0).frame.width) }
+        note("badge widths: \(widths)")
+        let set = Set(widths.map { Int($0.1.rounded()) })
+        XCTAssertGreaterThanOrEqual(widths.count, 5, "Expected 5 badges: \(widths)")
+        XCTAssertEqual(set.count, 1, "The speed badge width changes with the value: \(widths)")
+        let s = XCTAttachment(screenshot: app.screenshot()); s.name = "badges"; s.lifetime = .keepAlways; add(s)
+    }
     func testActorToWorkKeepsTheDetailPageAligned() throws {
         let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture"])
         let overview = app.descendants(matching: .any)["discover.detail.favorite"]

@@ -43,6 +43,16 @@ import TVCore
         WindowGroup {
             // Store, Updates and Announcements go in last, below: sheets attached here show outside RootView.
             RootView()
+                #if DEBUG
+                // `-qaBadgeWidth 1` lists the network-speed badge with different numbers and units, for the width test.
+                .overlay(alignment: .topLeading) {
+                    if UserDefaults.standard.bool(forKey: "qaBadgeWidth") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(["↓5KB/s", "↓88KB/s", "↓888KB/s", "↓1.2MB/s", "↓88MB/s"], id: \.self) { PlaybackBadge(tag: $0, height: 60, font: 28) }
+                        }.padding(80)
+                    }
+                }
+                #endif
                 // Opening another profile starts every page again, so none of the last profile's stays on screen (#1456).
                 .id(store.profile.id)
                 #if !os(tvOS)
