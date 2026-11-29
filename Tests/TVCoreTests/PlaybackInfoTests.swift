@@ -105,3 +105,18 @@ private func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { $0 << 8 | UI
     #expect(PlaybackInfo.dolbyVisionProfile(config: Data([1, 0, 0x0E, 0x35, 0x10])) == 7)
     #expect(PlaybackInfo.dolbyVisionProfile(config: Data([1, 0])) == nil)
 }
+
+@Test func badgeNamesMatchTheSuppliedBadgeSet() {
+    #expect(PlaybackInfo.badgeImageID("4K") == "r4")
+    #expect(PlaybackInfo.badgeImageID("1080P") == "r1")
+    #expect(PlaybackInfo.badgeImageID("480P") == "res-sd")
+    #expect(PlaybackInfo.badgeImageID("DV P8") == "custom_dolby-vision-p8")
+    #expect(PlaybackInfo.badgeImageID("HDR10") == "custom_hdr10_10")
+    #expect(PlaybackInfo.badgeImageID("H265") == "custom_hevc_15")
+    #expect(PlaybackInfo.badgeImageID("60FPS") == "fps-60")
+    // No picture for these: drawn as text in the same frame.
+    #expect(PlaybackInfo.badgeImageID("24FPS") == nil)
+    #expect(PlaybackInfo.badgeImageID("4Mbps") == nil)
+    #expect(PlaybackInfo.badgeImageID("↓2.4MB/s") == nil)
+    #expect(PlaybackInfo.badgeImageID("DV P7→HDR10") == nil)
+}

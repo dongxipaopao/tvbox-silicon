@@ -847,9 +847,17 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         }
         @objc private func pressedDoubleRight() { onDoubleRight?() }
         /// A light swipe on the remote's touch surface jumps 15 s: right forward, left back. Not for a live stream.
-        let swipeRight = UISwipeGestureRecognizer(), swipeLeft = UISwipeGestureRecognizer()
+        /// Notes whether the transport bar was hidden when the finger touched down: with the bar showing, AVKit's own
+        /// scrubbing takes the swipe, and a 15 s jump on top of it would move the picture twice.
+        final class TouchSwipe: UISwipeGestureRecognizer {
+            var onTouch: (() -> Void)?
+            override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { onTouch?(); super.touchesBegan(touches, with: event) }
+        }
+        let swipeRight = TouchSwipe(), swipeLeft = TouchSwipe()
+        var barHiddenAtTouch = true
         weak var player: AVPlayer?
         @objc private func swiped(_ recognizer: UISwipeGestureRecognizer) {
+            guard barHiddenAtTouch else { return }
             seek(by: recognizer.direction == .right ? 15 : -15)
         }
         func seek(by seconds: Double) {
@@ -907,7 +915,10 @@ private struct NativePlayerView: UIViewControllerRepresentable {
                 recognizer.addTarget(self, action: action)
             }
             swipeRight.direction = .right; swipeLeft.direction = .left
-            for swipe in [swipeRight, swipeLeft] { swipe.delegate = self; swipe.addTarget(self, action: #selector(swiped)) }
+            for swipe in [swipeRight, swipeLeft] {
+                swipe.delegate = self; swipe.addTarget(self, action: #selector(swiped))
+                swipe.onTouch = { [weak self] in self?.barHiddenAtTouch = self?.transportBar?.visible != true }
+            }
             back.allowedPressTypes = [NSNumber(value: UIPress.PressType.menu.rawValue)]
             back.delegate = self
             back.addTarget(self, action: #selector(pressedBack))
@@ -2202,7 +2213,6 @@ struct PlaybackBadges: View {
     var action: (() -> Void)? = nil
     @State private var sampler = PlaybackInfoSampler()
     @State private var badges: [String] = []
-    @State private var kinds: [PlaybackInfo.BadgeKind] = []
 
     var body: some View {
         content
@@ -2210,7 +2220,7 @@ struct PlaybackBadges: View {
             .animation(.smooth(duration: 0.25), value: badges)
             .task(id: active) {
                 while active && !Task.isCancelled {
-                    if let info = await sampler.sample(session), info.badges != badges { badges = info.badges; kinds = info.taggedBadges.map(\.kind) }
+                    if let info = await sampler.sample(session), info.badges != badges { badges = info.badges }
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
@@ -2234,37 +2244,72 @@ struct PlaybackBadges: View {
 
     private var tags: some View {
         HStack(spacing: Metrics.spacing) {
-            ForEach(Array(badges.enumerated()), id: \.offset) { index, tag in
-                let kind = index < kinds.count ? kinds[index] : .bitrate
-                let tint = Self.tint(kind)
-                Text(tag)
-                    .foregroundStyle(tint == nil ? Color.white : Color.black.opacity(0.85))
-                    .padding(.horizontal, Metrics.padH).padding(.vertical, Metrics.padV)
-                    .background(tint ?? Color.black.opacity(0.5), in: Capsule())
-                    .overlay(Capsule().strokeBorder(.white.opacity(tint == nil ? 0.35 : 0), lineWidth: 1))
-            }
+            ForEach(Array(badges.enumerated()), id: \.offset) { _, tag in PlaybackBadge(tag: tag, height: Metrics.height, font: Metrics.font) }
         }
-        .font(.system(size: Metrics.font, weight: .semibold)).monospacedDigit()
-        .lineLimit(1).fixedSize()
-    }
-
-    /// The colours of the supplied badge style's groups; the bitrate and the speed stay dark and neutral.
-    private static func tint(_ kind: PlaybackInfo.BadgeKind) -> Color? {
-        switch kind {
-        case .range: Color(red: 0x7F / 255, green: 0x8C / 255, blue: 1)           // HDR / Dolby Vision #7F8CFF
-        case .codec: Color(red: 0x67 / 255, green: 0xC7 / 255, blue: 0xE8 / 255)  // video codec #67C7E8
-        case .size: Color(red: 1, green: 0xBE / 255, blue: 0x01 / 255)            // resolution #FFBE01
-        case .rate: Color(red: 0xA9 / 255, green: 0xE7 / 255, blue: 1)            // frame rate #A9E7FF
-        case .bitrate, .speed: nil
-        }
+        .fixedSize()
     }
 
     private enum Metrics {
         #if os(tvOS)
-        static let font: CGFloat = 24, spacing: CGFloat = 12, padH: CGFloat = 16, padV: CGFloat = 6
+        static let font: CGFloat = 22, spacing: CGFloat = 10, height: CGFloat = 40
         #else
-        static let font: CGFloat = 13, spacing: CGFloat = 6, padH: CGFloat = 8, padV: CGFloat = 3
+        static let font: CGFloat = 12, spacing: CGFloat = 6, height: CGFloat = 22
         #endif
+    }
+}
+
+/// One tag in a rounded frame of a fixed height: the user's badge picture (badges-mono.json) when the tag's name
+/// matches one, else the tag as text in the same frame, so a row of both looks alike.
+struct PlaybackBadge: View {
+    let tag: String
+    let height: CGFloat
+    let font: CGFloat
+    @State private var image: UIImage?
+
+    var body: some View {
+        let id = PlaybackInfo.badgeImageID(tag)
+        Group {
+            if let image {
+                Image(uiImage: image).resizable().scaledToFit().frame(height: height * 0.52)
+            } else {
+                Text(tag).font(.system(size: font, weight: .semibold)).monospacedDigit().lineLimit(1)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, height * 0.3)
+        .frame(height: height)
+        .background(.black.opacity(0.35), in: RoundedRectangle(cornerRadius: height * 0.28, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: height * 0.28, style: .continuous).strokeBorder(.white.opacity(0.85), lineWidth: max(1, height / 28)))
+        .shadow(color: .black.opacity(0.5), radius: 3)
+        .accessibilityElement(children: .ignore).accessibilityLabel(tag)
+        .task(id: id) { image = nil; if let id { image = await BadgeImages.shared.image(id) } }
+    }
+}
+
+/// The badge set's pictures, white glyphs on transparency, fetched one by one from the set's own host on first use and
+/// kept in the caches folder. Only the fixed picture address is requested: no title, file name or stream address
+/// leaves the device, and a failed fetch leaves the text badge.
+actor BadgeImages {
+    static let shared = BadgeImages()
+    private var memory: [String: UIImage] = [:]
+    private var failed: Set<String> = []
+    private static let host = "https://streambridge-studio-markers.vercel.app/badges/tint19m/"
+
+    func image(_ id: String) async -> UIImage? {
+        guard id.range(of: "^[A-Za-z0-9_-]{1,64}$", options: .regularExpression) != nil else { return nil }
+        if let known = memory[id] { return known }
+        guard !failed.contains(id) else { return nil }
+        let file = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("badges-\(id).png")
+        if let data = try? Data(contentsOf: file), let picture = UIImage(data: data) { memory[id] = picture; return picture }
+        guard let url = URL(string: Self.host + id + ".png") else { return nil }
+        var request = URLRequest(url: url); request.timeoutInterval = 15
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200, data.count < 300_000, let picture = UIImage(data: data) else { failed.insert(id); return nil }
+            try? data.write(to: file, options: .atomic)
+            memory[id] = picture
+            return picture
+        } catch { failed.insert(id); return nil }
     }
 }
 

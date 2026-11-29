@@ -99,6 +99,24 @@ public struct PlaybackInfo: Equatable, Sendable {
         return tags
     }
 
+    /// The id of the user's badge set (badges-mono.json) whose picture shows this tag, by the tag's name: 4K, HEVC,
+    /// DV P8, HDR10, 60FPS … Nil for a tag the set has no badge for (24FPS, the bitrate, the speed): the player draws
+    /// those as text in the same frame.
+    public static func badgeImageID(_ tag: String) -> String? {
+        let fixed: [String: String] = [
+            "4K": "r4", "1080P": "r1", "720P": "r7", "8K": "res-8k", "2K": "res-1440",
+            "DV P5": "custom_dolby-vision-p5", "DV P7": "custom_dolby-vision-p7", "DV P8": "custom_dolby-vision-p8",
+            "DV": "custom_dolby-vision_8", "HDR10+": "custom_hdr10-plus_9", "HDR10": "custom_hdr10_10", "HDR": "custom_hdr_11",
+            "SDR": "custom_sdr_12", "HLG": "video-hlg",
+            "H265": "custom_hevc_15", "H264": "custom_avc_16", "AV1": "f9", "VP9": "codec-vp9", "MPEG2": "codec-mpeg2",
+            "50FPS": "fps-50", "60FPS": "fps-60", "120FPS": "fps-120",
+        ]
+        if let id = fixed[tag] { return id }
+        // 480P, 576P and the smaller sizes are the set's one SD badge.
+        if tag.hasSuffix("P"), let lines = Int(tag.dropLast()), lines > 0, lines <= 576 { return "res-sd" }
+        return nil
+    }
+
     /// "↓2.4MB/s", "↓850KB/s": what arrives over the network now; nil when nothing was measured.
     public var speedBadge: String? {
         guard let download, download.isFinite, download > 0 else { return nil }
