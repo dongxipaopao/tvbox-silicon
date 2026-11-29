@@ -42,12 +42,52 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
     let store: Store
     @Binding var showsLyrics: Bool
     let revision: String
-    final class Coordinator { var host: UIHostingController<AnyView>? }
+    /// Up and Down on the remote change the song while the transport bar is hidden (Up: previous, Down: next), one song per click.
+    /// With the bar showing, they move AVKit's focus along it as before, so the bar's own buttons stay reachable.
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate, @preconcurrency AVPlayerViewControllerDelegate {
+        var host: UIHostingController<AnyView>?
+        var barVisible = false
+        weak var store: Store?
+        let up = UITapGestureRecognizer(), down = UITapGestureRecognizer()
+        override init() {
+            super.init()
+            for (recognizer, type, action) in [(up, UIPress.PressType.upArrow, #selector(pressedUp)), (down, .downArrow, #selector(pressedDown))] {
+                recognizer.allowedPressTypes = [NSNumber(value: type.rawValue)]
+                recognizer.numberOfTapsRequired = 1
+                recognizer.delegate = self
+                recognizer.addTarget(self, action: action)
+            }
+        }
+        func playerViewController(_ controller: AVPlayerViewController, willTransitionToVisibilityOfTransportBar visible: Bool,
+                                  with coordinator: AVPlayerViewControllerAnimationCoordinator) { barVisible = visible }
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { !barVisible }
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { false }
+        @objc private func pressedUp() {
+            guard !barVisible, let music = store?.music else { return }
+            #if DEBUG
+            qaPlayerPost("music key up")
+            #endif
+            music.previous()
+        }
+        @objc private func pressedDown() {
+            guard !barVisible, let music = store?.music else { return }
+            #if DEBUG
+            qaPlayerPost("music key down")
+            #endif
+            music.next()
+        }
+    }
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = MusicPlayerController()
         controller.player = store.music.player
+        controller.delegate = context.coordinator
+        context.coordinator.store = store
+        for recognizer in [context.coordinator.up, context.coordinator.down] {
+            recognizer.cancelsTouchesInView = true
+            controller.view.addGestureRecognizer(recognizer)
+        }
         let host = UIHostingController(rootView: overlay)
         host.view.backgroundColor = .clear
         host.view.isUserInteractionEnabled = false
