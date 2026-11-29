@@ -1081,8 +1081,10 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         items.append(UIAction(title: L10n.text("Show Video Info"), image: UIImage(systemName: "info.circle"),
                               state: info.wrappedValue ? .on : .off) { _ in info.wrappedValue.toggle() })
         // First layer: episodes, speed, aspect ratio, subtitles, then "…" with everything else (nothing removed).
-        let first = episodeItem + speedItem + pictureItem + subtitleItem
-        items = first + (items.isEmpty ? [] : [UIMenu(title: L10n.text("More"), image: UIImage(systemName: "ellipsis"), children: items)])
+        // The subtitle bubble beside "…" is AVKit's own; our Subtitle Files document button goes inside "…" (user 19:16).
+        let first = episodeItem + speedItem + pictureItem
+        let more = subtitleItem + items
+        items = first + (more.isEmpty ? [] : [UIMenu(title: L10n.text("More"), image: UIImage(systemName: "ellipsis"), children: more)])
         controller.transportBarCustomMenuItems = items
     }
 

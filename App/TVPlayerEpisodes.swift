@@ -84,6 +84,10 @@ struct TVPlayerEpisodesPanel: View {
                 }
             }
             .padding(.leading, 40)
+            // The whole width is one focus section: the lines start to the right of a long title, so an episode tile at the
+            // left has no button straight above it, and Up found nothing (the lines could not be reached on a real TV).
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .focusSection()
             }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {

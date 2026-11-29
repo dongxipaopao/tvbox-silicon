@@ -41,7 +41,7 @@ private final class MusicPlayerController: AVPlayerViewController {
     /// the recognizers; with the bar showing, focus moves along it as usual.
     var barVisible: () -> Bool = { true }
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
-        if (context.focusHeading.contains(.down) || context.focusHeading.contains(.up)), !barVisible() {
+        if MusicUpDownSongChange.enabled, (context.focusHeading.contains(.down) || context.focusHeading.contains(.up)), !barVisible() {
             #if DEBUG
             qaPlayerPost("music focus refused (bar hidden)")
             #endif
@@ -49,6 +49,12 @@ private final class MusicPlayerController: AVPlayerViewController {
         }
         return super.shouldUpdateFocus(in: context)
     }
+}
+
+/// Up/Down song change while the bar is hidden is OFF: no run has shown it working, and it must not touch the remote until it
+/// does. The code stays for repair; `-musicUpDownSongChange YES` (or that defaults key) switches it on for a test.
+enum MusicUpDownSongChange {
+    static var enabled: Bool { UserDefaults.standard.bool(forKey: "musicUpDownSongChange") }
 }
 
 private struct MusicNativePlayer: UIViewControllerRepresentable {
@@ -100,9 +106,11 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         controller.delegate = context.coordinator
         context.coordinator.store = store
         controller.barVisible = { [weak coordinator = context.coordinator] in coordinator?.barVisible ?? true }
-        for recognizer in [context.coordinator.up, context.coordinator.down] {
-            recognizer.cancelsTouchesInView = true
-            controller.view.addGestureRecognizer(recognizer)
+        if MusicUpDownSongChange.enabled {
+            for recognizer in [context.coordinator.up, context.coordinator.down] {
+                recognizer.cancelsTouchesInView = true
+                controller.view.addGestureRecognizer(recognizer)
+            }
         }
         let host = UIHostingController(rootView: overlay)
         host.view.backgroundColor = .clear
