@@ -238,7 +238,7 @@ struct LiveRail: View {
                             }
                         }
                         .onAppear { if let id = store.playing?.id { proxy.scrollTo(id, anchor: .center) } }
-                    }.frame(width: 560, maxHeight: .infinity).tvFocusSection()
+                    }.frame(width: 560).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 8) {
                             Button { store.liveGroup = nil } label: { Text(L10n.text("All")).frame(width: 260, alignment: .leading) }
@@ -248,7 +248,7 @@ struct LiveRail: View {
                                     .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:" + name)
                             }
                         }
-                    }.frame(width: 300, maxHeight: .infinity, alignment: .top).tvFocusSection()
+                    }.frame(width: 300).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
                 }
             }
             .padding(30)
