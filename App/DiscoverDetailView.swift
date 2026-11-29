@@ -1400,7 +1400,7 @@ extension DiscoverDetailView {
                         }
                     }
                     if model.loading, details == nil { ProgressView() }
-                }.frame(maxWidth: 1150, alignment: .leading)
+                }.frame(maxWidth: 1150, alignment: .leading).focusSection()
             }
         }
         .padding(.horizontal, Self.tvGutter)
