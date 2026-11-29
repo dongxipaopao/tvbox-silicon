@@ -1,0 +1,14 @@
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index fe905786..72e3faf0 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -90,8 +90,8 @@ struct PlaybackView: View {
+                                  chooseLine: { session.choose(line: $0) },
+                                  doubleDown: store.step(back: false, from: channel, session: session).map { step in { step.go() } },
+                                  doubleRight: store.catalog(for: channel).map { _ in { [channel] in store.switchToNextLine(from: channel) } },
+-                                 transportBar: transportBar,
+                                  liveStep: session.isLive && !store.liveAll.isEmpty && !liveRail ? { store.stepLive($0) } : nil,
++                                 transportBar: transportBar,
+                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
+                     .onAppear { playbackSpeed = session.player.defaultRate }
+                     .onChange(of: transportBar.visible) { _, visible in
