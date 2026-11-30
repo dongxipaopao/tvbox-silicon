@@ -280,7 +280,7 @@ struct LiveRail: View {
                                 LazyVStack(alignment: .leading, spacing: 8) {
                                     ForEach(store.liveList) { channel in
                                         Button { touch(); store.playing = channel } label: {
-                                            RailLabel(text: channel.name, width: channelColumn - 44, playing: channel.id == store.playing?.id)
+                                            RailLabel(text: channel.name, width: channelColumn - 68, playing: channel.id == store.playing?.id)
                                         }
                                         .font(.callout)
                                         .accessibilityIdentifier("live.rail.channel")
@@ -289,19 +289,21 @@ struct LiveRail: View {
                                 }
                             }
                             .onAppear { if let id = store.playing?.id { proxy.scrollTo(id, anchor: .center) } }
-                        }.frame(width: channelColumn).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
+                        }.contentMargins(.horizontal, 12, for: .scrollContent).scrollClipDisabled()
+                        .frame(width: channelColumn).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 8) {
-                                Button { pick(nil) } label: { RailLabel(text: L10n.text("All"), width: groupColumn - 44) }
+                                Button { pick(nil) } label: { RailLabel(text: L10n.text("All"), width: groupColumn - 68) }
                                     .font(.callout)
                                     .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:")
                                 ForEach(groups, id: \.self) { name in
-                                    Button { pick(name) } label: { RailLabel(text: name.isEmpty ? L10n.text("Ungrouped") : name, width: groupColumn - 44) }
+                                    Button { pick(name) } label: { RailLabel(text: name.isEmpty ? L10n.text("Ungrouped") : name, width: groupColumn - 68) }
                                         .font(.callout)
                                         .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:" + name)
                                 }
                             }
-                        }.frame(width: groupColumn).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
+                        }.contentMargins(.horizontal, 12, for: .scrollContent).scrollClipDisabled()
+                        .frame(width: groupColumn).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
                     }
                 }
                 .padding(.horizontal, 24).padding(.vertical, 40)
