@@ -1,0 +1,82 @@
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+index bc123296..c251137d 100644
+--- a/App/LiveTVView.swift
++++ b/App/LiveTVView.swift
+@@ -300,6 +300,10 @@ struct LiveRail: View {
+     @State private var lastTouch = Date()
+     @State private var lastFocus: String?
+     @State private var deleting: LiveDelete?
++    /// The channel the viewer just chose: while no remote press follows, the focus stays on its name. The channel's
++    /// picture loading (the list redrawn, the player swapping its item) moved the focus off it on its own.
++    @State private var pinned: String?
++    @State private var lastPress = Date.distantPast
+     /// Seconds without a press after which the lists close.
+     static let idleSeconds = 10.0
+ 
+@@ -331,7 +335,7 @@ struct LiveRail: View {
+                             ScrollView {
+                                 LazyVStack(alignment: .leading, spacing: 8) {
+                                     ForEach(store.liveList) { channel in
+-                                        Button { touch(); store.playing = channel } label: {
++                                        Button { touch(); pinned = "c:" + channel.id; store.playing = channel } label: {
+                                             RailLabel(text: channel.name, width: channelColumn - 68, playing: channel.id == store.playing?.id)
+                                         }
+                                         .font(.callout)
+@@ -390,6 +394,11 @@ struct LiveRail: View {
+         .onExitCommand(perform: close)
+         .onChange(of: focus) { _, new in
+             touch()
++            if let new, let pinned, new != pinned, new.hasPrefix("c:"), Date().timeIntervalSince(lastPress) > 0.6 {
++                // Nothing was pressed: the focus engine moved it. Put it back on the chosen channel.
++                Task { @MainActor in focus = pinned }
++                return
++            }
+             if let new { lastFocus = new } else {
+                 // Focus read nothing (a list that was replaced under it): put it back on a name, so Menu stays with the lists.
+                 Task { @MainActor in
+@@ -405,6 +414,8 @@ struct LiveRail: View {
+         // Right goes to the category list and Left back to the channels, by name: the focus engine alone left focus on nothing here.
+         .onMoveCommand { direction in
+             touch()
++            lastPress = Date()
++            if pinned != nil, direction != .left, direction != .right { pinned = nil }
+             #if DEBUG
+             qaPlayerPost("rail move \(direction) focus=\(focus ?? "nil")")
+             #endif
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 4fcb4538..784fe707 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1815,6 +1815,32 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertFalse(now.exists, "Menu did not close the lists")
+         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists, "Menu left the player instead of only closing the lists")
+     }
++    /// Choosing a channel in the rail leaves the focus on it while its picture loads, and Down still moves it afterwards.
++    func testLiveRailFocusStaysOnChosenChannelThenStillMoves() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaPlayerReport", "http://127.0.0.1:8776"])
++        playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
++        sleep(6)
++        XCUIRemote.shared.press(.select); sleep(2)
++        XCTAssertTrue(app.descendants(matching: .any)["live.rail.now"].firstMatch.waitForExistence(timeout: 5), "The channel list did not open")
++        func focused() -> String {
++            app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).matching(identifier: "live.rail.channel").firstMatch.label
++        }
++        XCUIRemote.shared.press(.down); sleep(1)
++        let chosen = focused()
++        note("chosen=\(chosen)")
++        XCUIRemote.shared.press(.select)
++        var seen: [String] = []
++        for _ in 0..<8 { sleep(1); seen.append(focused()) }
++        note("focus after choosing, each second: \(seen)")
++        snap(app, "live-rail-after-choose")
++        XCTAssertTrue(seen.allSatisfy { $0 == chosen }, "The focus left the chosen channel: \(seen)")
++        XCUIRemote.shared.press(.down); sleep(1)
++        let moved = focused()
++        note("after Down: \(moved)")
++        XCTAssertNotEqual(moved, chosen, "Down did not move the focus off the chosen channel")
++    }
++
+     /// Long press on a channel in the rail offers Delete; after the confirmation the channel is gone from the list
+     /// (hidden on this device only).
+     func testLiveRailLongPressDeletesAChannelAfterConfirming() throws {
