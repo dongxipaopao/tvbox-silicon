@@ -120,13 +120,17 @@ struct LiveChannelsView: View {
     @State private var error: String?
     @FocusState private var focusedChannel: String?
 
+    /// What a long press asked to delete, until it is confirmed.
+    @State private var deleting: LiveDelete?
+    /// The channels the viewer did not delete (`Store.LiveHidden`).
+    private var visible: [Channel] { channels.filter { !store.liveHidden.hides($0) } }
     /// The groups in the order the playlist lists them.
     private var groups: [String] {
         var seen = Set<String>()
-        return channels.map(\.group).filter { seen.insert($0).inserted }
+        return visible.map(\.group).filter { seen.insert($0).inserted }
     }
     private var filtered: [Channel] {
-        channels.filter { (group == nil || $0.group == group) && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
+        visible.filter { (group == nil || $0.group == group) && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
     }
 
     var body: some View {
@@ -144,17 +148,27 @@ struct LiveChannelsView: View {
                                 Chip(title: L10n.text("All"), selected: group == nil) { group = nil }
                                 ForEach(groups, id: \.self) { value in
                                     Chip(title: value.isEmpty ? L10n.text("Ungrouped") : value, selected: group == value) { group = value }
+                                        .contextMenu {
+                                            Button(role: .destructive) { deleting = .group(value) } label: { Label(L10n.text("Delete Group"), systemImage: "trash") }
+                                        }
                                 }
                             }
                         }.tvFocusSection()
                     }
                     Text(L10n.text("Channels: %lld", filtered.count)).font(.callout).foregroundStyle(.secondary)
                         .accessibilityIdentifier("live.count")
+                    if !store.liveHidden.isEmpty {
+                        Button { store.restoreLiveHidden() } label: { Label(L10n.text("Restore Deleted Channels"), systemImage: "arrow.uturn.backward") }
+                            .accessibilityIdentifier("live.restore")
+                    }
                     LazyVGrid(columns: Layout.cardColumns, spacing: Layout.cardSpacing) {
                         ForEach(filtered) { channel in
-                            Button { store.liveAll = channels; store.liveGroup = group; store.playing = channel } label: { LiveChannelTile(channel: channel) }
+                            Button { store.loadLiveHidden(source: source.id); store.liveAll = visible; store.liveGroup = group; store.playing = channel } label: { LiveChannelTile(channel: channel) }
                                 .tileButton().accessibilityIdentifier("live.channel")
                                 .focused($focusedChannel, equals: channel.id)
+                                .contextMenu {
+                                    Button(role: .destructive) { deleting = .channel(channel) } label: { Label(L10n.text("Delete Channel"), systemImage: "trash") }
+                                }
                         }
                     }.tvFocusSection()
                 }
@@ -162,7 +176,13 @@ struct LiveChannelsView: View {
         }
         .screenBackdrop()
         .tvSearchEntry(text: $query, prompt: L10n.text("Search channels"))
-        .task(id: source.id) { if !loaded { await load() } }
+        .task(id: source.id) { store.loadLiveHidden(source: source.id); if !loaded { await load() } }
+        .liveDeleteConfirmation($deleting, count: { name in channels.filter { $0.group == name && !store.liveHidden.hides($0) }.count }) { item in
+            switch item {
+            case .channel(let channel): store.hideLiveChannel(channel)
+            case .group(let name): store.hideLiveGroup(name); if group == name { group = nil }
+            }
+        }
     }
 
     private func load() async {
@@ -178,6 +198,37 @@ struct LiveChannelsView: View {
             guard !Task.isCancelled else { return }
             Diagnostics.shared.record(.warning, "live", "playlist host=\(source.url.host() ?? "-") failed")
             self.error = error.localizedDescription
+        }
+    }
+}
+
+/// A channel or group a long press asked to delete.
+enum LiveDelete: Identifiable, Equatable {
+    case channel(Channel)
+    case group(String)
+    var id: String {
+        switch self {
+        case .channel(let channel): "c:" + channel.id
+        case .group(let name): "g:" + name
+        }
+    }
+}
+
+extension View {
+    /// Asks before a channel or group is deleted. Deleting only hides it on this device: the playlist is not changed.
+    func liveDeleteConfirmation(_ item: Binding<LiveDelete?>, count: @escaping (String) -> Int, confirm: @escaping (LiveDelete) -> Void) -> some View {
+        let title: String = {
+            switch item.wrappedValue {
+            case .channel(let channel)?: return L10n.text("Delete the channel %@?", channel.name)
+            case .group(let name)?: return L10n.text("Delete the group %@ and its %lld channels?", name.isEmpty ? L10n.text("Ungrouped") : name, count(name))
+            case nil: return ""
+            }
+        }()
+        return confirmationDialog(title, isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } }), titleVisibility: .visible) {
+            Button(L10n.text("Delete"), role: .destructive) { if let value = item.wrappedValue { confirm(value) }; item.wrappedValue = nil }
+            Button(L10n.text("Cancel"), role: .cancel) { item.wrappedValue = nil }
+        } message: {
+            Text(L10n.text("It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes."))
         }
     }
 }
@@ -248,6 +299,7 @@ struct LiveRail: View {
     @FocusState private var focus: String?
     @State private var lastTouch = Date()
     @State private var lastFocus: String?
+    @State private var deleting: LiveDelete?
     /// Seconds without a press after which the lists close.
     static let idleSeconds = 10.0
 
@@ -284,6 +336,9 @@ struct LiveRail: View {
                                         }
                                         .font(.callout)
                                         .accessibilityIdentifier("live.rail.channel")
+                                        .contextMenu {
+                                            Button(role: .destructive) { touch(); deleting = .channel(channel) } label: { Label(L10n.text("Delete Channel"), systemImage: "trash") }
+                                        }
                                         .focused($focus, equals: "c:" + channel.id).id(channel.id)
                                     }
                                 }
@@ -300,6 +355,9 @@ struct LiveRail: View {
                                     Button { pick(name) } label: { RailLabel(text: name.isEmpty ? L10n.text("Ungrouped") : name, width: groupColumn - 68) }
                                         .font(.callout)
                                         .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:" + name)
+                                        .contextMenu {
+                                            Button(role: .destructive) { touch(); deleting = .group(name) } label: { Label(L10n.text("Delete Group"), systemImage: "trash") }
+                                        }
                                 }
                             }
                         }.contentMargins(.horizontal, 12, for: .scrollContent).scrollClipDisabled()
@@ -315,11 +373,18 @@ struct LiveRail: View {
             }
         }
         .ignoresSafeArea()
+        .liveDeleteConfirmation($deleting, count: { name in store.liveAll.filter { $0.group == name }.count }) { item in
+            touch()
+            switch item {
+            case .channel(let channel): store.hideLiveChannel(channel)
+            case .group(let name): store.hideLiveGroup(name)
+            }
+        }
         .onAppear { touch(); if let id = store.playing?.id { focus = "c:" + id } }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(1))
-                if Date().timeIntervalSince(lastTouch) >= Self.idleSeconds { close(); break }
+                if deleting == nil, Date().timeIntervalSince(lastTouch) >= Self.idleSeconds { close(); break }
             }
         }
         .onExitCommand(perform: close)

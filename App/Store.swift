@@ -71,6 +71,50 @@ import TVCore
     private(set) var liveIDs: Set<String> = []
     private(set) var liveList: [Channel] = []
     private func refreshLiveList() { liveList = liveGroup == nil ? liveAll : liveAll.filter { $0.group == liveGroup } }
+    /// Live channels and groups the viewer deleted from the lists: hidden on this device, per profile and per playlist.
+    /// The playlist itself is never changed, so a refresh does not bring them back; "Restore" in the playlist's page does.
+    struct LiveHidden: Codable, Equatable {
+        var channels: Set<String> = []
+        var groups: Set<String> = []
+        var isEmpty: Bool { channels.isEmpty && groups.isEmpty }
+        func hides(_ channel: Channel) -> Bool { groups.contains(channel.group) || channels.contains(channel.id) }
+    }
+    private static let liveHiddenKey = "xiLiveHidden"
+    /// The playlist the open channel list came from.
+    var liveSourceID = ""
+    private(set) var liveHidden = LiveHidden()
+    private func allLiveHidden() -> [String: LiveHidden] {
+        guard let data = playbackDefaults.data(forKey: Self.liveHiddenKey) else { return [:] }
+        return (try? JSONDecoder().decode([String: LiveHidden].self, from: data)) ?? [:]
+    }
+    func loadLiveHidden(source: String) {
+        liveSourceID = source
+        liveHidden = allLiveHidden()[source] ?? LiveHidden()
+    }
+    private func saveLiveHidden() {
+        var all = allLiveHidden()
+        all[liveSourceID] = liveHidden.isEmpty ? nil : liveHidden
+        if let data = try? JSONEncoder().encode(all) { playbackDefaults.set(data, forKey: Self.liveHiddenKey) }
+    }
+    func hideLiveChannel(_ channel: Channel) {
+        liveHidden.channels.insert(channel.id)
+        saveLiveHidden()
+        let listed = liveIDs
+        liveAll = liveAll.filter { $0.id != channel.id }
+        liveIDs = listed // the channel that plays stays a live-list channel, whatever the lists show
+    }
+    func hideLiveGroup(_ group: String) {
+        liveHidden.groups.insert(group)
+        saveLiveHidden()
+        if liveGroup == group { liveGroup = nil }
+        let listed = liveIDs
+        liveAll = liveAll.filter { $0.group != group }
+        liveIDs = listed
+    }
+    func restoreLiveHidden() {
+        liveHidden = LiveHidden()
+        saveLiveHidden()
+    }
     /// Moves the live player to the neighbouring channel of `liveList`, wrapping at both ends.
     func stepLive(_ delta: Int) {
         let list = liveList

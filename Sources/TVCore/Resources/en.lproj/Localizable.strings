@@ -2297,3 +2297,10 @@
 "A section you switch off leaves the tab bar, More and the sidebar. Settings always stays." = "A section you switch off leaves the tab bar, More and the sidebar. Settings always stays.";
 "A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything." = "A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything.";
 "This source took too long to answer. Try Again, or choose another line." = "This source took too long to answer. Try Again, or choose another line.";
+"Delete Channel" = "Delete Channel";
+"Delete Group" = "Delete Group";
+"Delete" = "Delete";
+"Delete the channel %@?" = "Delete the channel %@?";
+"Delete the group %@ and its %lld channels?" = "Delete the group %@ and its %lld channels?";
+"It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes.";
+"Restore Deleted Channels" = "Restore Deleted Channels";

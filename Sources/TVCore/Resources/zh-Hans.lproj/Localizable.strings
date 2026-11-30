@@ -2297,3 +2297,10 @@
 "A section you switch off leaves the tab bar, More and the sidebar. Settings always stays." = "关闭的栏目会从标签栏、更多和侧边栏中移除。设置始终保留。";
 "A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything." = "关闭栏目只会让它从“现在观看”中消失：播放历史、收藏和点播源里仍有全部内容。";
 "This source took too long to answer. Try Again, or choose another line." = "这个片源响应太慢。请重试，或换一条线路。";
+"Delete Channel" = "删除频道";
+"Delete Group" = "删除分组";
+"Delete" = "删除";
+"Delete the channel %@?" = "删除频道“%@”?";
+"Delete the group %@ and its %lld channels?" = "删除分组“%@”及其中的 %lld 个频道?";
+"It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "只在本机隐藏,不会修改订阅源;订阅刷新后也不会回来。可在直播列表页点“恢复已删除的频道”找回。";
+"Restore Deleted Channels" = "恢复已删除的频道";

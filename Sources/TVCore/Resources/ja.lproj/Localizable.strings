@@ -2297,3 +2297,10 @@
 "A section you switch off leaves the tab bar, More and the sidebar. Settings always stays." = "オフにしたセクションはタブバー、「その他」、サイドバーから消えます。設定は常に残ります。";
 "A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything." = "セクションをオフにしても「今すぐ見る」から消えるだけです。再生履歴、お気に入り、ソースにはすべて残ります。";
 "This source took too long to answer. Try Again, or choose another line." = "このソースの応答が遅すぎます。もう一度試すか、別の回線を選んでください。";
+"Delete Channel" = "チャンネルを削除";
+"Delete Group" = "グループを削除";
+"Delete" = "削除";
+"Delete the channel %@?" = "チャンネル「%@」を削除しますか?";
+"Delete the group %@ and its %lld channels?" = "グループ「%@」と %lld 件のチャンネルを削除しますか?";
+"It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "このデバイスでのみ非表示になります。プレイリストは変更されず、更新後も非表示のままです。";
+"Restore Deleted Channels" = "削除したチャンネルを元に戻す";
