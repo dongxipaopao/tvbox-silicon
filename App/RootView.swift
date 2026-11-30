@@ -326,7 +326,18 @@ struct RootView: View {
                     .navigationDestination(for: AppSection.self) { content($0).tvDefaultControls() }
             }
             .environment(\.openRoute, RouteOpener { morePath.append($0) })
-        } else { RouteStack { content(item).tvDefaultControls() } }
+        } else {
+            RouteStack { content(item).tvDefaultControls() }
+            #if DEBUG && os(tvOS)
+            // QA only: the section page's own frame, to tell a shifted tab container from a shifted pushed page.
+            .overlay(alignment: .topLeading) {
+                GeometryReader { g in
+                    Color.clear.frame(width: 1, height: 1).accessibilityElement(children: .ignore).accessibilityIdentifier("qa.geom")
+                        .accessibilityLabel("tab x=\(Int(g.frame(in: .global).minX)) w=\(Int(g.size.width)) safeL=\(Int(g.safeAreaInsets.leading))")
+                }.allowsHitTesting(false)
+            }
+            #endif
+        }
     }
 
     #if os(tvOS)
