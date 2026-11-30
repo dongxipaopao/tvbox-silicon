@@ -297,6 +297,7 @@ struct LiveRail: View {
                 .padding(.horizontal, 24).padding(.vertical, 40)
                 .frame(width: panel, height: screen.size.height, alignment: .topLeading)
                 .background(Color.black.opacity(0.7))
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("live.rail.panel")
                 Spacer(minLength: 0)
             }

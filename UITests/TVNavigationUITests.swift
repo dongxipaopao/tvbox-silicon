@@ -1722,9 +1722,9 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertEqual(serverReports().filter { $0.hasPrefix("gesture live step -1") }.count, 1, "Up was not handled once as a channel step: \(serverReports())")
         sleep(4)
         XCUIRemote.shared.press(.select); sleep(3)
-        snap(app, "live-rail-open")
         let now = app.descendants(matching: .any)["live.rail.now"].firstMatch
         XCTAssertTrue(now.waitForExistence(timeout: 5), "Select did not open the channel list on the right; reports=\(serverReports()); tree=\(app.debugDescription.split(separator: "\n").filter { $0.contains("live.rail") || $0.contains("Window") || $0.contains("Player") }.prefix(30).joined(separator: " | "))")
+        snap(app, "live-rail-open")
         let before = now.label
         let channels = app.descendants(matching: .any).matching(identifier: "live.rail.channel")
         note("rail: now=\(before) channelRows=\(channels.count) focus=\(focusInfo(app))")
