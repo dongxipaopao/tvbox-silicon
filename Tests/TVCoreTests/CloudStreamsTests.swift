@@ -307,6 +307,7 @@ struct CloudStreamsTests {
         await stream.clear()
     }
 
+
     /// Issue #485: iOS took back the suspended app's sockets, so a bundle's proxy refuses connections on its old port.
     /// The stream asks where the proxy listens now and reads on from there, instead of failing every read.
     @Test func aRefusedLoopbackProxyMovesToItsNewPort() async throws {

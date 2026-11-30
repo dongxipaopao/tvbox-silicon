@@ -76,6 +76,13 @@ public enum CloudStreams {
         return (stream.counter.value, stream.host)
     }
 
+    /// Lets go of the downloads and refresh of `url`'s stream after the player waited on it with no bytes coming
+    /// (`SilentStall`, #2109), and says what they were; nil for an address that isn't a stream.
+    public static func restart(_ url: URL) async -> String? {
+        guard let stream = CloudStreamStore.shared.stream(url) else { return nil }
+        return await stream.restart()
+    }
+
     /// Whether the file is one AVFoundation can't open but `Remux` can (MKV, AVI, FLV, disc images, ...), judged from its
     /// first bytes. False when they can't be read: the player reports network failures itself.
     public static func needsRemux(_ url: URL) async -> Bool {
@@ -250,6 +257,8 @@ actor CloudByteStream {
     private let refresh: @Sendable () async -> CloudStreams.Source?
     /// When the address was last resolved again, and whether that gave a new one.
     private var lastRefresh: (date: Date, renewed: Bool)?
+    /// When the drive last sent bytes on any connection, for `restart`'s report.
+    private var lastArrival = Date()
     private var cache: [Int: Data] = [:]
     private var recent: [Int] = []
     private var inflight: [Int: Task<Data, Error>] = [:]
@@ -517,6 +526,7 @@ actor CloudByteStream {
                     guard flowing else { continue }
                     bytes.append(data)
                     counter.add(data.count)
+                    lastArrival = Date()
                 case .done: continue
                 }
             }
@@ -583,6 +593,7 @@ actor CloudByteStream {
                             guard partial[index]?.download == id else { task.cancel(); continue }
                             partial[index]?.bytes.append(data)
                             counter.add(data.count)
+                            lastArrival = Date()
                             wake(index)
                         case .done(let error): failure = error
                         }
@@ -713,6 +724,22 @@ actor CloudByteStream {
         served = false
         Diagnostics.shared.record(.info, "cloud.stream", "refreshed host=\(next.url.host() ?? "-")")
         return true
+    }
+
+    /// The player waited on this stream for a while with no bytes coming (`SilentStall`, #2109). What the stream was
+    /// doing, for the log; and every download and piece under way is let go, so the reads of the item opened
+    /// again start fresh ones rather than wait on the same. The chunks already here stay.
+    func restart() -> String {
+        let now = Date()
+        let report = "inflight=\(inflight.keys.sorted()) waiting=\(waiting.keys.sorted()) readers=\(readers) pieces=\(pieceConnections) "
+            + "lastBytes=\(Int(now.timeIntervalSince(lastArrival)))s"
+        for task in inflight.values { task.cancel() }
+        inflight.removeAll(); partial.removeAll(); readers.removeAll()
+        // A refresh that never answered is asked again by the next refused chunk, not taken as failed for minutes.
+        lastRefresh = nil
+        for index in Array(arrivals.keys) { wake(index) }
+        burst = burstable && !refusedEver ? Date() : nil
+        return report
     }
 
     func clear() {
