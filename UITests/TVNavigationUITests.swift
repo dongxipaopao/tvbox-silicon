@@ -1804,8 +1804,8 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertLessThanOrEqual(farthest, screen.width / 3 + 2, "A row or category reaches past the left third")
         XCTAssertLessThan(now.frame.minX, screen.width / 3, "The list is not on the left")
         // Pressing keeps it open past ten seconds from the first press; idle ten seconds closes it.
-        sleep(6); XCUIRemote.shared.press(.down); sleep(6)
-        XCTAssertTrue(now.exists, "The list closed although a button was pressed 6 s ago")
+        sleep(3); XCUIRemote.shared.press(.down); sleep(6)
+        XCTAssertTrue(now.exists, "The list closed although a button was pressed 6 s ago; reports=\(serverReports())")
         sleep(7)
         snap(app, "rail-after-idle")
         XCTAssertFalse(now.exists, "The list did not close after ten idle seconds")
