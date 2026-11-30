@@ -1,0 +1,21 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 464aae60..e17be517 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1793,6 +1793,8 @@ final class TVNavigationUITests: XCTestCase {
+         let now = app.descendants(matching: .any)["live.rail.now"].firstMatch
+         XCTAssertTrue(now.waitForExistence(timeout: 5), "The channel list did not open; reports=\(serverReports()); tree=\(app.debugDescription.split(separator: "\n").filter { $0.contains("live.rail") || $0.contains("Window") || $0.contains("Player") }.prefix(30).joined(separator: " | "))")
+         snap(app, "rail-left-third")
++        // The queries below take several seconds on CI; a press before each keeps the ten idle seconds from running out.
++        XCUIRemote.shared.press(.down)
+         let panel = app.descendants(matching: .any)["live.rail.panel"].firstMatch
+         let screen = app.frame
+         let rows = app.descendants(matching: .any).matching(identifier: "live.rail.channel")
+@@ -1800,6 +1802,7 @@ final class TVNavigationUITests: XCTestCase {
+         var farthest: CGFloat = 0
+         for i in 0..<min(rows.count, 4) { farthest = max(farthest, rows.element(boundBy: i).frame.maxX) }
+         for i in 0..<min(groups.count, 3) { farthest = max(farthest, groups.element(boundBy: i).frame.maxX) }
++        XCUIRemote.shared.press(.up)
+         note("screen=\(screen) panel=\(panel.frame) now=\(now.frame) farthest row/group maxX=\(farthest)")
+         XCTAssertLessThanOrEqual(farthest, screen.width / 3 + 2, "A row or category reaches past the left third")
+         XCTAssertLessThan(now.frame.minX, screen.width / 3, "The list is not on the left")
