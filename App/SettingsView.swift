@@ -2819,6 +2819,10 @@ struct ProfilesView: View {
     @State private var renaming: Profile?
     @State private var removing: Profile?
     @State private var name = ""
+    @State private var pin = ""
+    @State private var unlocking: Profile?
+    @State private var settingPIN: Profile?
+    @State private var wrongPIN = false
 
     var body: some View {
         SettingsPage(title: L10n.text("Profiles"), symbol: "person.2") {
@@ -2828,6 +2832,12 @@ struct ProfilesView: View {
                         .contextMenu {
                             Button { name = profile.name; renaming = profile } label: { Label(L10n.text("Rename Profile"), systemImage: "pencil") }
                             if !profile.isMain {
+                                Button { pin = ""; settingPIN = profile } label: {
+                                    Label(L10n.text(profile.hasPIN ? "Change Password" : "Set Password"), systemImage: "lock")
+                                }
+                                if profile.hasPIN {
+                                    Button { profiles.setPIN(nil, for: profile) } label: { Label(L10n.text("Remove Password"), systemImage: "lock.open") }
+                                }
                                 Button(role: .destructive) { removing = profile } label: { Label(L10n.text("Delete Profile"), systemImage: "trash") }
                                     .disabled(profile.id == store.profile.id)
                             }
@@ -2840,8 +2850,28 @@ struct ProfilesView: View {
         }
         .alert(L10n.text("Add Profile"), isPresented: $adding) {
             TextField(L10n.text("Name"), text: $name)
+            pinField(L10n.text("Password (4 digits, optional)"))
             Button(L10n.text("Cancel"), role: .cancel) {}
-            Button(L10n.text("Add")) { profiles.add(named: name) }
+            Button(L10n.text("Add")) { profiles.add(named: name, pin: Profile.isValidPIN(pin) ? pin : nil) }
+        } message: {
+            Text(L10n.text("A password is four digits. Leave it empty for none."))
+        }
+        .alert(L10n.text("Enter Password"), isPresented: Binding(get: { unlocking != nil }, set: { if !$0 { unlocking = nil } })) {
+            pinField(L10n.text("Password"))
+            Button(L10n.text("Cancel"), role: .cancel) {}
+            Button(L10n.text("Unlock")) {
+                if let target = unlocking {
+                    if target.accepts(pin) { store.openProfile(target) } else { wrongPIN = true }
+                }
+            }
+        }
+        .alert(L10n.text("Wrong password."), isPresented: $wrongPIN) { Button(L10n.text("OK"), role: .cancel) {} }
+        .alert(L10n.text("Set Password"), isPresented: Binding(get: { settingPIN != nil }, set: { if !$0 { settingPIN = nil } })) {
+            pinField(L10n.text("Password (4 digits, optional)"))
+            Button(L10n.text("Cancel"), role: .cancel) {}
+            Button(L10n.text("Save")) { if let settingPIN { profiles.setPIN(pin.isEmpty ? nil : pin, for: settingPIN) } }
+        } message: {
+            Text(L10n.text("A password is four digits. Leave it empty for none."))
         }
         .alert(L10n.text("Rename Profile"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField(L10n.text("Name"), text: $name)
@@ -2856,10 +2886,20 @@ struct ProfilesView: View {
         }
     }
 
-    /// Selecting a row opens that profile; the open one has the checkmark.
+    /// A password box that keeps only digits, at most four.
+    @ViewBuilder private func pinField(_ title: String) -> some View {
+        SecureField(title, text: Binding(get: { pin }, set: { pin = String($0.filter { $0.isASCII && $0.isNumber }.prefix(4)) }))
+            #if os(iOS)
+            .keyboardType(.numberPad)
+            #endif
+    }
+
+    /// Selecting a row opens that profile; the open one has the checkmark. One with a password asks for it first.
     private func row(_ profile: Profile) -> some View {
         let open = profile.id == store.profile.id
-        return Button { store.openProfile(profile) } label: {
+        return Button {
+            if profile.hasPIN && !open { pin = ""; unlocking = profile } else { store.openProfile(profile) }
+        } label: {
             #if os(tvOS)
             TVSettingsRowLabel(title: profile.title) {
                 Image(systemName: "checkmark").font(.system(size: 26, weight: .semibold)).opacity(open ? 1 : 0)

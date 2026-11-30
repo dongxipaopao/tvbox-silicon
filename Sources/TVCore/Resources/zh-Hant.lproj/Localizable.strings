@@ -2152,6 +2152,14 @@
 "Profile" = "使用者";
 "Add Profile" = "新增使用者";
 "Rename Profile" = "重新命名使用者";
+"Set Password" = "設定密碼";
+"Change Password" = "修改密碼";
+"Remove Password" = "移除密碼";
+"Password (4 digits, optional)" = "密碼(4位數字,可選)";
+"A password is four digits. Leave it empty for none." = "密碼為4位數字,留空則不設密碼。";
+"Enter Password" = "輸入密碼";
+"Unlock" = "解鎖";
+"Wrong password." = "密碼錯誤。";
 "Delete Profile" = "刪除使用者";
 "Delete “%@”?" = "要刪除「%@」嗎？";
 "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "它的訂閱、收藏、繼續觀看和搜尋記錄會從這部裝置上刪除。";

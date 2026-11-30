@@ -338,8 +338,8 @@ import TVCore
 
     /// Opens another profile's library in place of this one. What plays stops first, so its place is saved to the
     /// profile it belongs to; RootView is rebuilt for the new profile, so no page of the last one stays on screen.
-    func openProfile(_ target: Profile) {
-        guard target.id != profile.id, switchesProfiles else { return }
+    func openProfile(_ target: Profile, forced: Bool = false) {
+        guard target.id != profile.id, forced || switchesProfiles else { return }
         music.stop()
         playing = nil
         cancelEpisodeSelection(); cancelResume()

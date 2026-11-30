@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Observation
 
@@ -10,10 +11,20 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
     public let id: String
     /// Empty shows the default title.
     public var name: String
+    /// A four-digit password kept as a salted hash, never the digits; nil for no password. The main profile has none.
+    public var pinHash: String?
+    public var pinSalt: String?
 
     public init(id: String = UUID().uuidString, name: String) {
         self.id = id; self.name = name
     }
+
+    public var hasPIN: Bool { !isMain && pinHash != nil && pinSalt != nil }
+    public static func isValidPIN(_ pin: String) -> Bool { pin.count == 4 && pin.allSatisfy { $0.isASCII && $0.isNumber } }
+    static func hash(_ pin: String, salt: String) -> String {
+        SHA256.hash(data: Data((salt + ":" + pin).utf8)).map { String(format: "%02x", $0) }.joined()
+    }
+    public func accepts(_ pin: String) -> Bool { hasPIN && pinHash == Self.hash(pin, salt: pinSalt ?? "") }
 
     public var isMain: Bool { id == Self.mainID }
     public var title: String {
@@ -50,6 +61,11 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
         let current = defaults.string(forKey: Self.currentKey)
         all = list
         currentID = list.contains { $0.id == current } ? current ?? Profile.mainID : Profile.mainID
+        // A profile with a password is never reopened by a launch: the app starts in the main profile.
+        if let open = list.first(where: { $0.id == currentID }), open.hasPIN {
+            currentID = Profile.mainID
+            defaults.set(Profile.mainID, forKey: Self.currentKey)
+        }
     }
 
     public var current: Profile { all.first { $0.id == currentID } ?? all[0] }
@@ -72,11 +88,28 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
         profile.isMain ? nil : root.appending(path: profile.id, directoryHint: .isDirectory)
     }
 
-    @discardableResult public func add(named name: String) -> Profile {
-        let profile = Profile(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+    @discardableResult public func add(named name: String, pin: String? = nil) -> Profile {
+        var profile = Profile(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
+        if let pin, Profile.isValidPIN(pin) { Self.apply(pin, to: &profile) }
         all.append(profile)
         save()
         return profile
+    }
+
+    private static func apply(_ pin: String?, to profile: inout Profile) {
+        guard let pin, !profile.isMain, Profile.isValidPIN(pin) else { profile.pinHash = nil; profile.pinSalt = nil; return }
+        let salt = UUID().uuidString
+        profile.pinSalt = salt
+        profile.pinHash = Profile.hash(pin, salt: salt)
+    }
+
+    /// Sets a four-digit password on a profile other than the main one; nil removes it. Anything but four digits is refused.
+    @discardableResult public func setPIN(_ pin: String?, for profile: Profile) -> Bool {
+        guard !profile.isMain, let index = all.firstIndex(where: { $0.id == profile.id }) else { return false }
+        if let pin, !Profile.isValidPIN(pin) { return false }
+        Self.apply(pin, to: &all[index])
+        save()
+        return true
     }
 
     public func rename(_ profile: Profile, to name: String) {

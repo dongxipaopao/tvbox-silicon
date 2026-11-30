@@ -3,6 +3,7 @@ import TVCore
 
 @main struct TVBoxApp: App {
     @Environment(\.scenePhase) private var scenePhase
+    @State private var leftPasswordProfile = false
     #if os(iOS) || os(tvOS)
     @State private var store = Store.shared
     #else
@@ -121,6 +122,13 @@ import TVCore
                     if phase == .active { Task { await AccountStore.shared.markActiveDay() } }
                 }
                 .onChange(of: scenePhase) { _, phase in
+                    // A profile with a password does not outlast leaving the app: the next time it is open, the main
+                    // profile is. Music keeps playing in the background until then.
+                    if phase == .background, store.profile.hasPIN { leftPasswordProfile = true }
+                    if phase == .active, leftPasswordProfile {
+                        leftPasswordProfile = false
+                        if store.profile.hasPIN { store.openProfile(.main, forced: true) }
+                    }
                     if phase == .background {
                         Task { _ = await Diagnostics.shared.snapshot(); ErrorReports.shared.save() }
                         store.cloudSync?.flushPending()

@@ -72,3 +72,26 @@ import Testing
     defer { sandbox.clean(profiles) }
     #expect(profiles.current == .main)
 }
+
+@Test @MainActor func aProfilePasswordIsFourDigitsAndNeverReopensAtLaunch() throws {
+    let sandbox = Sandbox(), profiles = sandbox.profiles()
+    defer { sandbox.clean(profiles) }
+    let kid = profiles.add(named: "Kid", pin: "1234")
+    let open = profiles.add(named: "Open")
+    let stored = try #require(profiles.all.first { $0.id == kid.id })
+    #expect(stored.hasPIN && stored.accepts("1234") && !stored.accepts("1235") && stored.pinHash?.contains("1234") == false)
+    #expect(!open.hasPIN && !Profile.main.hasPIN)
+    // Only four digits are taken, and the main profile takes none.
+    #expect(!profiles.setPIN("12345", for: open) && !profiles.setPIN("12a4", for: open) && !profiles.setPIN("123", for: open))
+    #expect(!profiles.setPIN("1234", for: .main) && profiles.all[0].pinHash == nil)
+    #expect(profiles.setPIN("0000", for: open))
+    #expect(try #require(profiles.all.first { $0.id == open.id }).accepts("0000"))
+    #expect(profiles.setPIN(nil, for: open) && !(profiles.all.first { $0.id == open.id }?.hasPIN ?? true))
+    // A launch with the password profile open starts in the main profile; one without keeps its profile.
+    profiles.select(kid)
+    #expect(sandbox.profiles().current.isMain)
+    profiles.select(open)
+    #expect(sandbox.profiles().current.id == open.id)
+    // The passwords survive a restart.
+    #expect(sandbox.profiles().all.first { $0.id == kid.id }?.accepts("1234") == true)
+}
