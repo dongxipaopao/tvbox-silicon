@@ -1,0 +1,173 @@
+diff --git a/App/BilibiliViews.swift b/App/BilibiliViews.swift
+index 98f782cd..0a115bb3 100644
+--- a/App/BilibiliViews.swift
++++ b/App/BilibiliViews.swift
+@@ -2205,6 +2205,9 @@ struct BilibiliEntryView: View {
+     @State private var failure: String?
+     @State private var opening: String?
+     @State private var token = 0
++    @State private var nextCursor: String?
++    @State private var paging = false
++    @State private var pagingFailure: String?
+ 
+     var body: some View {
+         ScrollView {
+@@ -2217,6 +2220,7 @@ struct BilibiliEntryView: View {
+                                 .frame(maxWidth: .infinity).frame(height: 64)
+                         }
+                         .buttonStyle(BilibiliTVTabStyle(selected: category == item))
++                        .accessibilityAddTraits(category == item ? [.isSelected] : [])
+                         .accessibilityIdentifier("bilibili.category.\(item.rawValue)")
+                     }
+                 }
+@@ -2247,7 +2251,21 @@ struct BilibiliEntryView: View {
+                             .cardButton()
+                             .accessibilityIdentifier("bilibili.card.\(index)")
+                             .accessibilityLabel(video.name)
++                            .onAppear {
++                                if index >= videos.count - 8 { Task { await loadMore() } }
++                            }
++                    }
++                }
++                if paging { ProgressView().frame(maxWidth: .infinity).padding() }
++                if let pagingFailure {
++                    VStack(spacing: 12) {
++                        Text(pagingFailure).font(.callout).foregroundStyle(.secondary)
++                        Button(L10n.text("Retry")) { Task { await loadMore() } }
+                     }
++                } else if !videos.isEmpty, nextCursor != nil, !paging {
++                    // A remote-accessible fallback when the last lazy row was already visible at insertion.
++                    Button(L10n.text("Load More")) { Task { await loadMore() } }
++                        .accessibilityIdentifier("bilibili.more")
+                 }
+                 if let opening {
+                     Text(opening).font(.callout).foregroundStyle(.secondary).accessibilityIdentifier("bilibili.status")
+@@ -2269,17 +2287,39 @@ struct BilibiliEntryView: View {
+         token += 1
+         let mine = token
+         loading = true; failure = nil; videos = []
++        nextCursor = nil; pagingFailure = nil; paging = false
+         defer { if mine == token { loading = false } }
+         do {
+-            let list = try await BilibiliHome.videos(category)
++            let page = try await BilibiliHome.batch(category)
+             guard mine == token else { return }
+-            videos = list
++            videos = page.videos
++            nextCursor = page.next
+         } catch {
+             guard mine == token else { return }
+             failure = error.localizedDescription
+         }
+     }
+ 
++    private func loadMore() async {
++        guard !loading, !paging, let cursor = nextCursor else { return }
++        let mine = token
++        paging = true; pagingFailure = nil
++        defer { if mine == token { paging = false } }
++        do {
++            let page = try await BilibiliHome.batch(category, cursor: cursor)
++            guard mine == token, !Task.isCancelled else { return }
++            var seen = Set(videos.map(\.id))
++            let fresh = page.videos.filter { seen.insert($0.id).inserted }
++            videos.append(contentsOf: fresh)
++            // Empty non-video subscription pages can still have an advancing offset.
++            // Public feeds repeating the same cards stop instead of fetching forever.
++            nextCursor = (fresh.isEmpty && category != .subscriptions) ? nil : page.next
++        } catch {
++            guard mine == token else { return }
++            pagingFailure = error.localizedDescription
++        }
++    }
++
+     private func open(_ video: Video) async {
+         opening = L10n.text("Opening…")
+         defer { opening = nil }
+diff --git a/Sources/TVCore/BilibiliHome.swift b/Sources/TVCore/BilibiliHome.swift
+index c8e6d4f1..b93d668d 100644
+--- a/Sources/TVCore/BilibiliHome.swift
++++ b/Sources/TVCore/BilibiliHome.swift
+@@ -17,22 +17,42 @@ public enum BilibiliHome {
+         }
+     }
+ 
++    public struct Page: Sendable {
++        public let videos: [Video]
++        public let next: String?
++    }
++
++    /// Compatibility for callers that only need a numbered public feed.
+     public static func videos(_ category: Category, page: Int = 1) async throws -> [Video] {
++        try await batch(category, cursor: page > 1 ? String(page) : nil).videos
++    }
++
++    /// Public feeds use page numbers; subscriptions use the opaque offset returned by Bilibili.
++    /// Rankings are a finite snapshot and must never repeat as an invented next page.
++    public static func batch(_ category: Category, cursor: String? = nil) async throws -> Page {
++        let page = max(1, cursor.flatMap(Int.init) ?? 1)
+         switch category {
+         case .popular:
+             let reply = try await BilibiliAPI.get("https://api.bilibili.com/x/web-interface/popular?ps=24&pn=\(page)")
+-            return items(reply["data"]?.object?["list"]?.array)
++            let videos = items(reply["data"]?.object?["list"]?.array)
++            return Page(videos: videos, next: videos.isEmpty ? nil : String(page + 1))
+         case .ranking:
++            guard cursor == nil else { return Page(videos: [], next: nil) }
+             let reply = try await BilibiliAPI.get("https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all")
+-            return items(reply["data"]?.object?["list"]?.array)
++            return Page(videos: items(reply["data"]?.object?["list"]?.array), next: nil)
+         case .recommended:
+             let reply = try await BilibiliAPI.get("https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd",
+                                                   signed: ["fresh_type": "4", "ps": "24", "fresh_idx": String(page), "fresh_idx_1h": String(page), "feed_version": "V8"])
+-            return items(reply["data"]?.object?["item"]?.array)
++            let videos = items(reply["data"]?.object?["item"]?.array)
++            return Page(videos: videos, next: videos.isEmpty ? nil : String(page + 1))
+         case .subscriptions:
+             guard BilibiliAPI.signedIn else { throw TVError.unsupported(L10n.text("Sign in to Bilibili in Settings to see your subscriptions.")) }
+-            let reply = try await BilibiliAPI.get("https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type=video&timezone_offset=-480")
+-            return (reply["data"]?.object?["items"]?.array ?? []).compactMap(\.object).compactMap { item in
++            var url = URLComponents(string: "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all")!
++            url.queryItems = [URLQueryItem(name: "type", value: "video"), URLQueryItem(name: "timezone_offset", value: "-480")]
++            if let cursor { url.queryItems?.append(URLQueryItem(name: "offset", value: cursor)) }
++            let reply = try await BilibiliAPI.get(url.string!)
++            let data = reply["data"]?.object ?? [:]
++            let videos = (data["items"]?.array ?? []).compactMap(\.object).compactMap { item -> Video? in
+                 let modules = item["modules"]?.object
+                 guard let archive = modules?["module_dynamic"]?.object?["major"]?.object?["archive"]?.object,
+                       let id = archive["bvid"]?.string, !id.isEmpty else { return nil }
+@@ -42,9 +62,16 @@ public enum BilibiliHome {
+                 return Video(id: id, name: HTMLText.name(archive["title"]?.string ?? id), poster: BilibiliAPI.picture(archive["cover"]),
+                              posterHeaders: Bilibili.mediaHeaders, remarks: remarks)
+             }
++            return Page(videos: videos, next: subscriptionCursor(data, previous: cursor))
+         }
+     }
+ 
++    static func subscriptionCursor(_ data: [String: JSONValue], previous: String?) -> String? {
++        guard case .bool(true) = data["has_more"], let offset = data["offset"]?.string,
++              !offset.isEmpty, offset != previous else { return nil }
++        return offset
++    }
++
+     private static func items(_ list: [JSONValue]?) -> [Video] {
+         (list ?? []).compactMap(\.object).compactMap { item in
+             guard let id = item["bvid"]?.string, !id.isEmpty else { return nil }
+diff --git a/Tests/TVCoreTests/BilibiliAPITests.swift b/Tests/TVCoreTests/BilibiliAPITests.swift
+index a9bef5ac..4bd0fc65 100644
+--- a/Tests/TVCoreTests/BilibiliAPITests.swift
++++ b/Tests/TVCoreTests/BilibiliAPITests.swift
+@@ -91,3 +91,13 @@ import Testing
+         #expect(PlaybackSkip.parse(nil).isEmpty)
+     }
+ }
++
++@Suite struct BilibiliHomePagingTests {
++    @Test func subscriptionUsesAdvancingOpaqueCursor() {
++        #expect(BilibiliHome.subscriptionCursor(["has_more": .bool(true), "offset": .string("opaque-123")], previous: nil) == "opaque-123")
++        #expect(BilibiliHome.subscriptionCursor(["has_more": .bool(true), "offset": .string("opaque-123")], previous: "opaque-123") == nil)
++        #expect(BilibiliHome.subscriptionCursor(["has_more": .bool(false), "offset": .string("next")], previous: nil) == nil)
++        #expect(BilibiliHome.subscriptionCursor(["has_more": .bool(true), "offset": .string("")], previous: nil) == nil)
++        #expect(BilibiliHome.subscriptionCursor([:], previous: nil) == nil)
++    }
++}
