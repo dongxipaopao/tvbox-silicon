@@ -1182,10 +1182,14 @@ import IOKit.pwr_mgt
                 // without drawing on some devices (#585): trust it, as the segmented check does, rather than fail
                 // a picture that is actually there.
                 var trusted = false
-                if state == .playing, !drawn, budget.played + 1 >= PictureWaitBudget.playTicks { trusted = await Self.mayBeHEVC(video) }
+                // Our own repackaged stream is not trusted: it is the second try, and HEVC that draws nothing after it
+                // is a black picture. It gets ten seconds of play (not six) for a slow start.
+                let repackaged = Remux.isRemuxed(url)
+                if state == .playing, !drawn, !repackaged, budget.played + 1 >= PictureWaitBudget.playTicks { trusted = await Self.mayBeHEVC(video) }
                 switch budget.tick(playing: state == .playing, waiting: state == .waitingToPlayAtSpecifiedRate, frameDrawn: drawn, trustedWithoutFrames: trusted) {
                 case .waiting: continue
                 case .reveal: self.revealPicture(); return
+                case .failNoDrawnFrame where repackaged && budget.played < 40: continue
                 case .failNoDrawnFrame:
                     self.noPicture(channel: channel, url: url, item: item, generation: active, why: "no drawn frame after 6s of playback")
                     return
@@ -1226,6 +1230,9 @@ import IOKit.pwr_mgt
             catch { if !Task.isCancelled { Diagnostics.shared.record(.info, "player", "hls not repackaged \(Self.describe(error))") } }
             guard let self, self.generation == active, !Task.isCancelled, self.item === item, let remuxed else {
                 if let remuxed { Remux.stop(remuxed) }
+                // Sound with no picture and no way to repackage it: sound alone for ever was the old end of this. Wait a
+                // little more for a late first frame (a slow 4K start), then name it and try the next line.
+                if remuxed == nil { await self?.giveUpOnSilentPicture(item, channel: channel, url: url, generation: active) }
                 return
             }
             let position = self.player.currentTime().seconds
@@ -1237,6 +1244,18 @@ import IOKit.pwr_mgt
             self.externalSubtitles.playing(remuxed)
             self.automatic = remuxed
         }
+    }
+
+    /// An HLS stream that played sound and drew no frame, and could not be repackaged: ten more seconds for a first frame,
+    /// then the no-picture path (the next line, or the error), instead of a black player that plays on.
+    @MainActor private func giveUpOnSilentPicture(_ item: AVPlayerItem, channel: Channel, url: URL, generation active: UUID) async {
+        for _ in 0..<20 {
+            try? await Task.sleep(for: .milliseconds(500))
+            guard generation == active, self.item === item, !Task.isCancelled else { return }
+            if item.tracks.contains(where: { $0.assetTrack?.mediaType == .video && $0.isEnabled && $0.currentVideoFrameRate > 0 }) { return }
+        }
+        guard generation == active, self.item === item else { return }
+        noPicture(channel: channel, url: url, item: item, generation: active, why: "hls: no drawn frame, not repackaged, 16s")
     }
 
     /// Follows the episode's item (ready, failed, ended), the player's state, and the transfer, for this playback.
