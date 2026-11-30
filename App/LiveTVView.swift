@@ -203,64 +203,135 @@ struct LiveChannelTile: View {
 }
 
 #if os(tvOS)
-/// While a live channel plays: the channel list on the right of the picture, and the categories to its right. Opened by the
-/// centre click that shows the transport bar. Up, Down, Left and Right move inside the lists (they never change channel
-/// here); Select on a channel plays it; Menu closes the lists.
+/// A name in the lists: it shows `width` points and, while focused and longer than that, scrolls to its end and back.
+private struct RailLabel: View {
+    let text: String
+    let width: CGFloat
+    var playing = false
+    @Environment(\.isFocused) private var focused
+    @State private var full: CGFloat = 0
+    @State private var offset: CGFloat = 0
+    @State private var run = 0
+    private var window: CGFloat { width - (playing ? 36 : 0) }
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(text).lineLimit(1).fixedSize()
+                .background(GeometryReader { box in Color.clear.onAppear { full = box.size.width }.onChange(of: box.size.width) { _, new in full = new } })
+                .offset(x: offset).frame(width: window, alignment: .leading).clipped()
+            if playing { Image(systemName: "play.fill") }
+        }
+        .frame(width: width, alignment: .leading)
+        .onChange(of: focused) { _, now in restart(now) }
+        .onChange(of: full) { _, _ in restart(focused) }
+    }
+    private func restart(_ on: Bool) {
+        run += 1
+        let token = run, overflow = max(0, full - window)
+        var reset = Transaction(animation: nil)
+        reset.disablesAnimations = true
+        withTransaction(reset) { offset = 0 }
+        guard on, overflow > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+            guard token == run else { return }
+            withAnimation(.linear(duration: Double(overflow) / 45).delay(0.8).repeatForever(autoreverses: true)) { offset = -overflow }
+        }
+    }
+}
+
+/// While a live channel plays: a list floating over the left third of the picture, the channels with the categories
+/// beside them. Opened by a swipe right (or the centre click) while the channel list is known. Up, Down, Left and Right
+/// move inside the lists (they never change channel here); Select on a channel plays it; Menu closes the lists, and so
+/// do ten seconds without a press.
 struct LiveRail: View {
     @Environment(Store.self) private var store
     let close: () -> Void
     @FocusState private var focus: String?
+    @State private var lastTouch = Date()
+    /// Seconds without a press after which the lists close.
+    static let idleSeconds = 10.0
 
     private var groups: [String] {
         var seen = Set<String>()
         return store.liveAll.map(\.group).filter { seen.insert($0).inserted }
     }
+    private func touch() { lastTouch = Date() }
+
     var body: some View {
-        HStack(spacing: 0) {
-            Spacer()
-            VStack(alignment: .leading, spacing: 14) {
-                Text(store.playing?.name ?? "").font(.headline).lineLimit(1).accessibilityIdentifier("live.rail.now")
-                HStack(alignment: .top, spacing: 24) {
-                    ScrollViewReader { proxy in
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 8) {
-                                ForEach(store.liveList) { channel in
-                                    Button { store.playing = channel } label: {
-                                        HStack {
-                                            Text(channel.name).lineLimit(1)
-                                            Spacer(minLength: 8)
-                                            if channel.id == store.playing?.id { Image(systemName: "play.fill") }
-                                        }.frame(width: 520, alignment: .leading)
+        GeometryReader { screen in
+            let panel = screen.size.width / 3
+            let inner = panel - 48
+            let groupColumn = (inner * 0.36).rounded(), channelColumn = inner - groupColumn - 12
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(store.playing?.name ?? "").font(.callout).lineLimit(1).accessibilityIdentifier("live.rail.now")
+                    HStack(alignment: .top, spacing: 12) {
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 8) {
+                                    ForEach(store.liveList) { channel in
+                                        Button { touch(); store.playing = channel } label: {
+                                            RailLabel(text: channel.name, width: channelColumn - 44, playing: channel.id == store.playing?.id)
+                                        }
+                                        .font(.callout)
+                                        .accessibilityIdentifier("live.rail.channel")
+                                        .focused($focus, equals: "c:" + channel.id).id(channel.id)
                                     }
-                                    .accessibilityIdentifier("live.rail.channel")
-                                    .focused($focus, equals: "c:" + channel.id).id(channel.id)
                                 }
                             }
-                        }
-                        .onAppear { if let id = store.playing?.id { proxy.scrollTo(id, anchor: .center) } }
-                    }.frame(width: 560).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 8) {
-                            Button { store.liveGroup = nil } label: { Text(L10n.text("All")).frame(width: 260, alignment: .leading) }
-                                .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:")
-                            ForEach(groups, id: \.self) { name in
-                                Button { store.liveGroup = name } label: { Text(name.isEmpty ? L10n.text("Ungrouped") : name).lineLimit(1).frame(width: 260, alignment: .leading) }
-                                    .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:" + name)
+                            .onAppear { if let id = store.playing?.id { proxy.scrollTo(id, anchor: .center) } }
+                        }.frame(width: channelColumn).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 8) {
+                                Button { touch(); store.liveGroup = nil } label: { RailLabel(text: L10n.text("All"), width: groupColumn - 44) }
+                                    .font(.callout)
+                                    .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:")
+                                ForEach(groups, id: \.self) { name in
+                                    Button { touch(); store.liveGroup = name } label: { RailLabel(text: name.isEmpty ? L10n.text("Ungrouped") : name, width: groupColumn - 44) }
+                                        .font(.callout)
+                                        .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:" + name)
+                                }
                             }
-                        }
-                    }.frame(width: 300).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
+                        }.frame(width: groupColumn).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
+                    }
                 }
+                .padding(.horizontal, 24).padding(.vertical, 40)
+                .frame(width: panel, height: screen.size.height, alignment: .topLeading)
+                .background(Color.black.opacity(0.7))
+                .accessibilityIdentifier("live.rail.panel")
+                Spacer(minLength: 0)
             }
-            .padding(30)
-            .frame(maxHeight: .infinity)
-            .background(Color.black.opacity(0.7))
         }
         .ignoresSafeArea()
-        .onAppear { if let id = store.playing?.id { focus = "c:" + id } }
+        .onAppear { touch(); if let id = store.playing?.id { focus = "c:" + id } }
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                if Date().timeIntervalSince(lastTouch) >= Self.idleSeconds { close(); break }
+            }
+        }
         .onExitCommand(perform: close)
-        #if DEBUG
-        .onChange(of: focus) { _, new in qaPlayerPost("rail focus=\(new ?? "nil")") }
-        #endif
+        .onChange(of: focus) { _, new in
+            touch()
+            #if DEBUG
+            qaPlayerPost("rail focus=\(new ?? "nil")")
+            #endif
+        }
+        // Right goes to the category list and Left back to the channels, by name: the focus engine alone left focus on nothing here.
+        .onMoveCommand { direction in
+            touch()
+            #if DEBUG
+            qaPlayerPost("rail move \(direction) focus=\(focus ?? "nil")")
+            #endif
+            switch direction {
+            // Right drops focus off the buttons (focus reads nil): set it by name whatever it was, unless already on a category.
+            case .right: if focus?.hasPrefix("g:") != true { focus = "g:" + (store.liveGroup ?? "") }
+            case .left: if focus?.hasPrefix("c:") != true, let id = store.playing?.id { focus = "c:" + id }
+            default: break
+            }
+        }
+    }
+}
+#endif
         // Right goes to the category list and Left back to the channels, by name: the focus engine alone left focus on nothing here.
         .onMoveCommand { direction in
             #if DEBUG

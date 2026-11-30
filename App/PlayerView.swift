@@ -107,6 +107,7 @@ struct PlaybackView: View {
                                  doubleRight: store.catalog(for: channel).map { _ in { [channel] in store.switchToNextLine(from: channel) } },
                                  liveStep: liveListed && !liveRail ? { store.stepLive($0) } : nil,
                                  liveSelect: liveListed && !liveRail ? { liveRail = true } : nil,
+                                 hidesControls: liveRail && liveListed,
                                  transportBar: transportBar,
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
                     .onAppear { playbackSpeed = session.player.defaultRate }
@@ -860,6 +861,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
     var liveStep: (@MainActor (Int) -> Void)? = nil
     /// Live TV: a centre click with the lists closed opens them. AVKit showing its bar on its own does not.
     var liveSelect: (@MainActor () -> Void)? = nil
+    /// Live TV with the channel lists open: AVKit's own bar and menus stay away, so Left and Right belong to the lists.
+    var hidesControls = false
     /// Told when AVKit shows or hides the transport bar, for `titleRow`.
     var transportBar: TransportBarVisibility? = nil
     /// The title's logo and the video's tags, over the transport bar while it shows (#758).
@@ -916,6 +919,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         var barHiddenAtTouch = true
         weak var player: AVPlayer?
         @objc private func swiped(_ recognizer: UISwipeGestureRecognizer) {
+            // A live channel with a list: a swipe right opens the list (and never the player's own menu or a seek).
+            if recognizer.direction == .right, let open = onLiveSelect { open(); return }
             guard barHiddenAtTouch else { return }
             seek(by: recognizer.direction == .right ? 15 : -15)
         }
@@ -1047,7 +1052,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         context.coordinator.host?.rootView = overlay
         context.coordinator.exit = exitWhileWaiting
         context.coordinator.player = player
-        context.coordinator.swipeRight.isEnabled = !live; context.coordinator.swipeLeft.isEnabled = !live
+        context.coordinator.swipeRight.isEnabled = !live || liveSelect != nil; context.coordinator.swipeLeft.isEnabled = !live
+        if controller.showsPlaybackControls == hidesControls { controller.showsPlaybackControls = !hidesControls }
         context.coordinator.onDoubleDown = doubleDown; context.coordinator.onDoubleRight = doubleRight
         context.coordinator.down.isEnabled = false; context.coordinator.right.isEnabled = doubleRight != nil
         context.coordinator.onLiveStep = liveStep

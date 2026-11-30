@@ -1782,6 +1782,36 @@ final class TVNavigationUITests: XCTestCase {
         note("after double Menu: rail=\(now.exists) player=\(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists)")
         XCTAssertFalse(now.exists, "The rail stayed after a double Menu")
     }
+    /// The channel list floats over the left third and closes by itself after ten idle seconds (the user's 13:16 request).
+    /// The swipe that opens it on the remote cannot be sent from here: the centre click opens the same list.
+    func testLiveRailIsLeftThirdAndClosesAfterTenSeconds() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaPlayerReport", "http://127.0.0.1:8776"])
+        playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
+        sleep(6)
+        XCUIRemote.shared.press(.select); sleep(3)
+        let now = app.descendants(matching: .any)["live.rail.now"].firstMatch
+        XCTAssertTrue(now.waitForExistence(timeout: 5), "The channel list did not open")
+        snap(app, "rail-left-third")
+        let panel = app.descendants(matching: .any)["live.rail.panel"].firstMatch
+        let screen = app.frame
+        let rows = app.descendants(matching: .any).matching(identifier: "live.rail.channel")
+        let groups = app.descendants(matching: .any).matching(identifier: "live.rail.group")
+        var farthest: CGFloat = 0
+        for i in 0..<min(rows.count, 4) { farthest = max(farthest, rows.element(boundBy: i).frame.maxX) }
+        for i in 0..<min(groups.count, 3) { farthest = max(farthest, groups.element(boundBy: i).frame.maxX) }
+        note("screen=\(screen) panel=\(panel.frame) now=\(now.frame) farthest row/group maxX=\(farthest)")
+        XCTAssertLessThanOrEqual(farthest, screen.width / 3 + 2, "A row or category reaches past the left third")
+        XCTAssertLessThan(now.frame.minX, screen.width / 3, "The list is not on the left")
+        // Pressing keeps it open past ten seconds from the first press; idle ten seconds closes it.
+        sleep(6); XCUIRemote.shared.press(.down); sleep(6)
+        XCTAssertTrue(now.exists, "The list closed although a button was pressed 6 s ago")
+        sleep(7)
+        snap(app, "rail-after-idle")
+        XCTAssertFalse(now.exists, "The list did not close after ten idle seconds")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists, "The player went away with the list")
+    }
+
     func testLiveTVShowsAnErrorForAnUnavailablePlaylist() throws {
         let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaLiveAdd", "http://127.0.0.1:8776/failure.m3u"])
         XCTAssertTrue(shown("测试频道", in: app).waitForExistence(timeout: 60), "The loaded playlist (control) is missing")
