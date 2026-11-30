@@ -1,0 +1,290 @@
+diff --git a/Sources/TVMedia/TVMedia.c b/Sources/TVMedia/TVMedia.c
+index a3ae19aa..179e3979 100644
+--- a/Sources/TVMedia/TVMedia.c
++++ b/Sources/TVMedia/TVMedia.c
+@@ -107,11 +107,51 @@ static int input_interrupt(void *opaque) {
+     return input->interrupted ? input->interrupted(input->context) : 0;
+ }
+ 
++/// Dolby's level for a picture of this size and rate: the lowest whose pixel rate and width it fits (FFmpeg's table).
++static int dolby_vision_level(int width, int height, AVRational rate) {
++    static const struct { int64_t pixels; int width; } levels[] = {
++        {0, 0}, {1280 * 720 * 24, 1280}, {1280 * 720 * 30, 1280}, {1920 * 1080 * 24, 1920}, {1920 * 1080 * 30, 2560},
++        {1920 * 1080 * 60, 3840}, {3840 * 2160 * 24, 3840}, {3840 * 2160 * 30, 3840}, {3840 * 2160 * 48, 3840},
++        {3840 * 2160 * 60, 3840}, {3840 * 2160 * 120, 3840}, {3840 * 2160 * 120, 7680}, {7680LL * 4320 * 60, 7680},
++        {7680LL * 4320 * 120, 7680}};
++    double fps = rate.num > 0 && rate.den > 0 ? av_q2d(rate) : 24;
++    int64_t pixels = (int64_t)(width * (double)height * fps);
++    for (int level = 1; level < 13; level++)
++        if (pixels <= levels[level].pixels && width <= levels[level].width) return level;
++    return 13;
++}
++
++/// A Dolby Vision 5 picture whose container left out its configuration (an MKV written from a transport stream, or by
++/// tools that don't know Dolby Vision) still carries Dolby's metadata in every frame. Without the configuration it is
++/// copied as plain HEVC, and AVPlayer shows Dolby's own colour coding as if it were YCbCr: green and purple. Profile 5
++/// is known by that coding when the picture names it (IPT-C2), else by the first frame's metadata, as FFmpeg's decoder
++/// tells it (profile 0 metadata on a full-range picture); the configuration is then added as the container would have.
++static void restore_dolby_vision(AVStream *st, const AVFrame *frame) {
++    AVCodecParameters *par = st->codecpar;
++    if (par->codec_id != AV_CODEC_ID_HEVC || av_packet_side_data_get(par->coded_side_data, par->nb_coded_side_data, AV_PKT_DATA_DOVI_CONF))
++        return;
++    if (par->color_space != AVCOL_SPC_IPT_C2) {
++        const AVFrameSideData *data = frame ? av_frame_get_side_data(frame, AV_FRAME_DATA_DOVI_METADATA) : NULL;
++        if (!data) return;
++        const AVDOVIRpuDataHeader *header = av_dovi_get_header((const AVDOVIMetadata *)data->data);
++        if (header->vdr_rpu_profile != 0 || !header->bl_video_full_range_flag) return;
++    }
++    size_t size;
++    AVDOVIDecoderConfigurationRecord *record = av_dovi_alloc(&size);
++    if (!record) return;
++    record->dv_version_major = 1;
++    record->dv_profile = 5;
++    record->dv_level = dolby_vision_level(par->width, par->height, st->avg_frame_rate.num ? st->avg_frame_rate : st->r_frame_rate);
++    record->rpu_present_flag = 1; record->bl_present_flag = 1;
++    if (!av_packet_side_data_add(&par->coded_side_data, &par->nb_coded_side_data, AV_PKT_DATA_DOVI_CONF, record, size, 0)) av_free(record);
++}
++
+ /// A picture whose container doesn't say how its colours are coded (an x265 encode in MKV, often) says it in
+ /// its frames: whether it is HDR10 or HLG must be known before the plan is made.
+ static void probe_colors(AVFormatContext *format) {
+     for (unsigned index = 0; index < format->nb_streams; index++) {
+         AVCodecParameters *par = format->streams[index]->codecpar;
++        if (par->codec_type == AVMEDIA_TYPE_VIDEO) restore_dolby_vision(format->streams[index], NULL);
+         if (par->codec_type != AVMEDIA_TYPE_VIDEO || par->color_trc != AVCOL_TRC_UNSPECIFIED) continue;
+         if (par->codec_id != AV_CODEC_ID_HEVC && par->codec_id != AV_CODEC_ID_H264 && par->codec_id != AV_CODEC_ID_AV1) return;
+         const AVCodec *codec = avcodec_find_decoder(par->codec_id);
+@@ -126,6 +166,7 @@ static void probe_colors(AVFormatContext *format) {
+                 if (avcodec_receive_frame(decoder, frame) < 0) continue;
+                 par->color_trc = frame->color_trc; par->color_primaries = frame->color_primaries;
+                 par->color_space = frame->colorspace;
++                restore_dolby_vision(format->streams[index], frame);
+                 break;
+             }
+         }
+diff --git a/Tests/TVCoreTests/Fixtures/remux-dv5-bare.mkv b/Tests/TVCoreTests/Fixtures/remux-dv5-bare.mkv
+new file mode 100644
+index 0000000000000000000000000000000000000000..771b4a611f4cfb55472b682f10d484e1d034fef3
+GIT binary patch
+literal 11263
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/Tests/TVCoreTests/Fixtures/remux-dv5-ipt.mkv b/Tests/TVCoreTests/Fixtures/remux-dv5-ipt.mkv
+new file mode 100644
+index 0000000000000000000000000000000000000000..fa67c5953ea363b6779f320778d8ab6b602f1fe1
+GIT binary patch
+literal 18950
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/Tests/TVCoreTests/RemuxTests.swift b/Tests/TVCoreTests/RemuxTests.swift
+index 80d0e762..31f685ba 100644
+--- a/Tests/TVCoreTests/RemuxTests.swift
++++ b/Tests/TVCoreTests/RemuxTests.swift
+@@ -402,6 +402,22 @@ import VideoToolbox
+         #expect(played.status == .readyToPlay && abs(played.duration - 4) < 0.2)
+     }
+ 
++    /// Dolby Vision 5 in an MKV that left out its configuration (one written from a transport stream, as these are, or by
++    /// tools that don't know Dolby Vision) was copied as plain HEVC, and AVPlayer showed Dolby's IPT colours as YCbCr:
++    /// green and purple. The fixtures are x265's 128x72 profile 5 picture, 3 frames at 59.94 fps, Dolby's metadata in
++    /// each: `-bare` with its colours unspecified, as Dolby's own files have them, `-ipt` naming IPT-C2, as x265 writes.
++    @Test func dolbyVisionWithoutItsConfigurationKeepsItsColours() async throws {
++        for name in ["remux-dv5-bare.mkv", "remux-dv5-ipt.mkv"] {
++            let url = try await Remux.open(try Remux.fileSource(fixture(name)))
++            defer { Remux.stop(url) }
++            let master = String(decoding: try await fetch(url), as: UTF8.self)
++            #expect(master.contains("CODECS=\"dvh1.05.01\"") && master.contains("VIDEO-RANGE=PQ"), "\(name): \(master)")
++            let initialization = try await fetch(url.deletingLastPathComponent().appending(path: "0.mp4"))
++            let dovi = try #require(RemuxPlan.box("dvcC", in: initialization), "\(name)")
++            #expect(RemuxPlan.doviCodec(dovi)?.codec == "dvh1.05.01" && Remux.isDolbyVision(url), "\(name)")
++        }
++    }
++
+     @Test func aviIsConvertedForAVPlayer() async throws {
+         let url = try await Remux.open(try Remux.fileSource(fixture("remux-convert.avi")))
+         defer { Remux.stop(url) }
