@@ -1834,7 +1834,9 @@ final class TVNavigationUITests: XCTestCase {
         snap(app, "live-rail-longpress-menu")
         XCUIRemote.shared.press(.select); sleep(2)
         snap(app, "live-rail-delete-confirm")
-        note("confirm shown: deleteButtons=\(app.buttons.matching(NSPredicate(format: \"label CONTAINS[c] 'delete' OR label CONTAINS '删除'\")).count) cancel=\(app.buttons.matching(NSPredicate(format: \"label CONTAINS[c] 'cancel' OR label CONTAINS '取消'\")).count)")
+        let deletePred = NSPredicate(format: "label CONTAINS[c] 'delete' OR label CONTAINS '删除'")
+        let cancelPred = NSPredicate(format: "label CONTAINS[c] 'cancel' OR label CONTAINS '取消'")
+        note("confirm shown: deleteButtons=\(app.buttons.matching(deletePred).count) cancelButtons=\(app.buttons.matching(cancelPred).count)")
         XCUIRemote.shared.press(.select); sleep(2)
         snap(app, "live-rail-after-delete")
         let after = channels.count
