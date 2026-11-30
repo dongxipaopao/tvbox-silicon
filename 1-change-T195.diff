@@ -1,0 +1,229 @@
+diff --git a/App/SettingsView.swift b/App/SettingsView.swift
+index 982149ec..8f47cea4 100644
+--- a/App/SettingsView.swift
++++ b/App/SettingsView.swift
+@@ -2823,6 +2823,7 @@ struct ProfilesView: View {
+     @State private var unlocking: Profile?
+     @State private var settingPIN: Profile?
+     @State private var wrongPIN = false
++    @State private var copyResult: String?
+ 
+     var body: some View {
+         SettingsPage(title: L10n.text("Profiles"), symbol: "person.2") {
+@@ -2831,6 +2832,14 @@ struct ProfilesView: View {
+                     row(profile)
+                         .contextMenu {
+                             Button { name = profile.name; renaming = profile } label: { Label(L10n.text("Rename Profile"), systemImage: "pencil") }
++                            ForEach(profiles.all.filter { $0.id != profile.id }) { other in
++                                Button {
++                                    let added = store.copySubscriptions(from: other, to: profile)
++                                    copyResult = added > 0 ? L10n.text("Copied %lld subscriptions.", added) : L10n.text("Nothing new to copy.")
++                                } label: {
++                                    Label(L10n.text("Copy Subscriptions from “%@”", other.title), systemImage: "square.and.arrow.down.on.square")
++                                }
++                            }
+                             if !profile.isMain {
+                                 Button { pin = ""; settingPIN = profile } label: {
+                                     Label(L10n.text(profile.hasPIN ? "Change Password" : "Set Password"), systemImage: "lock")
+@@ -2865,6 +2874,9 @@ struct ProfilesView: View {
+                 }
+             }
+         }
++        .alert(copyResult ?? "", isPresented: Binding(get: { copyResult != nil }, set: { if !$0 { copyResult = nil } })) {
++            Button(L10n.text("OK"), role: .cancel) {}
++        }
+         .alert(L10n.text("Wrong password."), isPresented: $wrongPIN) { Button(L10n.text("OK"), role: .cancel) {} }
+         .alert(L10n.text("Set Password"), isPresented: Binding(get: { settingPIN != nil }, set: { if !$0 { settingPIN = nil } })) {
+             pinField(L10n.text("Password (4 digits, optional)"))
+diff --git a/App/Store.swift b/App/Store.swift
+index a46f1bc2..6035fa1f 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -299,6 +299,7 @@ import TVCore
+             guard let self else { throw CancellationError() }
+             return try await self.resolveDownload(item)
+         }
++        bindMusicLibrary()
+         // Songs that were downloading when the app quit carry on.
+         MusicDownloadLibrary.shared.wake()
+         setUpListening()
+@@ -336,6 +337,22 @@ import TVCore
+     /// isolated data.
+     var switchesProfiles: Bool { !importing && baseDefaults === UserDefaults.standard && !Self.isolated(baseDefaults) }
+ 
++    /// The open profile's own recently played songs and resume point; the main profile keeps the file it always had.
++    private func bindMusicLibrary() {
++        guard !Self.isolated(baseDefaults) else { return }
++        music.library.use(file: profileFolder.map { $0.appending(path: "music-library.json") } ?? MusicLibrary.mainFile)
++    }
++
++    /// Copies the subscriptions of one profile into another (the open one reloads at once).
++    func copySubscriptions(from source: Profile, to target: Profile) -> Int {
++        let added = Profiles.shared.copySubscriptions(from: source, to: target)
++        if added > 0, target.id == profile.id {
++            loadSubscriptions(resetting: true)
++            Task { await restoreSubscription() }
++        }
++        return added
++    }
++
+     /// Opens another profile's library in place of this one. What plays stops first, so its place is saved to the
+     /// profile it belongs to; RootView is rebuilt for the new profile, so no page of the last one stays on screen.
+     func openProfile(_ target: Profile, forced: Bool = false) {
+@@ -354,6 +371,7 @@ import TVCore
+         playbackDefaults = library.playback
+         playbackHistory = library.history
+         profileFolder = library.folder
++        bindMusicLibrary()
+         pinnedSources = PinnedSources(defaults: library.playback)
+         hiddenSources = HiddenSources(defaults: library.playback)
+         sourceOrder = SourceOrder(defaults: library.playback)
+diff --git a/Sources/TVCore/MusicQueue.swift b/Sources/TVCore/MusicQueue.swift
+index c5faff8e..7d837db0 100644
+--- a/Sources/TVCore/MusicQueue.swift
++++ b/Sources/TVCore/MusicQueue.swift
+@@ -136,6 +136,7 @@ public struct MusicHistoryEntry: Codable, Equatable, Identifiable, Sendable {
+ @MainActor @Observable public final class MusicLibrary {
+     public static let shared = MusicLibrary(file: MusicLibrary.directory.appending(path: "music-library.json"))
+     /// tvOS only keeps app files in Caches, as for subscriptions.
++    public static var mainFile: URL { directory.appending(path: "music-library.json") }
+     static var directory: URL {
+         #if os(tvOS)
+         URL.cachesDirectory
+@@ -147,7 +148,7 @@ public struct MusicHistoryEntry: Codable, Equatable, Identifiable, Sendable {
+ 
+     public private(set) var history: [MusicHistoryEntry] = []
+     public private(set) var resumePoint: MusicResumePoint?
+-    private let file: URL?
++    private var file: URL?
+     private var saveTask: Task<Void, Never>?
+ 
+     private struct Saved: Codable {
+@@ -162,6 +163,17 @@ public struct MusicHistoryEntry: Codable, Equatable, Identifiable, Sendable {
+         }
+     }
+ 
++    /// Moves to another file's history and resume point (a profile's own), writing the old one out first.
++    public func use(file newFile: URL?) {
++        guard newFile != file else { return }
++        flush()
++        file = newFile
++        history = []; resumePoint = nil
++        if let newFile, let data = try? Data(contentsOf: newFile), let saved = try? JSONDecoder().decode(Saved.self, from: data) {
++            history = saved.history; resumePoint = saved.resumePoint
++        }
++    }
++
+     /// A song started playing on its own: it moves to the top, once.
+     public func recordPlay(_ track: MusicTrack, at date: Date = Date()) {
+         record(MusicHistoryEntry(track: track, playedAt: date))
+diff --git a/Sources/TVCore/Profiles.swift b/Sources/TVCore/Profiles.swift
+index b6610392..da497ddd 100644
+--- a/Sources/TVCore/Profiles.swift
++++ b/Sources/TVCore/Profiles.swift
+@@ -152,6 +152,22 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
+         return (data.flatMap { try? JSONDecoder().decode([SubscriptionEntry].self, from: $0) } ?? []).map(\.address)
+     }
+ 
++    /// Adds the subscriptions of one profile that another does not list yet, switched as they were, at the end of its
++    /// list. Their cached copies are fetched again when the profile opens. Returns how many were added.
++    @discardableResult public func copySubscriptions(from source: Profile, to target: Profile) -> Int {
++        guard source.id != target.id, all.contains(where: { $0.id == source.id }), all.contains(where: { $0.id == target.id }) else { return 0 }
++        func entries(_ profile: Profile) -> [SubscriptionEntry] {
++            defaults(for: profile).data(forKey: "subscriptions").flatMap { try? JSONDecoder().decode([SubscriptionEntry].self, from: $0) } ?? []
++        }
++        var kept = entries(target)
++        let have = Set(kept.map(\.address))
++        let added = entries(source).filter { !have.contains($0.address) }
++        guard !added.isEmpty else { return 0 }
++        kept += added
++        defaults(for: target).set(try? JSONEncoder().encode(kept), forKey: "subscriptions")
++        return added.count
++    }
++
+     private func save() {
+         defaults.set(try? JSONEncoder().encode(all), forKey: Self.listKey)
+     }
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index eeff7991..ee378ef6 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2160,6 +2160,9 @@
+ "Enter Password" = "Enter Password";
+ "Unlock" = "Unlock";
+ "Wrong password." = "Wrong password.";
++"Copy Subscriptions from “%@”" = "Copy Subscriptions from “%@”";
++"Copied %lld subscriptions." = "Copied %lld subscriptions.";
++"Nothing new to copy." = "Nothing new to copy.";
+ "Delete Profile" = "Delete Profile";
+ "Delete “%@”?" = "Delete “%@”?";
+ "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "Its subscriptions, favorites, Continue Watching and search history are deleted from this device.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 241cdccd..72f5fca4 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2160,6 +2160,9 @@
+ "Enter Password" = "パスワードを入力";
+ "Unlock" = "ロック解除";
+ "Wrong password." = "パスワードが違います。";
++"Copy Subscriptions from “%@”" = "「%@」の購読をコピー";
++"Copied %lld subscriptions." = "%lld 件の購読をコピーしました。";
++"Nothing new to copy." = "コピーする新しい購読はありません。";
+ "Delete Profile" = "プロフィールを削除";
+ "Delete “%@”?" = "「%@」を削除しますか？";
+ "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "このプロフィールのサブスクリプション、お気に入り、視聴中の作品、検索履歴がこのデバイスから削除されます。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index f30ec2e8..f525e80f 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2160,6 +2160,9 @@
+ "Enter Password" = "输入密码";
+ "Unlock" = "解锁";
+ "Wrong password." = "密码错误。";
++"Copy Subscriptions from “%@”" = "复制“%@”的订阅";
++"Copied %lld subscriptions." = "已复制 %lld 个订阅。";
++"Nothing new to copy." = "没有可复制的新订阅。";
+ "Delete Profile" = "删除用户";
+ "Delete “%@”?" = "要删除“%@”吗？";
+ "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "它的订阅、收藏、继续观看和搜索记录会从这台设备上删除。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 52a84ffe..396afe80 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2160,6 +2160,9 @@
+ "Enter Password" = "輸入密碼";
+ "Unlock" = "解鎖";
+ "Wrong password." = "密碼錯誤。";
++"Copy Subscriptions from “%@”" = "複製「%@」的訂閱";
++"Copied %lld subscriptions." = "已複製 %lld 個訂閱。";
++"Nothing new to copy." = "沒有可複製的新訂閱。";
+ "Delete Profile" = "刪除使用者";
+ "Delete “%@”?" = "要刪除「%@」嗎？";
+ "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "它的訂閱、收藏、繼續觀看和搜尋記錄會從這部裝置上刪除。";
+diff --git a/Tests/TVCoreTests/ProfilesTests.swift b/Tests/TVCoreTests/ProfilesTests.swift
+index 804a5ebf..824a4779 100644
+--- a/Tests/TVCoreTests/ProfilesTests.swift
++++ b/Tests/TVCoreTests/ProfilesTests.swift
+@@ -95,3 +95,22 @@ import Testing
+     // The passwords survive a restart.
+     #expect(sandbox.profiles().all.first { $0.id == kid.id }?.accepts("1234") == true)
+ }
++
++@Test @MainActor func copyingSubscriptionsAddsOnlyWhatTheOtherLacks() throws {
++    let sandbox = Sandbox(), profiles = sandbox.profiles()
++    defer { sandbox.clean(profiles) }
++    let kid = profiles.add(named: "Kid")
++    func save(_ entries: [SubscriptionEntry], _ profile: Profile) {
++        profiles.defaults(for: profile).set(try? JSONEncoder().encode(entries), forKey: "subscriptions")
++    }
++    func list(_ profile: Profile) -> [String] {
++        (profiles.defaults(for: profile).data(forKey: "subscriptions").flatMap { try? JSONDecoder().decode([SubscriptionEntry].self, from: $0) } ?? []).map(\.address)
++    }
++    save([SubscriptionEntry(address: "https://a.example/1"), SubscriptionEntry(address: "https://a.example/2")], .main)
++    save([SubscriptionEntry(address: "https://a.example/2")], kid)
++    #expect(profiles.copySubscriptions(from: .main, to: kid) == 1)
++    #expect(list(kid) == ["https://a.example/2", "https://a.example/1"])
++    // The source keeps its own list; a second copy adds nothing; a profile cannot copy into itself.
++    #expect(list(.main) == ["https://a.example/1", "https://a.example/2"])
++    #expect(profiles.copySubscriptions(from: .main, to: kid) == 0 && profiles.copySubscriptions(from: kid, to: kid) == 0)
++}
