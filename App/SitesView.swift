@@ -4732,7 +4732,9 @@ extension SiteBrowseView {
     }
 
     static var bilibiliColumns: [GridItem] {
-        #if os(macOS)
+        #if os(tvOS)
+        Array(repeating: GridItem(.flexible(), spacing: 32, alignment: .top), count: 4)
+        #elseif os(macOS)
         [GridItem(.adaptive(minimum: 220), spacing: 18, alignment: .top)]
         #else
         [GridItem(.adaptive(minimum: 160), spacing: DiscoverLayout.spacing, alignment: .top)]

@@ -890,10 +890,44 @@ struct BilibiliVideoTile: View {
         }
         .frame(width: width)
         .accessibilityElement(children: .combine)
+        #elseif os(tvOS)
+        television
         #else
         standard
         #endif
     }
+
+    #if os(tvOS)
+    /// A fixed landscape canvas, including while its poster is still loading.
+    private var television: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            cover(corner: 14)
+                .overlay(alignment: .bottomTrailing) {
+                    if let duration {
+                        Text(duration).font(.system(size: 20, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white).padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 5))
+                            .padding(10)
+                    }
+                }
+            Text(video.name).font(.system(size: 24, weight: .medium))
+                .foregroundStyle(.primary).lineLimit(2, reservesSpace: true)
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .cardCaption()
+        }
+        .frame(width: width).frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// The home API puts the duration first; other source rows can omit it.
+    private var duration: String? {
+        let first = video.remarks.components(separatedBy: " · ").first ?? ""
+        let parts = first.split(separator: ":", omittingEmptySubsequences: false)
+        guard (2...3).contains(parts.count), parts.allSatisfy({ !$0.isEmpty && $0.allSatisfy(\.isNumber) }) else { return nil }
+        return first
+    }
+    #endif
 
     private func cover(corner: CGFloat) -> some View {
         Color.clear.aspectRatio(16.0 / 9.0, contentMode: .fit)
@@ -2175,6 +2209,20 @@ struct BilibiliEntryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
+                #if os(tvOS)
+                HStack(spacing: 32) {
+                    ForEach(BilibiliHome.Category.allCases) { item in
+                        Button { if category != item { category = item } } label: {
+                            Text(item.title).font(.system(size: 30, weight: .semibold))
+                                .frame(maxWidth: .infinity).frame(height: 64)
+                        }
+                        .buttonStyle(BilibiliTVTabStyle(selected: category == item))
+                        .accessibilityIdentifier("bilibili.category.\(item.rawValue)")
+                    }
+                }
+                .padding(.bottom, 20)
+                .focusSection()
+                #else
                 ChipRow {
                     GlassGroup(spacing: 8) {
                         HStack(spacing: 8) {
@@ -2185,6 +2233,7 @@ struct BilibiliEntryView: View {
                         }
                     }
                 }
+                #endif
                 if let failure, videos.isEmpty {
                     ErrorState(title: L10n.text("Couldn't Load Bilibili"), message: failure, details: failure, retry: { Task { await load() } }, busy: loading)
                 } else if videos.isEmpty && loading {
@@ -2207,7 +2256,12 @@ struct BilibiliEntryView: View {
             .frame(maxWidth: Layout.maxWidth).frame(maxWidth: .infinity)
             .padding(.horizontal, Layout.gutter).padding(.vertical, 16)
         }
+        #if os(tvOS)
+        .toolbar(.hidden, for: .navigationBar)
+        .scrollClipDisabled()
+        #else
         .screenTitle(L10n.text("Bilibili"))
+        #endif
         .task(id: category) { await load() }
     }
 
