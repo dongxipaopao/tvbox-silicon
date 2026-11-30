@@ -2278,3 +2278,4 @@
 "Choose which sections show in the sidebar and where. Settings always stays." = "選擇哪些欄目顯示在側邊欄，以及它們的順序。設定一律保留。";
 "A section you switch off leaves the tab bar, More and the sidebar. Settings always stays." = "關閉的欄目會從標籤列、更多和側邊欄中移除。設定一律保留。";
 "A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything." = "關閉欄目只會讓它從「現在觀看」中消失：播放記錄、收藏和點播源裡仍有全部內容。";
+"This source took too long to answer. Try Again, or choose another line." = "此片源回應太慢。請重試，或換一條線路。";

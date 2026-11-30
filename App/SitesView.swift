@@ -3247,13 +3247,14 @@ struct VideoDetailView: View {
         withAnimation(.smooth(duration: 0.2)) { playbackIssue = nil }
         defer { busy = false; if !choosingQuality { loadingEpisode = nil } }
         do {
-            let plan = try await client.preparePlayback(episode)
+            let source = client
+            let plan = try await PlayDeadline.run { try await source.preparePlayback(episode) }
             try Task.checkCancellation()
             if plan.choices.count > 1 {
                 pendingPlan = plan; pendingEpisode = episode; choosingQuality = true
             } else {
                 let playback = store.subscription.map { client.applying($0) } ?? client
-                let resolved = try await playback.resolvePlayback(plan, choice: plan.choices[0])
+                let resolved = try await PlayDeadline.run { try await playback.resolvePlayback(plan, choice: plan.choices[0]) }
                 try Task.checkCancellation()
                 store.playing = store.catalogChannel(resolved, video: currentVideo(), episode: episode, client: playback, resumePosition: resume)
                 installAlternateHooks()
@@ -3300,7 +3301,7 @@ struct VideoDetailView: View {
         defer { busy = false; pendingPlan = nil; pendingEpisode = nil; loadingEpisode = nil }
         do {
             let playback = store.subscription.map { client.applying($0) } ?? client
-            let resolved = try await playback.resolvePlayback(plan, choice: choice)
+            let resolved = try await PlayDeadline.run { try await playback.resolvePlayback(plan, choice: choice) }
             try Task.checkCancellation()
             store.playing = store.catalogChannel(resolved, video: currentVideo(), episode: episode, client: playback,
                                                  resumePosition: resumePosition(for: episode))
@@ -4013,11 +4014,12 @@ extension VideoDetailView {
         if topPlayCache?.episodeID == first.id { report(.ready); return }
         report(.loading)
         do {
-            let plan = try await client.preparePlayback(first)
+            let source = client
+            let plan = try await PlayDeadline.run { try await source.preparePlayback(first) }
             try Task.checkCancellation()
             guard let choice = plan.choices.first else { throw TVError.unsupported(L10n.text("The API did not return a single playback URL.")) }
             let playback = store.subscription.map { client.applying($0) } ?? client
-            let resolved = try await playback.resolvePlayback(plan, choice: choice)
+            let resolved = try await PlayDeadline.run { try await playback.resolvePlayback(plan, choice: choice) }
             try Task.checkCancellation()
             topPlayCache = (first.id, plan, choice, resolved)
             report(.ready)

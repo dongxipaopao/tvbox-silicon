@@ -2278,3 +2278,4 @@
 "Choose which sections show in the sidebar and where. Settings always stays." = "サイドバーに表示するセクションと並び順を選びます。設定は常に残ります。";
 "A section you switch off leaves the tab bar, More and the sidebar. Settings always stays." = "オフにしたセクションはタブバー、「その他」、サイドバーから消えます。設定は常に残ります。";
 "A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything." = "セクションをオフにしても「今すぐ見る」から消えるだけです。再生履歴、お気に入り、ソースにはすべて残ります。";
+"This source took too long to answer. Try Again, or choose another line." = "このソースの応答が遅すぎます。もう一度試すか、別の回線を選んでください。";
