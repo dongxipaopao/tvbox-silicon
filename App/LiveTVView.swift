@@ -318,6 +318,7 @@ struct LiveRail: View {
     /// Picks a group, then puts the focus on a channel name of its list (the playing channel when it is in that group).
     private func pick(_ name: String?) {
         touch()
+        pinned = nil
         store.liveGroup = name
         DispatchQueue.main.async { if let target = channelTarget { focus = target } }
     }
