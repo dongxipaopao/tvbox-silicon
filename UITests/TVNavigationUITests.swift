@@ -1724,7 +1724,7 @@ final class TVNavigationUITests: XCTestCase {
         XCUIRemote.shared.press(.select); sleep(3)
         snap(app, "live-rail-open")
         let now = app.descendants(matching: .any)["live.rail.now"].firstMatch
-        XCTAssertTrue(now.waitForExistence(timeout: 5), "Select did not open the channel list on the right")
+        XCTAssertTrue(now.waitForExistence(timeout: 5), "Select did not open the channel list on the right; reports=\(serverReports()); tree=\(app.debugDescription.prefix(3000))")
         let before = now.label
         let channels = app.descendants(matching: .any).matching(identifier: "live.rail.channel")
         note("rail: now=\(before) channelRows=\(channels.count) focus=\(focusInfo(app))")
@@ -1791,7 +1791,7 @@ final class TVNavigationUITests: XCTestCase {
         sleep(6)
         XCUIRemote.shared.press(.select); sleep(3)
         let now = app.descendants(matching: .any)["live.rail.now"].firstMatch
-        XCTAssertTrue(now.waitForExistence(timeout: 5), "The channel list did not open")
+        XCTAssertTrue(now.waitForExistence(timeout: 5), "The channel list did not open; reports=\(serverReports()); tree=\(app.debugDescription.prefix(3000))")
         snap(app, "rail-left-third")
         let panel = app.descendants(matching: .any)["live.rail.panel"].firstMatch
         let screen = app.frame
