@@ -1,0 +1,41 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 20b005e5..0d17180f 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1815,6 +1815,36 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertFalse(now.exists, "Menu did not close the lists")
+         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists, "Menu left the player instead of only closing the lists")
+     }
++    /// Long press on a channel in the rail offers Delete; after the confirmation the channel is gone from the list
++    /// (hidden on this device only).
++    func testLiveRailLongPressDeletesAChannelAfterConfirming() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaPlayerReport", "http://127.0.0.1:8776"])
++        playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
++        sleep(6)
++        XCUIRemote.shared.press(.select); sleep(3)
++        let now = app.descendants(matching: .any)["live.rail.now"].firstMatch
++        XCTAssertTrue(now.waitForExistence(timeout: 5), "The channel list did not open")
++        let channels = app.descendants(matching: .any).matching(identifier: "live.rail.channel")
++        XCUIRemote.shared.press(.down); sleep(1)
++        let before = channels.count
++        let victim = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).matching(identifier: "live.rail.channel").firstMatch.label
++        note("before delete: rows=\(before) focused=\(victim)")
++        XCUIRemote.shared.press(.select, forDuration: 1.6); sleep(2)
++        snap(app, "live-rail-longpress-menu")
++        note("after long press: buttons=\(app.buttons.allElementsBoundByIndex.map { $0.label })")
++        XCUIRemote.shared.press(.select); sleep(2)
++        snap(app, "live-rail-delete-confirm")
++        note("confirm: buttons=\(app.buttons.allElementsBoundByIndex.map { $0.label })")
++        XCUIRemote.shared.press(.select); sleep(2)
++        snap(app, "live-rail-after-delete")
++        let after = channels.count
++        let still = app.descendants(matching: .any).matching(identifier: "live.rail.channel").matching(NSPredicate(format: "label == %@", victim)).count
++        note("after delete: rows=\(after) victimStillListed=\(still)")
++        XCTAssertEqual(after, before - 1, "The channel was not removed from the list")
++        XCTAssertEqual(still, 0, "The deleted channel is still listed")
++        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists, "Deleting left the player")
++    }
+     /// The channel list floats over the left third and closes by itself after ten idle seconds (the user's 13:16 request).
+     /// The swipe that opens it on the remote cannot be sent from here: the centre click opens the same list.
+     func testLiveRailIsLeftThirdAndClosesAfterTenSeconds() throws {
