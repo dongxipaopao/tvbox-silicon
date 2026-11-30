@@ -1,0 +1,62 @@
+diff --git a/App/DiscoverPersonView.swift b/App/DiscoverPersonView.swift
+index 162e3066..6248dfcc 100644
+--- a/App/DiscoverPersonView.swift
++++ b/App/DiscoverPersonView.swift
+@@ -248,9 +248,7 @@ extension DiscoverPersonView {
+             }
+         }
+         .scrollClipDisabled()
+-        .background(color.ignoresSafeArea())
+-        .ignoresSafeArea()
+-        .toolbar(.hidden, for: .navigationBar)
++        .modifier(PersonTVLayout(color: color))
+         #if DEBUG
+         // QA only: the page's own frame and safe-area insets, read by the actor-to-work layout test.
+         .overlay(alignment: .topLeading) {
+@@ -462,3 +460,25 @@ private final class DiscoverPosterWallView: UIView {
+     }
+     func stop() { task?.cancel(); canvas.removeAnimation(forKey: "drift") }
+ }
++
++
++/// The actor page's container modifiers. Variants exist only to bisect the actor-to-work offset in DEBUG UI tests;
++/// release builds always take the default branch.
++private struct PersonTVLayout: ViewModifier {
++    let color: Color
++    private var variant: Int {
++        #if DEBUG
++        return UserDefaults.standard.integer(forKey: "qaPersonVariant")
++        #else
++        return 0
++        #endif
++    }
++    @ViewBuilder func body(content: Content) -> some View {
++        switch variant {
++        case 1: content.background(color.ignoresSafeArea()).ignoresSafeArea(edges: .vertical).toolbar(.hidden, for: .navigationBar)
++        case 2: content.background(color.ignoresSafeArea()).ignoresSafeArea()
++        case 3: content.background(color).ignoresSafeArea().toolbar(.hidden, for: .navigationBar)
++        default: content.background(color.ignoresSafeArea()).ignoresSafeArea().toolbar(.hidden, for: .navigationBar)
++        }
++    }
++}
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 6c07d4ca..d83bb84c 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1796,8 +1796,14 @@ final class TVNavigationUITests: XCTestCase {
+     }
+ 
+     /// The same work page opened one level deep (the actor page is the stack's first page): is the offset about depth?
+-    func testWorkPageOpenedOneLevelDeepIsAligned() throws {
+-        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "person"])
++    func testWorkPageOpenedOneLevelDeepIsAligned() throws { try depthOneWork(variant: 0) }
++    /// Bisect: actor page without vertical-only safe-area bleed (1), without the hidden navigation bar (2), plain background (3).
++    func testDepthOneVariant1() throws { try depthOneWork(variant: 1) }
++    func testDepthOneVariant2() throws { try depthOneWork(variant: 2) }
++    func testDepthOneVariant3() throws { try depthOneWork(variant: 3) }
++
++    private func depthOneWork(variant: Int) throws {
++        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "person", "-qaPersonVariant", "\(variant)"])
+         let work = app.descendants(matching: .any)["discover.person.work.movie:9002"]
+         XCTAssertTrue(work.waitForExistence(timeout: 60), "The actor's page did not open")
+         sleep(3); geomNote(app, "actor-first"); snap(app, "depth1-actor")
