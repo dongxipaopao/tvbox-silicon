@@ -17,22 +17,42 @@ public enum BilibiliHome {
         }
     }
 
+    public struct Page: Sendable {
+        public let videos: [Video]
+        public let next: String?
+    }
+
+    /// Compatibility for callers that only need a numbered public feed.
     public static func videos(_ category: Category, page: Int = 1) async throws -> [Video] {
+        try await batch(category, cursor: page > 1 ? String(page) : nil).videos
+    }
+
+    /// Public feeds use page numbers; subscriptions use the opaque offset returned by Bilibili.
+    /// Rankings are a finite snapshot and must never repeat as an invented next page.
+    public static func batch(_ category: Category, cursor: String? = nil) async throws -> Page {
+        let page = max(1, cursor.flatMap(Int.init) ?? 1)
         switch category {
         case .popular:
             let reply = try await BilibiliAPI.get("https://api.bilibili.com/x/web-interface/popular?ps=24&pn=\(page)")
-            return items(reply["data"]?.object?["list"]?.array)
+            let videos = items(reply["data"]?.object?["list"]?.array)
+            return Page(videos: videos, next: videos.isEmpty ? nil : String(page + 1))
         case .ranking:
+            guard cursor == nil else { return Page(videos: [], next: nil) }
             let reply = try await BilibiliAPI.get("https://api.bilibili.com/x/web-interface/ranking/v2?rid=0&type=all")
-            return items(reply["data"]?.object?["list"]?.array)
+            return Page(videos: items(reply["data"]?.object?["list"]?.array), next: nil)
         case .recommended:
             let reply = try await BilibiliAPI.get("https://api.bilibili.com/x/web-interface/wbi/index/top/feed/rcmd",
                                                   signed: ["fresh_type": "4", "ps": "24", "fresh_idx": String(page), "fresh_idx_1h": String(page), "feed_version": "V8"])
-            return items(reply["data"]?.object?["item"]?.array)
+            let videos = items(reply["data"]?.object?["item"]?.array)
+            return Page(videos: videos, next: videos.isEmpty ? nil : String(page + 1))
         case .subscriptions:
             guard BilibiliAPI.signedIn else { throw TVError.unsupported(L10n.text("Sign in to Bilibili in Settings to see your subscriptions.")) }
-            let reply = try await BilibiliAPI.get("https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all?type=video&timezone_offset=-480")
-            return (reply["data"]?.object?["items"]?.array ?? []).compactMap(\.object).compactMap { item in
+            var url = URLComponents(string: "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all")!
+            url.queryItems = [URLQueryItem(name: "type", value: "video"), URLQueryItem(name: "timezone_offset", value: "-480")]
+            if let cursor { url.queryItems?.append(URLQueryItem(name: "offset", value: cursor)) }
+            let reply = try await BilibiliAPI.get(url.string!)
+            let data = reply["data"]?.object ?? [:]
+            let videos = (data["items"]?.array ?? []).compactMap(\.object).compactMap { item -> Video? in
                 let modules = item["modules"]?.object
                 guard let archive = modules?["module_dynamic"]?.object?["major"]?.object?["archive"]?.object,
                       let id = archive["bvid"]?.string, !id.isEmpty else { return nil }
@@ -42,7 +62,14 @@ public enum BilibiliHome {
                 return Video(id: id, name: HTMLText.name(archive["title"]?.string ?? id), poster: BilibiliAPI.picture(archive["cover"]),
                              posterHeaders: Bilibili.mediaHeaders, remarks: remarks)
             }
+            return Page(videos: videos, next: subscriptionCursor(data, previous: cursor))
         }
+    }
+
+    static func subscriptionCursor(_ data: [String: JSONValue], previous: String?) -> String? {
+        guard case .bool(true) = data["has_more"], let offset = data["offset"]?.string,
+              !offset.isEmpty, offset != previous else { return nil }
+        return offset
     }
 
     private static func items(_ list: [JSONValue]?) -> [Video] {

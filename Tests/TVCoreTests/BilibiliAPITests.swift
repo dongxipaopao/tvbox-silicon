@@ -91,3 +91,13 @@ import Testing
         #expect(PlaybackSkip.parse(nil).isEmpty)
     }
 }
+
+@Suite struct BilibiliHomePagingTests {
+    @Test func subscriptionUsesAdvancingOpaqueCursor() {
+        #expect(BilibiliHome.subscriptionCursor(["has_more": .bool(true), "offset": .string("opaque-123")], previous: nil) == "opaque-123")
+        #expect(BilibiliHome.subscriptionCursor(["has_more": .bool(true), "offset": .string("opaque-123")], previous: "opaque-123") == nil)
+        #expect(BilibiliHome.subscriptionCursor(["has_more": .bool(false), "offset": .string("next")], previous: nil) == nil)
+        #expect(BilibiliHome.subscriptionCursor(["has_more": .bool(true), "offset": .string("")], previous: nil) == nil)
+        #expect(BilibiliHome.subscriptionCursor([:], previous: nil) == nil)
+    }
+}

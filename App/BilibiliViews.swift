@@ -2205,6 +2205,9 @@ struct BilibiliEntryView: View {
     @State private var failure: String?
     @State private var opening: String?
     @State private var token = 0
+    @State private var nextCursor: String?
+    @State private var paging = false
+    @State private var pagingFailure: String?
 
     var body: some View {
         ScrollView {
@@ -2217,6 +2220,7 @@ struct BilibiliEntryView: View {
                                 .frame(maxWidth: .infinity).frame(height: 64)
                         }
                         .buttonStyle(BilibiliTVTabStyle(selected: category == item))
+                        .accessibilityAddTraits(category == item ? [.isSelected] : [])
                         .accessibilityIdentifier("bilibili.category.\(item.rawValue)")
                     }
                 }
@@ -2247,7 +2251,21 @@ struct BilibiliEntryView: View {
                             .cardButton()
                             .accessibilityIdentifier("bilibili.card.\(index)")
                             .accessibilityLabel(video.name)
+                            .onAppear {
+                                if index >= videos.count - 8 { Task { await loadMore() } }
+                            }
                     }
+                }
+                if paging { ProgressView().frame(maxWidth: .infinity).padding() }
+                if let pagingFailure {
+                    VStack(spacing: 12) {
+                        Text(pagingFailure).font(.callout).foregroundStyle(.secondary)
+                        Button(L10n.text("Retry")) { Task { await loadMore() } }
+                    }
+                } else if !videos.isEmpty, nextCursor != nil, !paging {
+                    // A remote-accessible fallback when the last lazy row was already visible at insertion.
+                    Button(L10n.text("Load More")) { Task { await loadMore() } }
+                        .accessibilityIdentifier("bilibili.more")
                 }
                 if let opening {
                     Text(opening).font(.callout).foregroundStyle(.secondary).accessibilityIdentifier("bilibili.status")
@@ -2269,14 +2287,36 @@ struct BilibiliEntryView: View {
         token += 1
         let mine = token
         loading = true; failure = nil; videos = []
+        nextCursor = nil; pagingFailure = nil; paging = false
         defer { if mine == token { loading = false } }
         do {
-            let list = try await BilibiliHome.videos(category)
+            let page = try await BilibiliHome.batch(category)
             guard mine == token else { return }
-            videos = list
+            videos = page.videos
+            nextCursor = page.next
         } catch {
             guard mine == token else { return }
             failure = error.localizedDescription
+        }
+    }
+
+    private func loadMore() async {
+        guard !loading, !paging, let cursor = nextCursor else { return }
+        let mine = token
+        paging = true; pagingFailure = nil
+        defer { if mine == token { paging = false } }
+        do {
+            let page = try await BilibiliHome.batch(category, cursor: cursor)
+            guard mine == token, !Task.isCancelled else { return }
+            var seen = Set(videos.map(\.id))
+            let fresh = page.videos.filter { seen.insert($0.id).inserted }
+            videos.append(contentsOf: fresh)
+            // Empty non-video subscription pages can still have an advancing offset.
+            // Public feeds repeating the same cards stop instead of fetching forever.
+            nextCursor = (fresh.isEmpty && category != .subscriptions) ? nil : page.next
+        } catch {
+            guard mine == token else { return }
+            pagingFailure = error.localizedDescription
         }
     }
 
