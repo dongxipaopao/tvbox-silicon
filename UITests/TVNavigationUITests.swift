@@ -1958,6 +1958,20 @@ final class TVNavigationUITests: XCTestCase {
         }
     }
 
+    /// Bisect for the RoundBundle abort: the app launch of live-back-while-loading hung in "Wait for idle" for two
+    /// minutes right after live-error. Same two steps, same order, nothing else.
+    func testLiveErrorThenBackWhileLoading() throws {
+        continueAfterFailure = true
+        for name in ["live-error", "live-back-while-loading"] {
+            let before = testRun?.failureCount ?? 0
+            print("ROUND-BUNDLE START \(name)")
+            do { try bundleStep(name) } catch { XCTFail("\(name) threw \(error)") }
+            let failed = (testRun?.failureCount ?? 0) > before
+            print("ROUND-BUNDLE \(failed ? "FAIL" : "PASS") \(name)")
+            XCUIApplication().terminate(); sleep(3)
+        }
+    }
+
     /// The three items of the bundle that did not run in #89 (the runner restarted during the second source test).
     func testRoundBundleB() throws {
         continueAfterFailure = true
