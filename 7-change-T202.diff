@@ -1,0 +1,281 @@
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+index 354a8976..bc123296 100644
+--- a/App/LiveTVView.swift
++++ b/App/LiveTVView.swift
+@@ -120,13 +120,17 @@ struct LiveChannelsView: View {
+     @State private var error: String?
+     @FocusState private var focusedChannel: String?
+ 
++    /// What a long press asked to delete, until it is confirmed.
++    @State private var deleting: LiveDelete?
++    /// The channels the viewer did not delete (`Store.LiveHidden`).
++    private var visible: [Channel] { channels.filter { !store.liveHidden.hides($0) } }
+     /// The groups in the order the playlist lists them.
+     private var groups: [String] {
+         var seen = Set<String>()
+-        return channels.map(\.group).filter { seen.insert($0).inserted }
++        return visible.map(\.group).filter { seen.insert($0).inserted }
+     }
+     private var filtered: [Channel] {
+-        channels.filter { (group == nil || $0.group == group) && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
++        visible.filter { (group == nil || $0.group == group) && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
+     }
+ 
+     var body: some View {
+@@ -144,17 +148,27 @@ struct LiveChannelsView: View {
+                                 Chip(title: L10n.text("All"), selected: group == nil) { group = nil }
+                                 ForEach(groups, id: \.self) { value in
+                                     Chip(title: value.isEmpty ? L10n.text("Ungrouped") : value, selected: group == value) { group = value }
++                                        .contextMenu {
++                                            Button(role: .destructive) { deleting = .group(value) } label: { Label(L10n.text("Delete Group"), systemImage: "trash") }
++                                        }
+                                 }
+                             }
+                         }.tvFocusSection()
+                     }
+                     Text(L10n.text("Channels: %lld", filtered.count)).font(.callout).foregroundStyle(.secondary)
+                         .accessibilityIdentifier("live.count")
++                    if !store.liveHidden.isEmpty {
++                        Button { store.restoreLiveHidden() } label: { Label(L10n.text("Restore Deleted Channels"), systemImage: "arrow.uturn.backward") }
++                            .accessibilityIdentifier("live.restore")
++                    }
+                     LazyVGrid(columns: Layout.cardColumns, spacing: Layout.cardSpacing) {
+                         ForEach(filtered) { channel in
+-                            Button { store.liveAll = channels; store.liveGroup = group; store.playing = channel } label: { LiveChannelTile(channel: channel) }
++                            Button { store.loadLiveHidden(source: source.id); store.liveAll = visible; store.liveGroup = group; store.playing = channel } label: { LiveChannelTile(channel: channel) }
+                                 .tileButton().accessibilityIdentifier("live.channel")
+                                 .focused($focusedChannel, equals: channel.id)
++                                .contextMenu {
++                                    Button(role: .destructive) { deleting = .channel(channel) } label: { Label(L10n.text("Delete Channel"), systemImage: "trash") }
++                                }
+                         }
+                     }.tvFocusSection()
+                 }
+@@ -162,7 +176,13 @@ struct LiveChannelsView: View {
+         }
+         .screenBackdrop()
+         .tvSearchEntry(text: $query, prompt: L10n.text("Search channels"))
+-        .task(id: source.id) { if !loaded { await load() } }
++        .task(id: source.id) { store.loadLiveHidden(source: source.id); if !loaded { await load() } }
++        .liveDeleteConfirmation($deleting, count: { name in channels.filter { $0.group == name && !store.liveHidden.hides($0) }.count }) { item in
++            switch item {
++            case .channel(let channel): store.hideLiveChannel(channel)
++            case .group(let name): store.hideLiveGroup(name); if group == name { group = nil }
++            }
++        }
+     }
+ 
+     private func load() async {
+@@ -182,6 +202,37 @@ struct LiveChannelsView: View {
+     }
+ }
+ 
++/// A channel or group a long press asked to delete.
++enum LiveDelete: Identifiable, Equatable {
++    case channel(Channel)
++    case group(String)
++    var id: String {
++        switch self {
++        case .channel(let channel): "c:" + channel.id
++        case .group(let name): "g:" + name
++        }
++    }
++}
++
++extension View {
++    /// Asks before a channel or group is deleted. Deleting only hides it on this device: the playlist is not changed.
++    func liveDeleteConfirmation(_ item: Binding<LiveDelete?>, count: @escaping (String) -> Int, confirm: @escaping (LiveDelete) -> Void) -> some View {
++        let title: String = {
++            switch item.wrappedValue {
++            case .channel(let channel)?: return L10n.text("Delete the channel %@?", channel.name)
++            case .group(let name)?: return L10n.text("Delete the group %@ and its %lld channels?", name.isEmpty ? L10n.text("Ungrouped") : name, count(name))
++            case nil: return ""
++            }
++        }()
++        return confirmationDialog(title, isPresented: Binding(get: { item.wrappedValue != nil }, set: { if !$0 { item.wrappedValue = nil } }), titleVisibility: .visible) {
++            Button(L10n.text("Delete"), role: .destructive) { if let value = item.wrappedValue { confirm(value) }; item.wrappedValue = nil }
++            Button(L10n.text("Cancel"), role: .cancel) { item.wrappedValue = nil }
++        } message: {
++            Text(L10n.text("It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes."))
++        }
++    }
++}
++
+ struct LiveChannelTile: View {
+     @Environment(\.isFocused) private var isFocused
+     let channel: Channel
+@@ -248,6 +299,7 @@ struct LiveRail: View {
+     @FocusState private var focus: String?
+     @State private var lastTouch = Date()
+     @State private var lastFocus: String?
++    @State private var deleting: LiveDelete?
+     /// Seconds without a press after which the lists close.
+     static let idleSeconds = 10.0
+ 
+@@ -284,6 +336,9 @@ struct LiveRail: View {
+                                         }
+                                         .font(.callout)
+                                         .accessibilityIdentifier("live.rail.channel")
++                                        .contextMenu {
++                                            Button(role: .destructive) { touch(); deleting = .channel(channel) } label: { Label(L10n.text("Delete Channel"), systemImage: "trash") }
++                                        }
+                                         .focused($focus, equals: "c:" + channel.id).id(channel.id)
+                                     }
+                                 }
+@@ -300,6 +355,9 @@ struct LiveRail: View {
+                                     Button { pick(name) } label: { RailLabel(text: name.isEmpty ? L10n.text("Ungrouped") : name, width: groupColumn - 68) }
+                                         .font(.callout)
+                                         .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:" + name)
++                                        .contextMenu {
++                                            Button(role: .destructive) { touch(); deleting = .group(name) } label: { Label(L10n.text("Delete Group"), systemImage: "trash") }
++                                        }
+                                 }
+                             }
+                         }.contentMargins(.horizontal, 12, for: .scrollContent).scrollClipDisabled()
+@@ -315,11 +373,18 @@ struct LiveRail: View {
+             }
+         }
+         .ignoresSafeArea()
++        .liveDeleteConfirmation($deleting, count: { name in store.liveAll.filter { $0.group == name }.count }) { item in
++            touch()
++            switch item {
++            case .channel(let channel): store.hideLiveChannel(channel)
++            case .group(let name): store.hideLiveGroup(name)
++            }
++        }
+         .onAppear { touch(); if let id = store.playing?.id { focus = "c:" + id } }
+         .task {
+             while !Task.isCancelled {
+                 try? await Task.sleep(for: .seconds(1))
+-                if Date().timeIntervalSince(lastTouch) >= Self.idleSeconds { close(); break }
++                if deleting == nil, Date().timeIntervalSince(lastTouch) >= Self.idleSeconds { close(); break }
+             }
+         }
+         .onExitCommand(perform: close)
+diff --git a/App/Store.swift b/App/Store.swift
+index 6015116a..77b13454 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -71,6 +71,50 @@ import TVCore
+     private(set) var liveIDs: Set<String> = []
+     private(set) var liveList: [Channel] = []
+     private func refreshLiveList() { liveList = liveGroup == nil ? liveAll : liveAll.filter { $0.group == liveGroup } }
++    /// Live channels and groups the viewer deleted from the lists: hidden on this device, per profile and per playlist.
++    /// The playlist itself is never changed, so a refresh does not bring them back; "Restore" in the playlist's page does.
++    struct LiveHidden: Codable, Equatable {
++        var channels: Set<String> = []
++        var groups: Set<String> = []
++        var isEmpty: Bool { channels.isEmpty && groups.isEmpty }
++        func hides(_ channel: Channel) -> Bool { groups.contains(channel.group) || channels.contains(channel.id) }
++    }
++    private static let liveHiddenKey = "xiLiveHidden"
++    /// The playlist the open channel list came from.
++    var liveSourceID = ""
++    private(set) var liveHidden = LiveHidden()
++    private func allLiveHidden() -> [String: LiveHidden] {
++        guard let data = playbackDefaults.data(forKey: Self.liveHiddenKey) else { return [:] }
++        return (try? JSONDecoder().decode([String: LiveHidden].self, from: data)) ?? [:]
++    }
++    func loadLiveHidden(source: String) {
++        liveSourceID = source
++        liveHidden = allLiveHidden()[source] ?? LiveHidden()
++    }
++    private func saveLiveHidden() {
++        var all = allLiveHidden()
++        all[liveSourceID] = liveHidden.isEmpty ? nil : liveHidden
++        if let data = try? JSONEncoder().encode(all) { playbackDefaults.set(data, forKey: Self.liveHiddenKey) }
++    }
++    func hideLiveChannel(_ channel: Channel) {
++        liveHidden.channels.insert(channel.id)
++        saveLiveHidden()
++        let listed = liveIDs
++        liveAll = liveAll.filter { $0.id != channel.id }
++        liveIDs = listed // the channel that plays stays a live-list channel, whatever the lists show
++    }
++    func hideLiveGroup(_ group: String) {
++        liveHidden.groups.insert(group)
++        saveLiveHidden()
++        if liveGroup == group { liveGroup = nil }
++        let listed = liveIDs
++        liveAll = liveAll.filter { $0.group != group }
++        liveIDs = listed
++    }
++    func restoreLiveHidden() {
++        liveHidden = LiveHidden()
++        saveLiveHidden()
++    }
+     /// Moves the live player to the neighbouring channel of `liveList`, wrapping at both ends.
+     func stepLive(_ delta: Int) {
+         let list = liveList
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 460f0d6a..d785dbdf 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2296,4 +2296,11 @@
+ "Choose which sections show in the sidebar and where. Settings always stays." = "Choose which sections show in the sidebar and where. Settings always stays.";
+ "A section you switch off leaves the tab bar, More and the sidebar. Settings always stays." = "A section you switch off leaves the tab bar, More and the sidebar. Settings always stays.";
+ "A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything." = "A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything.";
+-"This source took too long to answer. Try Again, or choose another line." = "This source took too long to answer. Try Again, or choose another line.";
+\ No newline at end of file
++"This source took too long to answer. Try Again, or choose another line." = "This source took too long to answer. Try Again, or choose another line.";
++"Delete Channel" = "Delete Channel";
++"Delete Group" = "Delete Group";
++"Delete" = "Delete";
++"Delete the channel %@?" = "Delete the channel %@?";
++"Delete the group %@ and its %lld channels?" = "Delete the group %@ and its %lld channels?";
++"It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes.";
++"Restore Deleted Channels" = "Restore Deleted Channels";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index b27882cb..ac38ba0d 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2296,4 +2296,11 @@
+ "Choose which sections show in the sidebar and where. Settings always stays." = "サイドバーに表示するセクションと並び順を選びます。設定は常に残ります。";
+ "A section you switch off leaves the tab bar, More and the sidebar. Settings always stays." = "オフにしたセクションはタブバー、「その他」、サイドバーから消えます。設定は常に残ります。";
+ "A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything." = "セクションをオフにしても「今すぐ見る」から消えるだけです。再生履歴、お気に入り、ソースにはすべて残ります。";
+-"This source took too long to answer. Try Again, or choose another line." = "このソースの応答が遅すぎます。もう一度試すか、別の回線を選んでください。";
+\ No newline at end of file
++"This source took too long to answer. Try Again, or choose another line." = "このソースの応答が遅すぎます。もう一度試すか、別の回線を選んでください。";
++"Delete Channel" = "チャンネルを削除";
++"Delete Group" = "グループを削除";
++"Delete" = "削除";
++"Delete the channel %@?" = "チャンネル「%@」を削除しますか?";
++"Delete the group %@ and its %lld channels?" = "グループ「%@」と %lld 件のチャンネルを削除しますか?";
++"It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "このデバイスでのみ非表示になります。プレイリストは変更されず、更新後も非表示のままです。";
++"Restore Deleted Channels" = "削除したチャンネルを元に戻す";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index be9e8166..53137950 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2296,4 +2296,11 @@
+ "Choose which sections show in the sidebar and where. Settings always stays." = "选择哪些栏目显示在侧边栏，以及它们的顺序。设置始终保留。";
+ "A section you switch off leaves the tab bar, More and the sidebar. Settings always stays." = "关闭的栏目会从标签栏、更多和侧边栏中移除。设置始终保留。";
+ "A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything." = "关闭栏目只会让它从“现在观看”中消失：播放历史、收藏和点播源里仍有全部内容。";
+-"This source took too long to answer. Try Again, or choose another line." = "这个片源响应太慢。请重试，或换一条线路。";
+\ No newline at end of file
++"This source took too long to answer. Try Again, or choose another line." = "这个片源响应太慢。请重试，或换一条线路。";
++"Delete Channel" = "删除频道";
++"Delete Group" = "删除分组";
++"Delete" = "删除";
++"Delete the channel %@?" = "删除频道“%@”?";
++"Delete the group %@ and its %lld channels?" = "删除分组“%@”及其中的 %lld 个频道?";
++"It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "只在本机隐藏,不会修改订阅源;订阅刷新后也不会回来。可在直播列表页点“恢复已删除的频道”找回。";
++"Restore Deleted Channels" = "恢复已删除的频道";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index d4442ffe..87600518 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2296,4 +2296,11 @@
+ "Choose which sections show in the sidebar and where. Settings always stays." = "選擇哪些欄目顯示在側邊欄，以及它們的順序。設定一律保留。";
+ "A section you switch off leaves the tab bar, More and the sidebar. Settings always stays." = "關閉的欄目會從標籤列、更多和側邊欄中移除。設定一律保留。";
+ "A section you switch off only leaves Watch Now: Playback History, Favorites and Sources still have everything." = "關閉欄目只會讓它從「現在觀看」中消失：播放記錄、收藏和點播源裡仍有全部內容。";
+-"This source took too long to answer. Try Again, or choose another line." = "此片源回應太慢。請重試，或換一條線路。";
+\ No newline at end of file
++"This source took too long to answer. Try Again, or choose another line." = "此片源回應太慢。請重試，或換一條線路。";
++"Delete Channel" = "刪除頻道";
++"Delete Group" = "刪除分組";
++"Delete" = "刪除";
++"Delete the channel %@?" = "刪除頻道「%@」?";
++"Delete the group %@ and its %lld channels?" = "刪除分組「%@」及其中的 %lld 個頻道?";
++"It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "只在本機隱藏,不會修改訂閱來源;訂閱重新整理後也不會回來。可在直播列表頁點「恢復已刪除的頻道」找回。";
++"Restore Deleted Channels" = "恢復已刪除的頻道";
