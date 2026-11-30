@@ -485,7 +485,7 @@ import IOKit.pwr_mgt
             if tryNextLine(after: nil) { return true }
             return false
         }
-        reopenedAfterDrop = true; retrying(via: "stall")
+        reopenedAfterDrop = true
         detachItem(); observation = nil; loading = true
         note(L10n.text("The connection dropped. Reconnecting"))
         let attempt = dropRecovery.attempts
