@@ -159,7 +159,9 @@ final class TVNavigationUITests: XCTestCase {
         enterContent(app)
         XCTAssertFalse(shown("hello 01", in: app).exists, "The search ran before it was submitted")
         XCTAssertEqual(app.keyboards.count, 0, "The source page showed the keyboard")
-        // The Search button leads the content: Up from the first cover reaches it.
+        // The page opens on the source name (the header above the scrolling content); the Search button leads the
+        // content below it, so Down from the name reaches it. From a cover, Up does.
+        for _ in 0..<3 where !submit.hasFocus { remote.press(.down); sleep(1) }
         for _ in 0..<4 where !submit.hasFocus { remote.press(.up); sleep(1) }
         XCTAssertTrue(submit.hasFocus, "The remote did not reach the Search button: \(focusInfo(app))")
         remote.press(.select)
