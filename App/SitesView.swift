@@ -3239,6 +3239,7 @@ struct VideoDetailView: View {
             defer { busy = false; loadingEpisode = nil }
             store.playing = store.catalogChannel(cache.channel, video: currentVideo(), episode: episode,
                                                  client: store.subscription.map { client.applying($0) } ?? client, resumePosition: resume)
+            installAlternateHooks()
             return
         }
         busy = true; loadingEpisode = episode.id
@@ -3255,8 +3256,17 @@ struct VideoDetailView: View {
                 let resolved = try await playback.resolvePlayback(plan, choice: plan.choices[0])
                 try Task.checkCancellation()
                 store.playing = store.catalogChannel(resolved, video: currentVideo(), episode: episode, client: playback, resumePosition: resume)
+                installAlternateHooks()
             }
         } catch { await playFailed(episode, error, resume: resume) }
+    }
+
+    /// The title's other sources, handed to the player while this episode plays (`Store.failoverFromPlayer`): a
+    /// stream that resolved but never plays is retried on them, as an episode that never resolved is in `playFailed`.
+    private func installAlternateHooks() {
+        guard let embed, embed.alternatives != nil else { return }
+        store.alternateHooks = AlternateHooks(videoID: currentVideo().id, alternatives: embed.alternatives, failCurrent: embed.failCurrent,
+                                              markFailed: embed.markFailed, adopt: embed.adopt, resetFailed: embed.resetFailed)
     }
 
     /// An episode that can't be resolved on this source is tried on the title's other sources before the error shows
@@ -3294,6 +3304,7 @@ struct VideoDetailView: View {
             try Task.checkCancellation()
             store.playing = store.catalogChannel(resolved, video: currentVideo(), episode: episode, client: playback,
                                                  resumePosition: resumePosition(for: episode))
+            installAlternateHooks()
         } catch { fail(episode, error) }
     }
     private func retryAfterSignIn() {

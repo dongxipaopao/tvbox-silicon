@@ -1764,7 +1764,7 @@ extension PlaybackSession {
         #if os(tvOS)
         // Dolby Vision 5 has no HDR10 picture to convert to SDR: only an HDR display mode shows it.
         if !HDRDisplay.matching {
-            return L10n.text("This Dolby Vision video needs HDR. To keep your Apple TV in SDR and still play it, turn on Settings › Video and Audio › Match Content › Match Dynamic Range: the TV then switches to HDR only while such a video plays.")
+            return L10n.text("This Dolby Vision video needs HDR. To keep your Apple TV in SDR and still play it, turn on Settings › Video and Audio › Match Content › Match Dynamic Range: the TV then switches to HDR only while such a video plays. Another line or source may have a copy that plays without HDR.")
         }
         #endif
         return screenCaptured ? L10n.text("Dolby Vision video can't play while the screen is mirrored or recorded. Stop mirroring or recording, then try again.")
