@@ -1,0 +1,273 @@
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+index 045bbdda..2770cbc5 100644
+--- a/App/LiveTVView.swift
++++ b/App/LiveTVView.swift
+@@ -203,64 +203,135 @@ struct LiveChannelTile: View {
+ }
+ 
+ #if os(tvOS)
+-/// While a live channel plays: the channel list on the right of the picture, and the categories to its right. Opened by the
+-/// centre click that shows the transport bar. Up, Down, Left and Right move inside the lists (they never change channel
+-/// here); Select on a channel plays it; Menu closes the lists.
++/// A name in the lists: it shows `width` points and, while focused and longer than that, scrolls to its end and back.
++private struct RailLabel: View {
++    let text: String
++    let width: CGFloat
++    var playing = false
++    @Environment(\.isFocused) private var focused
++    @State private var full: CGFloat = 0
++    @State private var offset: CGFloat = 0
++    @State private var run = 0
++    private var window: CGFloat { width - (playing ? 36 : 0) }
++    var body: some View {
++        HStack(spacing: 8) {
++            Text(text).lineLimit(1).fixedSize()
++                .background(GeometryReader { box in Color.clear.onAppear { full = box.size.width }.onChange(of: box.size.width) { _, new in full = new } })
++                .offset(x: offset).frame(width: window, alignment: .leading).clipped()
++            if playing { Image(systemName: "play.fill") }
++        }
++        .frame(width: width, alignment: .leading)
++        .onChange(of: focused) { _, now in restart(now) }
++        .onChange(of: full) { _, _ in restart(focused) }
++    }
++    private func restart(_ on: Bool) {
++        run += 1
++        let token = run, overflow = max(0, full - window)
++        var reset = Transaction(animation: nil)
++        reset.disablesAnimations = true
++        withTransaction(reset) { offset = 0 }
++        guard on, overflow > 0 else { return }
++        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
++            guard token == run else { return }
++            withAnimation(.linear(duration: Double(overflow) / 45).delay(0.8).repeatForever(autoreverses: true)) { offset = -overflow }
++        }
++    }
++}
++
++/// While a live channel plays: a list floating over the left third of the picture, the channels with the categories
++/// beside them. Opened by a swipe right (or the centre click) while the channel list is known. Up, Down, Left and Right
++/// move inside the lists (they never change channel here); Select on a channel plays it; Menu closes the lists, and so
++/// do ten seconds without a press.
+ struct LiveRail: View {
+     @Environment(Store.self) private var store
+     let close: () -> Void
+     @FocusState private var focus: String?
++    @State private var lastTouch = Date()
++    /// Seconds without a press after which the lists close.
++    static let idleSeconds = 10.0
+ 
+     private var groups: [String] {
+         var seen = Set<String>()
+         return store.liveAll.map(\.group).filter { seen.insert($0).inserted }
+     }
++    private func touch() { lastTouch = Date() }
++
+     var body: some View {
+-        HStack(spacing: 0) {
+-            Spacer()
+-            VStack(alignment: .leading, spacing: 14) {
+-                Text(store.playing?.name ?? "").font(.headline).lineLimit(1).accessibilityIdentifier("live.rail.now")
+-                HStack(alignment: .top, spacing: 24) {
+-                    ScrollViewReader { proxy in
+-                        ScrollView {
+-                            LazyVStack(alignment: .leading, spacing: 8) {
+-                                ForEach(store.liveList) { channel in
+-                                    Button { store.playing = channel } label: {
+-                                        HStack {
+-                                            Text(channel.name).lineLimit(1)
+-                                            Spacer(minLength: 8)
+-                                            if channel.id == store.playing?.id { Image(systemName: "play.fill") }
+-                                        }.frame(width: 520, alignment: .leading)
++        GeometryReader { screen in
++            let panel = screen.size.width / 3
++            let inner = panel - 48
++            let groupColumn = (inner * 0.36).rounded(), channelColumn = inner - groupColumn - 12
++            HStack(spacing: 0) {
++                VStack(alignment: .leading, spacing: 14) {
++                    Text(store.playing?.name ?? "").font(.callout).lineLimit(1).accessibilityIdentifier("live.rail.now")
++                    HStack(alignment: .top, spacing: 12) {
++                        ScrollViewReader { proxy in
++                            ScrollView {
++                                LazyVStack(alignment: .leading, spacing: 8) {
++                                    ForEach(store.liveList) { channel in
++                                        Button { touch(); store.playing = channel } label: {
++                                            RailLabel(text: channel.name, width: channelColumn - 44, playing: channel.id == store.playing?.id)
++                                        }
++                                        .font(.callout)
++                                        .accessibilityIdentifier("live.rail.channel")
++                                        .focused($focus, equals: "c:" + channel.id).id(channel.id)
+                                     }
+-                                    .accessibilityIdentifier("live.rail.channel")
+-                                    .focused($focus, equals: "c:" + channel.id).id(channel.id)
+                                 }
+                             }
+-                        }
+-                        .onAppear { if let id = store.playing?.id { proxy.scrollTo(id, anchor: .center) } }
+-                    }.frame(width: 560).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
+-                    ScrollView {
+-                        LazyVStack(alignment: .leading, spacing: 8) {
+-                            Button { store.liveGroup = nil } label: { Text(L10n.text("All")).frame(width: 260, alignment: .leading) }
+-                                .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:")
+-                            ForEach(groups, id: \.self) { name in
+-                                Button { store.liveGroup = name } label: { Text(name.isEmpty ? L10n.text("Ungrouped") : name).lineLimit(1).frame(width: 260, alignment: .leading) }
+-                                    .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:" + name)
++                            .onAppear { if let id = store.playing?.id { proxy.scrollTo(id, anchor: .center) } }
++                        }.frame(width: channelColumn).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
++                        ScrollView {
++                            LazyVStack(alignment: .leading, spacing: 8) {
++                                Button { touch(); store.liveGroup = nil } label: { RailLabel(text: L10n.text("All"), width: groupColumn - 44) }
++                                    .font(.callout)
++                                    .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:")
++                                ForEach(groups, id: \.self) { name in
++                                    Button { touch(); store.liveGroup = name } label: { RailLabel(text: name.isEmpty ? L10n.text("Ungrouped") : name, width: groupColumn - 44) }
++                                        .font(.callout)
++                                        .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:" + name)
++                                }
+                             }
+-                        }
+-                    }.frame(width: 300).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
++                        }.frame(width: groupColumn).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
++                    }
+                 }
++                .padding(.horizontal, 24).padding(.vertical, 40)
++                .frame(width: panel, height: screen.size.height, alignment: .topLeading)
++                .background(Color.black.opacity(0.7))
++                .accessibilityIdentifier("live.rail.panel")
++                Spacer(minLength: 0)
+             }
+-            .padding(30)
+-            .frame(maxHeight: .infinity)
+-            .background(Color.black.opacity(0.7))
+         }
+         .ignoresSafeArea()
+-        .onAppear { if let id = store.playing?.id { focus = "c:" + id } }
++        .onAppear { touch(); if let id = store.playing?.id { focus = "c:" + id } }
++        .task {
++            while !Task.isCancelled {
++                try? await Task.sleep(for: .seconds(1))
++                if Date().timeIntervalSince(lastTouch) >= Self.idleSeconds { close(); break }
++            }
++        }
+         .onExitCommand(perform: close)
+-        #if DEBUG
+-        .onChange(of: focus) { _, new in qaPlayerPost("rail focus=\(new ?? "nil")") }
+-        #endif
++        .onChange(of: focus) { _, new in
++            touch()
++            #if DEBUG
++            qaPlayerPost("rail focus=\(new ?? "nil")")
++            #endif
++        }
++        // Right goes to the category list and Left back to the channels, by name: the focus engine alone left focus on nothing here.
++        .onMoveCommand { direction in
++            touch()
++            #if DEBUG
++            qaPlayerPost("rail move \(direction) focus=\(focus ?? "nil")")
++            #endif
++            switch direction {
++            // Right drops focus off the buttons (focus reads nil): set it by name whatever it was, unless already on a category.
++            case .right: if focus?.hasPrefix("g:") != true { focus = "g:" + (store.liveGroup ?? "") }
++            case .left: if focus?.hasPrefix("c:") != true, let id = store.playing?.id { focus = "c:" + id }
++            default: break
++            }
++        }
++    }
++}
++#endif
+         // Right goes to the category list and Left back to the channels, by name: the focus engine alone left focus on nothing here.
+         .onMoveCommand { direction in
+             #if DEBUG
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index f137d0ff..78575b46 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -107,6 +107,7 @@ struct PlaybackView: View {
+                                  doubleRight: store.catalog(for: channel).map { _ in { [channel] in store.switchToNextLine(from: channel) } },
+                                  liveStep: liveListed && !liveRail ? { store.stepLive($0) } : nil,
+                                  liveSelect: liveListed && !liveRail ? { liveRail = true } : nil,
++                                 hidesControls: liveRail && liveListed,
+                                  transportBar: transportBar,
+                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
+                     .onAppear { playbackSpeed = session.player.defaultRate }
+@@ -860,6 +861,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+     var liveStep: (@MainActor (Int) -> Void)? = nil
+     /// Live TV: a centre click with the lists closed opens them. AVKit showing its bar on its own does not.
+     var liveSelect: (@MainActor () -> Void)? = nil
++    /// Live TV with the channel lists open: AVKit's own bar and menus stay away, so Left and Right belong to the lists.
++    var hidesControls = false
+     /// Told when AVKit shows or hides the transport bar, for `titleRow`.
+     var transportBar: TransportBarVisibility? = nil
+     /// The title's logo and the video's tags, over the transport bar while it shows (#758).
+@@ -916,6 +919,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         var barHiddenAtTouch = true
+         weak var player: AVPlayer?
+         @objc private func swiped(_ recognizer: UISwipeGestureRecognizer) {
++            // A live channel with a list: a swipe right opens the list (and never the player's own menu or a seek).
++            if recognizer.direction == .right, let open = onLiveSelect { open(); return }
+             guard barHiddenAtTouch else { return }
+             seek(by: recognizer.direction == .right ? 15 : -15)
+         }
+@@ -1047,7 +1052,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         context.coordinator.host?.rootView = overlay
+         context.coordinator.exit = exitWhileWaiting
+         context.coordinator.player = player
+-        context.coordinator.swipeRight.isEnabled = !live; context.coordinator.swipeLeft.isEnabled = !live
++        context.coordinator.swipeRight.isEnabled = !live || liveSelect != nil; context.coordinator.swipeLeft.isEnabled = !live
++        if controller.showsPlaybackControls == hidesControls { controller.showsPlaybackControls = !hidesControls }
+         context.coordinator.onDoubleDown = doubleDown; context.coordinator.onDoubleRight = doubleRight
+         context.coordinator.down.isEnabled = false; context.coordinator.right.isEnabled = doubleRight != nil
+         context.coordinator.onLiveStep = liveStep
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index dfdd5c90..4dc7f36b 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1782,6 +1782,36 @@ final class TVNavigationUITests: XCTestCase {
+         note("after double Menu: rail=\(now.exists) player=\(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists)")
+         XCTAssertFalse(now.exists, "The rail stayed after a double Menu")
+     }
++    /// The channel list floats over the left third and closes by itself after ten idle seconds (the user's 13:16 request).
++    /// The swipe that opens it on the remote cannot be sent from here: the centre click opens the same list.
++    func testLiveRailIsLeftThirdAndClosesAfterTenSeconds() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaPlayerReport", "http://127.0.0.1:8776"])
++        playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
++        sleep(6)
++        XCUIRemote.shared.press(.select); sleep(3)
++        let now = app.descendants(matching: .any)["live.rail.now"].firstMatch
++        XCTAssertTrue(now.waitForExistence(timeout: 5), "The channel list did not open")
++        snap(app, "rail-left-third")
++        let panel = app.descendants(matching: .any)["live.rail.panel"].firstMatch
++        let screen = app.frame
++        let rows = app.descendants(matching: .any).matching(identifier: "live.rail.channel")
++        let groups = app.descendants(matching: .any).matching(identifier: "live.rail.group")
++        var farthest: CGFloat = 0
++        for i in 0..<min(rows.count, 4) { farthest = max(farthest, rows.element(boundBy: i).frame.maxX) }
++        for i in 0..<min(groups.count, 3) { farthest = max(farthest, groups.element(boundBy: i).frame.maxX) }
++        note("screen=\(screen) panel=\(panel.frame) now=\(now.frame) farthest row/group maxX=\(farthest)")
++        XCTAssertLessThanOrEqual(farthest, screen.width / 3 + 2, "A row or category reaches past the left third")
++        XCTAssertLessThan(now.frame.minX, screen.width / 3, "The list is not on the left")
++        // Pressing keeps it open past ten seconds from the first press; idle ten seconds closes it.
++        sleep(6); XCUIRemote.shared.press(.down); sleep(6)
++        XCTAssertTrue(now.exists, "The list closed although a button was pressed 6 s ago")
++        sleep(7)
++        snap(app, "rail-after-idle")
++        XCTAssertFalse(now.exists, "The list did not close after ten idle seconds")
++        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists, "The player went away with the list")
++    }
++
+     func testLiveTVShowsAnErrorForAnUnavailablePlaylist() throws {
+         let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaLiveAdd", "http://127.0.0.1:8776/failure.m3u"])
+         XCTAssertTrue(shown("测试频道", in: app).waitForExistence(timeout: 60), "The loaded playlist (control) is missing")
+diff --git a/project.yml b/project.yml
+index ebeb8811..8f65995f 100644
+--- a/project.yml
++++ b/project.yml
+@@ -17,7 +17,7 @@ settings:
+     # https://developer.apple.com/forums/thread/802729
+     OTHER_SWIFT_FLAGS: $(inherited) -Xfrontend -disable-dynamic-actor-isolation
+     MARKETING_VERSION: '1.8.32'
+-    CURRENT_PROJECT_VERSION: '85'
++    CURRENT_PROJECT_VERSION: '86'
+     # The package build that first carried this MARKETING_VERSION: it is the version's R1, and every later build
+     # on the same base raises the R revision (Settings shows "1.8.32 R1"). Change it with MARKETING_VERSION.
+     XI_BASE_BUILD: '71'
