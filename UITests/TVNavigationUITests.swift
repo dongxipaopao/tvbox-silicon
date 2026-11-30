@@ -459,6 +459,32 @@ final class TVNavigationUITests: XCTestCase {
                       "Down never reached the downloaded episodes; focus went \(trail.joined(separator: " > "))")
     }
 
+    /// Select on the focused downloaded show card opens its episodes, and Select on an episode opens the player.
+    func testSelectOnADownloadedShowCardOpensEpisodesAndPlays() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-qaSection", "downloads", "-qaIsolatedData", "1", "-qaDownload", "qa-downloads:1:4", "-downloadsSimultaneous", "4",
+                               "-qaSubscription", "http://127.0.0.1:8776/downloads-config.json",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let remote = XCUIRemote.shared
+        if app.buttons["OK"].waitForExistence(timeout: 20) { remote.press(.select); sleep(2) }
+        XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 60), "Nothing was downloading")
+        sleep(10)
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH '2 episodes'")).firstMatch
+        remote.press(.right); sleep(1)
+        for _ in 0..<20 where !card.hasFocus { remote.press(.down); usleep(800_000) }
+        XCTAssertTrue(card.hasFocus, "Focus never reached the downloaded show card")
+        remote.press(.select); sleep(4); snap(app, "downloads-show-page")
+        let plays = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Play 第'"))
+        note("show page play buttons=\(plays.count) labels=\((0..<plays.count).map { plays.element(boundBy: $0).label })")
+        XCTAssertGreaterThanOrEqual(plays.count, 2, "Select on the show card did not list its two downloaded episodes")
+        for _ in 0..<12 where !plays.allElementsBoundByIndex.contains(where: { $0.hasFocus }) { remote.press(.down); usleep(800_000) }
+        XCTAssertTrue(plays.allElementsBoundByIndex.contains(where: { $0.hasFocus }), "Focus never reached an episode: \(focusInfo(app))")
+        remote.press(.select); sleep(8); snap(app, "downloads-episode-player")
+        let player = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch
+        XCTAssertTrue(player.exists, "Select on a downloaded episode did not open the player")
+    }
+
     /// Down from the storage card reaches a show when fewer are cached than fit in a row (#1324). It moved to the sort
     /// buttons at the right and stopped there, with no show under them; Up still goes back the same way.
     func testRemoteReachesASingleCachedShow() throws {
