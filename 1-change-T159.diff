@@ -1,0 +1,25 @@
+diff --git a/App/DiscoverDetailView.swift b/App/DiscoverDetailView.swift
+index b71ebd8d..d4b983b3 100644
+--- a/App/DiscoverDetailView.swift
++++ b/App/DiscoverDetailView.swift
+@@ -1325,6 +1325,8 @@ extension DiscoverDetailView {
+         .ignoresSafeArea()
+         .foregroundStyle(.white).preferredColorScheme(.dark)
+         .toolbar(.hidden, for: .navigationBar)
++        // A pushed page owns the whole screen: the sidebar's inset left this page 155 pt to the right of the first one.
++        .toolbar(.hidden, for: .tabBar)
+         #if DEBUG
+         // QA only: the page's own frame and safe-area insets, read by the actor-to-work layout test.
+         .overlay(alignment: .topLeading) {
+diff --git a/App/DiscoverPersonView.swift b/App/DiscoverPersonView.swift
+index 162e3066..73783f43 100644
+--- a/App/DiscoverPersonView.swift
++++ b/App/DiscoverPersonView.swift
+@@ -251,6 +251,7 @@ extension DiscoverPersonView {
+         .background(color.ignoresSafeArea())
+         .ignoresSafeArea()
+         .toolbar(.hidden, for: .navigationBar)
++        .toolbar(.hidden, for: .tabBar)
+         #if DEBUG
+         // QA only: the page's own frame and safe-area insets, read by the actor-to-work layout test.
+         .overlay(alignment: .topLeading) {
