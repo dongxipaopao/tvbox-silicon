@@ -247,14 +247,24 @@ struct LiveRail: View {
     let close: () -> Void
     @FocusState private var focus: String?
     @State private var lastTouch = Date()
+    @State private var lastFocus: String?
     /// Seconds without a press after which the lists close.
     static let idleSeconds = 10.0
 
-    private var groups: [String] {
-        var seen = Set<String>()
-        return store.liveAll.map(\.group).filter { seen.insert($0).inserted }
-    }
+    private var groups: [String] { store.liveGroups }
     private func touch() { lastTouch = Date() }
+    /// The channel the focus goes to after a group is picked or Left is pressed: the playing one when the shown list has it,
+    /// otherwise the list's first (a group the playing channel is not in).
+    private var channelTarget: String? {
+        if let id = store.playing?.id, store.liveIDs.contains(id), store.liveList.contains(where: { $0.id == id }) { return "c:" + id }
+        return store.liveList.first.map { "c:" + $0.id }
+    }
+    /// Picks a group, then puts the focus on a channel name of its list (the playing channel when it is in that group).
+    private func pick(_ name: String?) {
+        touch()
+        store.liveGroup = name
+        DispatchQueue.main.async { if let target = channelTarget { focus = target } }
+    }
 
     var body: some View {
         GeometryReader { screen in
@@ -282,11 +292,11 @@ struct LiveRail: View {
                         }.frame(width: channelColumn).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 8) {
-                                Button { touch(); store.liveGroup = nil } label: { RailLabel(text: L10n.text("All"), width: groupColumn - 44) }
+                                Button { pick(nil) } label: { RailLabel(text: L10n.text("All"), width: groupColumn - 44) }
                                     .font(.callout)
                                     .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:")
                                 ForEach(groups, id: \.self) { name in
-                                    Button { touch(); store.liveGroup = name } label: { RailLabel(text: name.isEmpty ? L10n.text("Ungrouped") : name, width: groupColumn - 44) }
+                                    Button { pick(name) } label: { RailLabel(text: name.isEmpty ? L10n.text("Ungrouped") : name, width: groupColumn - 44) }
                                         .font(.callout)
                                         .accessibilityIdentifier("live.rail.group").focused($focus, equals: "g:" + name)
                                 }
@@ -313,6 +323,14 @@ struct LiveRail: View {
         .onExitCommand(perform: close)
         .onChange(of: focus) { _, new in
             touch()
+            if let new { lastFocus = new } else {
+                // Focus read nothing (a list that was replaced under it): put it back on a name, so Menu stays with the lists.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(200))
+                    guard focus == nil else { return }
+                    if let last = lastFocus, last.hasPrefix("g:") { focus = last } else if let target = channelTarget { focus = target }
+                }
+            }
             #if DEBUG
             qaPlayerPost("rail focus=\(new ?? "nil")")
             #endif
@@ -326,7 +344,7 @@ struct LiveRail: View {
             switch direction {
             // Right drops focus off the buttons (focus reads nil): set it by name whatever it was, unless already on a category.
             case .right: if focus?.hasPrefix("g:") != true { focus = "g:" + (store.liveGroup ?? "") }
-            case .left: if focus?.hasPrefix("c:") != true, let id = store.playing?.id { focus = "c:" + id }
+            case .left: if focus?.hasPrefix("c:") != true, let target = channelTarget { focus = target }
             default: break
             }
         }

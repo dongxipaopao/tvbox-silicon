@@ -60,7 +60,7 @@ struct PlaybackView: View {
         qaPlayerPost("rail close requested")
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { liveRail = false } }
-    private var liveListed: Bool { channel.historyContext == nil && store.liveAll.contains { $0.id == channel.id } }
+    private var liveListed: Bool { channel.historyContext == nil && store.liveIDs.contains(channel.id) }
     #endif
     #if os(macOS)
     @State private var importsSubtitleFile = false

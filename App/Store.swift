@@ -55,9 +55,22 @@ import TVCore
     var importError: String?
     var notice: String?
     /// The live playlist the playing channel was picked from, and the group shown: the remote's Up and Down step through it.
-    var liveAll: [Channel] = []
-    var liveGroup: String?
-    var liveList: [Channel] { liveGroup == nil ? liveAll : liveAll.filter { $0.group == liveGroup } }
+    /// Kept as stored values, rebuilt only when the list or the group changes: `Channel.id` builds a string from the
+    /// address, so scanning a list of thousands on every view update (as a computed property did) made the player and
+    /// the lists slow on a long playlist.
+    var liveAll: [Channel] = [] {
+        didSet {
+            var seen = Set<String>()
+            liveGroups = liveAll.map(\.group).filter { seen.insert($0).inserted }
+            liveIDs = Set(liveAll.map(\.id))
+            refreshLiveList()
+        }
+    }
+    var liveGroup: String? { didSet { refreshLiveList() } }
+    private(set) var liveGroups: [String] = []
+    private(set) var liveIDs: Set<String> = []
+    private(set) var liveList: [Channel] = []
+    private func refreshLiveList() { liveList = liveGroup == nil ? liveAll : liveAll.filter { $0.group == liveGroup } }
     /// Moves the live player to the neighbouring channel of `liveList`, wrapping at both ends.
     func stepLive(_ delta: Int) {
         let list = liveList
