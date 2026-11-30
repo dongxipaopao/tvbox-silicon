@@ -96,7 +96,7 @@ struct PlaybackView: View {
                                  next: episodeAction(store.step(back: false, from: channel, session: session)), waiting: waitContent,
                                  info: $showsPlaybackInfo,
                                  speed: playbackSpeed, setSpeed: { playbackSpeed = $0; session.setSpeed($0) }, fills: $fillsScreen,
-                                 external: session.externalSubtitles, ownSubtitles: session.hasOwnSubtitles, skip: session.skipOffer, skipSource: { session.skipSourceSegment() },
+                                 external: session.externalSubtitles, ownSubtitles: session.hasOwnSubtitles, chooseSubtitle: { session.chooseNativeSubtitle($0, in: $1) }, skip: session.skipOffer, skipSource: { session.skipSourceSegment() },
                                  skipping: session.canSkip ? session.skipSettings : nil, setSkipping: { session.applySkipSettings($0) },
                                  markSkip: { session.markSkip(intro: $0) },
                                  chapters: session.chapters,
@@ -850,6 +850,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
     var external: ExternalSubtitles? = nil
     /// The item has subtitle tracks of its own: Subtitle Files says where they are (#1524).
     var ownSubtitles = false
+    /// The viewer picked a track (or Off) in AVKit's own Subtitles menu: an external file stops and the choice is remembered.
+    var chooseSubtitle: ((AVMediaSelectionOption?, AVMediaSelectionGroup) -> Void)?
     /// The source's opening or ending credits playing now, offered as AVKit's Skip button (#256).
     var skip: PlaybackSkip? = nil
     var skipSource: @MainActor () -> Void = {}
@@ -892,7 +894,14 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         var host: UIHostingController<AnyView>?; var listed = ""
         var exit: (() -> Void)?
         var subtitles: SubtitleCues?
+        var chooseSubtitle: ((AVMediaSelectionOption?, AVMediaSelectionGroup) -> Void)?
         var transportBar: TransportBarVisibility?
+        #if os(tvOS)
+        func playerViewController(_ playerViewController: AVPlayerViewController, didSelect mediaSelectionOption: AVMediaSelectionOption?,
+                                  in mediaSelectionGroup: AVMediaSelectionGroup) {
+            chooseSubtitle?(mediaSelectionOption, mediaSelectionGroup)
+        }
+        #endif
         func playerViewController(_ controller: AVPlayerViewController, willTransitionToVisibilityOfTransportBar visible: Bool,
                                   with coordinator: AVPlayerViewControllerAnimationCoordinator) {
             transportBar?.visible = visible
@@ -1072,6 +1081,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         if controller.videoGravity != gravity { controller.videoGravity = gravity }
         context.coordinator.host?.rootView = overlay
         context.coordinator.exit = exitWhileWaiting
+        context.coordinator.chooseSubtitle = chooseSubtitle
         context.coordinator.player = player
         context.coordinator.swipeRight.isEnabled = !live || liveSelect != nil; context.coordinator.swipeLeft.isEnabled = !live
         if controller.showsPlaybackControls == hidesControls { controller.showsPlaybackControls = !hidesControls }
@@ -1216,6 +1226,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         }
         // The video's own subtitles are in AVKit's Subtitles menu, not here: looking here, people took them for missing (#1524).
         var children: [UIMenuElement] = [UIMenu(title: ownSubtitles ? L10n.text(Self.ownSubtitlesNote) : "", options: .displayInline, children: files)]
+        if !ownSubtitles { children.append(UIAction(title: L10n.text(Self.noOwnSubtitlesNote), attributes: [.disabled]) { _ in }) }
         children.append(UIAction(title: L10n.text("Add Subtitles from Address…"), image: UIImage(systemName: "link")) { [weak presenter] _ in
             if let presenter { askAddress(external, from: presenter) }
         })
@@ -1246,6 +1257,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         return UIMenu(title: L10n.text("Subtitle Files"), image: UIImage(systemName: external.selected == nil ? "doc.text" : "doc.text.fill"), children: children)
     }
 
+    static let noOwnSubtitlesNote = "The player found no subtitle tracks inside this video."
     static let ownSubtitlesNote = "The video's own subtitles are under the speech bubble button."
 
     /// Asks for a subtitle file's address (an SRT, WebVTT or ASS file, or a ZIP archive). The text field takes the

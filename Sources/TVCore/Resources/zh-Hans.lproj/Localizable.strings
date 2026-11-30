@@ -2304,3 +2304,4 @@
 "Delete the group %@ and its %lld channels?" = "删除分组“%@”及其中的 %lld 个频道?";
 "It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "只在本机隐藏,不会修改订阅源;订阅刷新后也不会回来。可在直播列表页点“恢复已删除的频道”找回。";
 "Restore Deleted Channels" = "恢复已删除的频道";
+"The player found no subtitle tracks inside this video." = "播放器没有在这个视频里找到内封字幕轨。";

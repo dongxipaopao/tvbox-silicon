@@ -824,6 +824,14 @@ import IOKit.pwr_mgt
         SubtitleChoice.save(subtitleChoice)
     }
 
+    /// AVKit's own Subtitles menu (tvOS) reported a pick: a subtitle track or Off is remembered and an external file steps aside;
+    /// the Audio group's picks come through the same call and are left alone.
+    func chooseNativeSubtitle(_ option: AVMediaSelectionOption?, in group: AVMediaSelectionGroup) {
+        guard group.options.contains(where: { $0.mediaType == .subtitle || $0.mediaType == .closedCaption }) else { return }
+        choseSubtitle(option)
+        externalSubtitles.nativeChosen()
+    }
+
     /// Picks the remembered track in an item that is ready, once the system has made its own choice.
     /// Returns whether it found the track there.
     @discardableResult

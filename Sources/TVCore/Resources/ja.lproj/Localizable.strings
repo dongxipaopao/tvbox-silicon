@@ -2304,3 +2304,4 @@
 "Delete the group %@ and its %lld channels?" = "グループ「%@」と %lld 件のチャンネルを削除しますか?";
 "It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "このデバイスでのみ非表示になります。プレイリストは変更されず、更新後も非表示のままです。";
 "Restore Deleted Channels" = "削除したチャンネルを元に戻す";
+"The player found no subtitle tracks inside this video." = "このビデオに字幕トラックは見つかりませんでした。";

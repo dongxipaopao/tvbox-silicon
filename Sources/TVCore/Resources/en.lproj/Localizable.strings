@@ -2304,3 +2304,4 @@
 "Delete the group %@ and its %lld channels?" = "Delete the group %@ and its %lld channels?";
 "It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes.";
 "Restore Deleted Channels" = "Restore Deleted Channels";
+"The player found no subtitle tracks inside this video." = "The player found no subtitle tracks inside this video.";
