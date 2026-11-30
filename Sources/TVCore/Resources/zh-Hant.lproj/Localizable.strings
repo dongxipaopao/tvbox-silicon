@@ -2163,6 +2163,9 @@
 "Copy Subscriptions from “%@”" = "複製「%@」的訂閱";
 "Copied %lld subscriptions." = "已複製 %lld 個訂閱。";
 "Nothing new to copy." = "沒有可複製的新訂閱。";
+"Copy To" = "複製到";
+"Copied to “%@”." = "已複製到「%@」。";
+"Already in “%@”." = "「%@」已有這個訂閱。";
 "Delete Profile" = "刪除使用者";
 "Delete “%@”?" = "要刪除「%@」嗎？";
 "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "它的訂閱、收藏、繼續觀看和搜尋記錄會從這部裝置上刪除。";

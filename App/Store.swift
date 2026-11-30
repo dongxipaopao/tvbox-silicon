@@ -343,14 +343,9 @@ import TVCore
         music.library.use(file: profileFolder.map { $0.appending(path: "music-library.json") } ?? MusicLibrary.mainFile)
     }
 
-    /// Copies the subscriptions of one profile into another (the open one reloads at once).
-    func copySubscriptions(from source: Profile, to target: Profile) -> Int {
-        let added = Profiles.shared.copySubscriptions(from: source, to: target)
-        if added > 0, target.id == profile.id {
-            loadSubscriptions(resetting: true)
-            Task { await restoreSubscription() }
-        }
-        return added
+    /// Copies one subscription of the open profile into another profile (the original stays).
+    func copySubscription(_ entry: SubscriptionEntry, to target: Profile) -> Bool {
+        Profiles.shared.copySubscription(entry, from: profile, to: target)
     }
 
     /// Opens another profile's library in place of this one. What plays stops first, so its place is saved to the

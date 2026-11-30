@@ -114,3 +114,15 @@ import Testing
     #expect(list(.main) == ["https://a.example/1", "https://a.example/2"])
     #expect(profiles.copySubscriptions(from: .main, to: kid) == 0 && profiles.copySubscriptions(from: kid, to: kid) == 0)
 }
+
+@Test @MainActor func copyingOneSubscriptionKeepsTheOriginalAndSkipsDuplicates() throws {
+    let sandbox = Sandbox(), profiles = sandbox.profiles()
+    defer { sandbox.clean(profiles) }
+    let kid = profiles.add(named: "Kid")
+    let entry = SubscriptionEntry(address: "https://a.example/1", name: "One")
+    #expect(profiles.copySubscription(entry, from: .main, to: kid))
+    #expect(!profiles.copySubscription(entry, from: .main, to: kid))
+    #expect(!profiles.copySubscription(entry, from: kid, to: kid))
+    let saved = profiles.defaults(for: kid).data(forKey: "subscriptions").flatMap { try? JSONDecoder().decode([SubscriptionEntry].self, from: $0) }
+    #expect(saved == [entry])
+}

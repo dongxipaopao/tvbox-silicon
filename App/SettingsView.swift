@@ -513,6 +513,8 @@ struct FormSettingsView: View {
     @Environment(Store.self) private var store
     @Environment(Updates.self) private var updates
     @State private var cloudSummary = ""
+    @State private var copyNotice: String?
+    @State private var removingSubscription: SubscriptionEntry?
     @State private var bilibiliSummary = ""
     @State private var douyinSummary = ""
     /// The recommended sources that take a sign-in, each with its row's subtitle.
@@ -543,6 +545,7 @@ struct FormSettingsView: View {
     @State private var editingSources = false
     /// A subscription its menu asked to remove, waiting for the confirmation.
     @State private var removingSubscription: SubscriptionEntry?
+    @State private var copyNotice: String?
     /// A source list, LX Music source or live plugin its menu asked to remove, waiting for the confirmation.
     @State private var removingExtra: SubscriptionExtra?
     @State private var searchQuery = ""
@@ -602,6 +605,17 @@ struct FormSettingsView: View {
                             Label(L10n.text(entry.enabled ? "Turn Off" : "Turn On"), systemImage: entry.enabled ? "pause.circle" : "play.circle")
                         }
                         .disabled(store.importing)
+                        // Into another profile's list; the original stays (one entry, not the whole list).
+                        if Profiles.shared.all.count > 1 {
+                            Menu {
+                                ForEach(Profiles.shared.all.filter { $0.id != store.profile.id }) { other in
+                                    Button(other.title) {
+                                        copyNotice = store.copySubscription(entry, to: other)
+                                            ? L10n.text("Copied to “%@”.", other.title) : L10n.text("Already in “%@”.", other.title)
+                                    }
+                                }
+                            } label: { Label(L10n.text("Copy To"), systemImage: "square.on.square") }
+                        }
                         // Red, icon too: the form's accent would draw the trash in blue beside a red title.
                         Button(role: .destructive) { removingSubscription = entry } label: { Label(L10n.text("Remove"), systemImage: "trash") }
                             .tint(.red)
@@ -979,6 +993,9 @@ struct FormSettingsView: View {
         .sheet(isPresented: $editingSources) { HiddenSourcesEditor() }
         // An alert rather than a dialog: a dialog on the row never appeared after a swipe, and on the page it pointed
         // at the top of Settings.
+        .alert(copyNotice ?? "", isPresented: Binding(get: { copyNotice != nil }, set: { if !$0 { copyNotice = nil } })) {
+            Button(L10n.text("OK"), role: .cancel) {}
+        }
         .alert(L10n.text("Remove “%@”", removingSubscription?.title ?? ""),
                isPresented: Binding(get: { removingSubscription != nil }, set: { if !$0 { removingSubscription = nil } }),
                presenting: removingSubscription) { entry in
@@ -2348,6 +2365,12 @@ struct TVSettingsView: View {
                 TVSettingsLink(title: L10n.text("Open Source Licenses")) { LicensesView() }
             }
         }
+        .alert(copyNotice ?? "", isPresented: Binding(get: { copyNotice != nil }, set: { if !$0 { copyNotice = nil } })) {
+            Button(L10n.text("OK"), role: .cancel) {}
+        }
+        .confirmationDialog(L10n.text("Remove"), isPresented: Binding(get: { removingSubscription != nil }, set: { if !$0 { removingSubscription = nil } })) {
+            Button(L10n.text("Remove"), role: .destructive) { if let removingSubscription { store.removeSubscription(removingSubscription) } }
+        }
         .tabTitle(L10n.text("Settings"))
         // Refreshed whenever Settings reappears, so a sign-in on the account page shows here.
         .onAppear { bilibiliSummary = BilibiliAccount.load().summary; douyinSummary = DouyinAccount.load().summary; sourceSignIns = SourceSignIn.all.map { ($0, SourceAccount.load($0.id).summary) }; cloudSummary = CloudProvider.summary() }
@@ -2371,6 +2394,26 @@ struct TVSettingsView: View {
             ForEach(store.subscriptions) { entry in
                 let failed = store.subscriptionErrors[entry.address] != nil
                 TVSettingsLink(title: entry.title, value: store.subscriptionValue(entry), warning: failed) { TVSubscriptionPage(entry: entry) }
+                    // Long press: on or off, copy into another profile (the original stays), remove.
+                    .contextMenu {
+                        Button {
+                            Task { await store.setSubscription(entry, enabled: !entry.enabled) }
+                        } label: {
+                            Label(L10n.text(entry.enabled ? "Turn Off" : "Turn On"), systemImage: entry.enabled ? "pause.circle" : "play.circle")
+                        }
+                        .disabled(store.importing)
+                        if Profiles.shared.all.count > 1 {
+                            Menu {
+                                ForEach(Profiles.shared.all.filter { $0.id != store.profile.id }) { other in
+                                    Button(other.title) {
+                                        copyNotice = store.copySubscription(entry, to: other)
+                                            ? L10n.text("Copied to “%@”.", other.title) : L10n.text("Already in “%@”.", other.title)
+                                    }
+                                }
+                            } label: { Label(L10n.text("Copy To"), systemImage: "square.on.square") }
+                        }
+                        Button(role: .destructive) { removingSubscription = entry } label: { Label(L10n.text("Remove"), systemImage: "trash") }
+                    }
             }
             TVSettingsLink(title: L10n.text("Add Subscription")) { TVAddSubscriptionPage() }
             if store.subscriptions.count + SubscriptionExtra.all(store).count > 1 {
@@ -2823,7 +2866,6 @@ struct ProfilesView: View {
     @State private var unlocking: Profile?
     @State private var settingPIN: Profile?
     @State private var wrongPIN = false
-    @State private var copyResult: String?
 
     var body: some View {
         SettingsPage(title: L10n.text("Profiles"), symbol: "person.2") {
@@ -2832,14 +2874,6 @@ struct ProfilesView: View {
                     row(profile)
                         .contextMenu {
                             Button { name = profile.name; renaming = profile } label: { Label(L10n.text("Rename Profile"), systemImage: "pencil") }
-                            ForEach(profiles.all.filter { $0.id != profile.id }) { other in
-                                Button {
-                                    let added = store.copySubscriptions(from: other, to: profile)
-                                    copyResult = added > 0 ? L10n.text("Copied %lld subscriptions.", added) : L10n.text("Nothing new to copy.")
-                                } label: {
-                                    Label(L10n.text("Copy Subscriptions from “%@”", other.title), systemImage: "square.and.arrow.down.on.square")
-                                }
-                            }
                             if !profile.isMain {
                                 Button { pin = ""; settingPIN = profile } label: {
                                     Label(L10n.text(profile.hasPIN ? "Change Password" : "Set Password"), systemImage: "lock")
@@ -2873,9 +2907,6 @@ struct ProfilesView: View {
                     if target.accepts(pin) { store.openProfile(target) } else { wrongPIN = true }
                 }
             }
-        }
-        .alert(copyResult ?? "", isPresented: Binding(get: { copyResult != nil }, set: { if !$0 { copyResult = nil } })) {
-            Button(L10n.text("OK"), role: .cancel) {}
         }
         .alert(L10n.text("Wrong password."), isPresented: $wrongPIN) { Button(L10n.text("OK"), role: .cancel) {} }
         .alert(L10n.text("Set Password"), isPresented: Binding(get: { settingPIN != nil }, set: { if !$0 { settingPIN = nil } })) {

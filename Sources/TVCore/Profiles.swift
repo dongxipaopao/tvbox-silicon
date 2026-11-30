@@ -168,6 +168,18 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
         return added.count
     }
 
+    /// Adds one subscription of `source` to `target`, at the end of its list, unless the same address is already there.
+    /// The original stays where it is. Returns whether it was added.
+    @discardableResult public func copySubscription(_ entry: SubscriptionEntry, from source: Profile, to target: Profile) -> Bool {
+        guard source.id != target.id, all.contains(where: { $0.id == source.id }), all.contains(where: { $0.id == target.id }) else { return false }
+        let store = defaults(for: target)
+        var kept = store.data(forKey: "subscriptions").flatMap { try? JSONDecoder().decode([SubscriptionEntry].self, from: $0) } ?? []
+        guard !kept.contains(where: { $0.address == entry.address }) else { return false }
+        kept.append(entry)
+        store.set(try? JSONEncoder().encode(kept), forKey: "subscriptions")
+        return true
+    }
+
     private func save() {
         defaults.set(try? JSONEncoder().encode(all), forKey: Self.listKey)
     }
