@@ -332,18 +332,3 @@ struct LiveRail: View {
     }
 }
 #endif
-        // Right goes to the category list and Left back to the channels, by name: the focus engine alone left focus on nothing here.
-        .onMoveCommand { direction in
-            #if DEBUG
-            qaPlayerPost("rail move \(direction) focus=\(focus ?? "nil")")
-            #endif
-            switch direction {
-            // Right drops focus off the buttons (focus reads nil): set it by name whatever it was, unless already on a category.
-            case .right: if focus?.hasPrefix("g:") != true { focus = "g:" + (store.liveGroup ?? "") }
-            case .left: if focus?.hasPrefix("c:") != true, let id = store.playing?.id { focus = "c:" + id }
-            default: break
-            }
-        }
-    }
-}
-#endif
