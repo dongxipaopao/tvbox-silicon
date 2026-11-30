@@ -107,7 +107,7 @@ struct PlaybackView: View {
                                  doubleRight: store.catalog(for: channel).map { _ in { [channel] in store.switchToNextLine(from: channel) } },
                                  liveStep: liveListed && !liveRail ? { store.stepLive($0) } : nil,
                                  liveSelect: liveListed && !liveRail ? { liveRail = true } : nil,
-                                 hidesControls: liveRail && liveListed,
+                                 hidesControls: liveListed,
                                  transportBar: transportBar,
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
                     .onAppear { playbackSpeed = session.player.defaultRate }
@@ -861,7 +861,10 @@ private struct NativePlayerView: UIViewControllerRepresentable {
     var liveStep: (@MainActor (Int) -> Void)? = nil
     /// Live TV: a centre click with the lists closed opens them. AVKit showing its bar on its own does not.
     var liveSelect: (@MainActor () -> Void)? = nil
-    /// Live TV with the channel lists open: AVKit's own bar and menus stay away, so Left and Right belong to the lists.
+    /// Live TV from a known playlist: AVKit's own bar and menus stay away. With the bar on, its hidden
+    /// show-on-Select handling and its focused controls take the centre press before any gesture recognizer sees it
+    /// (QA: Select never reached `selectTap`), so a live channel list could not open; with it off, Select, Up, Down and
+    /// the swipes all belong to the player's own recognizers (`liveSelect`, `liveStep`).
     var hidesControls = false
     /// Told when AVKit shows or hides the transport bar, for `titleRow`.
     var transportBar: TransportBarVisibility? = nil
