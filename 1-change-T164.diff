@@ -1,0 +1,24 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index a0c121e5..6c07d4ca 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1802,7 +1802,18 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertTrue(work.waitForExistence(timeout: 60), "The actor's page did not open")
+         sleep(3); geomNote(app, "actor-first"); snap(app, "depth1-actor")
+         enterContent(app)
+-        XCTAssertTrue(focusId(app, "discover.person.work.movie:9002"), "Focus never reached the work: \(focusInfo(app))")
++        // Steer by the focused card's number: Down enters the grid at any card, so walk back to the first one (6 per row).
++        var trail: [String] = []
++        for _ in 0..<30 {
++            let info = focusInfo(app)
++            if info.contains("id=discover.person.work.movie:9002") { break }
++            trail.append(info)
++            if let r = info.range(of: "movie:90"), let current = Int(info[r.upperBound...].prefix(2)), current > 2 {
++                XCUIRemote.shared.press(current - 2 >= 6 ? .up : .left)
++            } else { XCUIRemote.shared.press(.down) }
++            sleep(1)
++        }
++        XCTAssertTrue(focusInfo(app).contains("id=discover.person.work.movie:9002"), "Focus never reached the work: \(focusInfo(app)) trail=\(trail.suffix(6))")
+         XCUIRemote.shared.press(.select)
+         let overview = app.descendants(matching: .any)["discover.detail.favorite"]
+         XCTAssertTrue(overview.waitForExistence(timeout: 30), "The work's page did not open")
