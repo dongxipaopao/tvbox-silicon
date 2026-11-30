@@ -895,7 +895,7 @@ final class TVNavigationUITests: XCTestCase {
         sleep(20)
         snap(app, "cross-source-cancel-after")
         let counts = serverCounts()
-        note("counts xsb2=\(counts["/xsb2"] ?? 0) missing=\(counts["/missing.mp4"] ?? 0) clip=\(counts["/clip.mp4"] ?? 0); waiting=\(waiting.exists)")
+        note("counts xsa2=\(counts["/xsa2"] ?? 0) missing=\(counts["/missing.mp4"] ?? 0) clip=\(counts["/clip.mp4"] ?? 0); waiting=\(waiting.exists)")
         XCTAssertGreaterThan(counts["/missing.mp4"] ?? 0, 0, "The first source's file was never tried: \(counts)")
         XCTAssertEqual(counts["/clip.mp4"] ?? 0, 0, "A late answer started playing after the viewer left: \(counts)")
         XCTAssertFalse(waiting.exists, "The player came back after the viewer left")

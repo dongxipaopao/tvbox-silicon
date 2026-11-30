@@ -92,15 +92,15 @@ class Spider(Spider):
             if 'ids' in q:
                 return self.send({'list':[{'vod_id':'cand1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png','vod_play_from':'夸克原画#0101$$$夸克智#0101','vod_play_url':files+'$$$'+files}]})
             return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'cand1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png'}]})
-        # Cross-source failover: two sources both have QA Title One episode 4; the first one's file is a 404, the second's
-        # plays. xs2 is the same with a second source that answers its play request only after 10 s (too late to matter
+        # Cross-source failover: two sources both have QA Title One episode 4; the source the page picks first (the later one
+        # in the list, observed in run 46355807845) has a 404 file, the other plays. xs2: the other source answers its play request only after 10 s (too late to matter
         # once the viewer left).
         if path == '/xs-config.json': return self.send({'sites': [{'key':'qa-xsa','name':'跨源甲 / A','type':4,'api':base+'/xsa'},{'key':'qa-xsb','name':'跨源乙 / B','type':4,'api':base+'/xsb'}], 'lives': []})
-        if path == '/xs2-config.json': return self.send({'sites': [{'key':'qa-xsa','name':'跨源甲 / A','type':4,'api':base+'/xsa'},{'key':'qa-xsb','name':'跨源乙 / B','type':4,'api':base+'/xsb2'}], 'lives': []})
-        if path in ['/xsa','/xsb','/xsb2']:
+        if path == '/xs2-config.json': return self.send({'sites': [{'key':'qa-xsa','name':'跨源甲 / A','type':4,'api':base+'/xsa2'},{'key':'qa-xsb','name':'跨源乙 / B','type':4,'api':base+'/xsb'}], 'lives': []})
+        if path in ['/xsa','/xsb','/xsa2']:
             if 'play' in q:
-                if path == '/xsb2': time.sleep(10)
-                return self.send({'parse':0,'url':base+('/missing.mp4' if path == '/xsa' else '/clip.mp4?xs=b')})
+                if path == '/xsa2': time.sleep(10)
+                return self.send({'parse':0,'url':base+('/missing.mp4' if path == '/xsb' else '/clip.mp4?xs=a')})
             if 'ids' in q:
                 return self.send({'list':[{'vod_id':'xs1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png','vod_play_from':'唯一线路','vod_play_url':'第04集$xs-ep4'}]})
             return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'xs1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png'}]})
