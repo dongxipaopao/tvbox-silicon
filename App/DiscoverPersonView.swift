@@ -251,6 +251,7 @@ extension DiscoverPersonView {
         .background(color.ignoresSafeArea())
         .ignoresSafeArea()
         .toolbar(.hidden, for: .navigationBar)
+        .toolbar(.hidden, for: .tabBar)
         #if DEBUG
         // QA only: the page's own frame and safe-area insets, read by the actor-to-work layout test.
         .overlay(alignment: .topLeading) {
