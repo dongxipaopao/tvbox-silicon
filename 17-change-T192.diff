@@ -1,0 +1,305 @@
+diff --git a/App/SettingsView.swift b/App/SettingsView.swift
+index fe4192c4..982149ec 100644
+--- a/App/SettingsView.swift
++++ b/App/SettingsView.swift
+@@ -2819,6 +2819,10 @@ struct ProfilesView: View {
+     @State private var renaming: Profile?
+     @State private var removing: Profile?
+     @State private var name = ""
++    @State private var pin = ""
++    @State private var unlocking: Profile?
++    @State private var settingPIN: Profile?
++    @State private var wrongPIN = false
+ 
+     var body: some View {
+         SettingsPage(title: L10n.text("Profiles"), symbol: "person.2") {
+@@ -2828,6 +2832,12 @@ struct ProfilesView: View {
+                         .contextMenu {
+                             Button { name = profile.name; renaming = profile } label: { Label(L10n.text("Rename Profile"), systemImage: "pencil") }
+                             if !profile.isMain {
++                                Button { pin = ""; settingPIN = profile } label: {
++                                    Label(L10n.text(profile.hasPIN ? "Change Password" : "Set Password"), systemImage: "lock")
++                                }
++                                if profile.hasPIN {
++                                    Button { profiles.setPIN(nil, for: profile) } label: { Label(L10n.text("Remove Password"), systemImage: "lock.open") }
++                                }
+                                 Button(role: .destructive) { removing = profile } label: { Label(L10n.text("Delete Profile"), systemImage: "trash") }
+                                     .disabled(profile.id == store.profile.id)
+                             }
+@@ -2840,8 +2850,28 @@ struct ProfilesView: View {
+         }
+         .alert(L10n.text("Add Profile"), isPresented: $adding) {
+             TextField(L10n.text("Name"), text: $name)
++            pinField(L10n.text("Password (4 digits, optional)"))
+             Button(L10n.text("Cancel"), role: .cancel) {}
+-            Button(L10n.text("Add")) { profiles.add(named: name) }
++            Button(L10n.text("Add")) { profiles.add(named: name, pin: Profile.isValidPIN(pin) ? pin : nil) }
++        } message: {
++            Text(L10n.text("A password is four digits. Leave it empty for none."))
++        }
++        .alert(L10n.text("Enter Password"), isPresented: Binding(get: { unlocking != nil }, set: { if !$0 { unlocking = nil } })) {
++            pinField(L10n.text("Password"))
++            Button(L10n.text("Cancel"), role: .cancel) {}
++            Button(L10n.text("Unlock")) {
++                if let target = unlocking {
++                    if target.accepts(pin) { store.openProfile(target) } else { wrongPIN = true }
++                }
++            }
++        }
++        .alert(L10n.text("Wrong password."), isPresented: $wrongPIN) { Button(L10n.text("OK"), role: .cancel) {} }
++        .alert(L10n.text("Set Password"), isPresented: Binding(get: { settingPIN != nil }, set: { if !$0 { settingPIN = nil } })) {
++            pinField(L10n.text("Password (4 digits, optional)"))
++            Button(L10n.text("Cancel"), role: .cancel) {}
++            Button(L10n.text("Save")) { if let settingPIN { profiles.setPIN(pin.isEmpty ? nil : pin, for: settingPIN) } }
++        } message: {
++            Text(L10n.text("A password is four digits. Leave it empty for none."))
+         }
+         .alert(L10n.text("Rename Profile"), isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
+             TextField(L10n.text("Name"), text: $name)
+@@ -2856,10 +2886,20 @@ struct ProfilesView: View {
+         }
+     }
+ 
+-    /// Selecting a row opens that profile; the open one has the checkmark.
++    /// A password box that keeps only digits, at most four.
++    @ViewBuilder private func pinField(_ title: String) -> some View {
++        SecureField(title, text: Binding(get: { pin }, set: { pin = String($0.filter { $0.isASCII && $0.isNumber }.prefix(4)) }))
++            #if os(iOS)
++            .keyboardType(.numberPad)
++            #endif
++    }
++
++    /// Selecting a row opens that profile; the open one has the checkmark. One with a password asks for it first.
+     private func row(_ profile: Profile) -> some View {
+         let open = profile.id == store.profile.id
+-        return Button { store.openProfile(profile) } label: {
++        return Button {
++            if profile.hasPIN && !open { pin = ""; unlocking = profile } else { store.openProfile(profile) }
++        } label: {
+             #if os(tvOS)
+             TVSettingsRowLabel(title: profile.title) {
+                 Image(systemName: "checkmark").font(.system(size: 26, weight: .semibold)).opacity(open ? 1 : 0)
+diff --git a/App/Store.swift b/App/Store.swift
+index dcbb6fbd..a46f1bc2 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -338,8 +338,8 @@ import TVCore
+ 
+     /// Opens another profile's library in place of this one. What plays stops first, so its place is saved to the
+     /// profile it belongs to; RootView is rebuilt for the new profile, so no page of the last one stays on screen.
+-    func openProfile(_ target: Profile) {
+-        guard target.id != profile.id, switchesProfiles else { return }
++    func openProfile(_ target: Profile, forced: Bool = false) {
++        guard target.id != profile.id, forced || switchesProfiles else { return }
+         music.stop()
+         playing = nil
+         cancelEpisodeSelection(); cancelResume()
+diff --git a/App/TVBoxApp.swift b/App/TVBoxApp.swift
+index e5ecf62a..5daf60d1 100644
+--- a/App/TVBoxApp.swift
++++ b/App/TVBoxApp.swift
+@@ -3,6 +3,7 @@ import TVCore
+ 
+ @main struct TVBoxApp: App {
+     @Environment(\.scenePhase) private var scenePhase
++    @State private var leftPasswordProfile = false
+     #if os(iOS) || os(tvOS)
+     @State private var store = Store.shared
+     #else
+@@ -121,6 +122,13 @@ import TVCore
+                     if phase == .active { Task { await AccountStore.shared.markActiveDay() } }
+                 }
+                 .onChange(of: scenePhase) { _, phase in
++                    // A profile with a password does not outlast leaving the app: the next time it is open, the main
++                    // profile is. Music keeps playing in the background until then.
++                    if phase == .background, store.profile.hasPIN { leftPasswordProfile = true }
++                    if phase == .active, leftPasswordProfile {
++                        leftPasswordProfile = false
++                        if store.profile.hasPIN { store.openProfile(.main, forced: true) }
++                    }
+                     if phase == .background {
+                         Task { _ = await Diagnostics.shared.snapshot(); ErrorReports.shared.save() }
+                         store.cloudSync?.flushPending()
+diff --git a/Sources/TVCore/Profiles.swift b/Sources/TVCore/Profiles.swift
+index 56b7e33e..b6610392 100644
+--- a/Sources/TVCore/Profiles.swift
++++ b/Sources/TVCore/Profiles.swift
+@@ -1,3 +1,4 @@
++import CryptoKit
+ import Foundation
+ import Observation
+ 
+@@ -10,11 +11,21 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
+     public let id: String
+     /// Empty shows the default title.
+     public var name: String
++    /// A four-digit password kept as a salted hash, never the digits; nil for no password. The main profile has none.
++    public var pinHash: String?
++    public var pinSalt: String?
+ 
+     public init(id: String = UUID().uuidString, name: String) {
+         self.id = id; self.name = name
+     }
+ 
++    public var hasPIN: Bool { !isMain && pinHash != nil && pinSalt != nil }
++    public static func isValidPIN(_ pin: String) -> Bool { pin.count == 4 && pin.allSatisfy { $0.isASCII && $0.isNumber } }
++    static func hash(_ pin: String, salt: String) -> String {
++        SHA256.hash(data: Data((salt + ":" + pin).utf8)).map { String(format: "%02x", $0) }.joined()
++    }
++    public func accepts(_ pin: String) -> Bool { hasPIN && pinHash == Self.hash(pin, salt: pinSalt ?? "") }
++
+     public var isMain: Bool { id == Self.mainID }
+     public var title: String {
+         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+@@ -50,6 +61,11 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
+         let current = defaults.string(forKey: Self.currentKey)
+         all = list
+         currentID = list.contains { $0.id == current } ? current ?? Profile.mainID : Profile.mainID
++        // A profile with a password is never reopened by a launch: the app starts in the main profile.
++        if let open = list.first(where: { $0.id == currentID }), open.hasPIN {
++            currentID = Profile.mainID
++            defaults.set(Profile.mainID, forKey: Self.currentKey)
++        }
+     }
+ 
+     public var current: Profile { all.first { $0.id == currentID } ?? all[0] }
+@@ -72,13 +88,30 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
+         profile.isMain ? nil : root.appending(path: profile.id, directoryHint: .isDirectory)
+     }
+ 
+-    @discardableResult public func add(named name: String) -> Profile {
+-        let profile = Profile(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
++    @discardableResult public func add(named name: String, pin: String? = nil) -> Profile {
++        var profile = Profile(name: name.trimmingCharacters(in: .whitespacesAndNewlines))
++        if let pin, Profile.isValidPIN(pin) { Self.apply(pin, to: &profile) }
+         all.append(profile)
+         save()
+         return profile
+     }
+ 
++    private static func apply(_ pin: String?, to profile: inout Profile) {
++        guard let pin, !profile.isMain, Profile.isValidPIN(pin) else { profile.pinHash = nil; profile.pinSalt = nil; return }
++        let salt = UUID().uuidString
++        profile.pinSalt = salt
++        profile.pinHash = Profile.hash(pin, salt: salt)
++    }
++
++    /// Sets a four-digit password on a profile other than the main one; nil removes it. Anything but four digits is refused.
++    @discardableResult public func setPIN(_ pin: String?, for profile: Profile) -> Bool {
++        guard !profile.isMain, let index = all.firstIndex(where: { $0.id == profile.id }) else { return false }
++        if let pin, !Profile.isValidPIN(pin) { return false }
++        Self.apply(pin, to: &all[index])
++        save()
++        return true
++    }
++
+     public func rename(_ profile: Profile, to name: String) {
+         guard let index = all.firstIndex(where: { $0.id == profile.id }) else { return }
+         all[index].name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 710e3d44..eeff7991 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2152,6 +2152,14 @@
+ "Profile" = "Profile";
+ "Add Profile" = "Add Profile";
+ "Rename Profile" = "Rename Profile";
++"Set Password" = "Set Password";
++"Change Password" = "Change Password";
++"Remove Password" = "Remove Password";
++"Password (4 digits, optional)" = "Password (4 digits, optional)";
++"A password is four digits. Leave it empty for none." = "A password is four digits. Leave it empty for none.";
++"Enter Password" = "Enter Password";
++"Unlock" = "Unlock";
++"Wrong password." = "Wrong password.";
+ "Delete Profile" = "Delete Profile";
+ "Delete “%@”?" = "Delete “%@”?";
+ "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "Its subscriptions, favorites, Continue Watching and search history are deleted from this device.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index aadbc5a9..241cdccd 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2152,6 +2152,14 @@
+ "Profile" = "プロフィール";
+ "Add Profile" = "プロフィールを追加";
+ "Rename Profile" = "プロフィール名を変更";
++"Set Password" = "パスワードを設定";
++"Change Password" = "パスワードを変更";
++"Remove Password" = "パスワードを削除";
++"Password (4 digits, optional)" = "パスワード(4桁の数字、任意)";
++"A password is four digits. Leave it empty for none." = "パスワードは4桁の数字です。空欄なら設定しません。";
++"Enter Password" = "パスワードを入力";
++"Unlock" = "ロック解除";
++"Wrong password." = "パスワードが違います。";
+ "Delete Profile" = "プロフィールを削除";
+ "Delete “%@”?" = "「%@」を削除しますか？";
+ "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "このプロフィールのサブスクリプション、お気に入り、視聴中の作品、検索履歴がこのデバイスから削除されます。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 9f8b1597..f30ec2e8 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2152,6 +2152,14 @@
+ "Profile" = "用户";
+ "Add Profile" = "添加用户";
+ "Rename Profile" = "重命名用户";
++"Set Password" = "设置密码";
++"Change Password" = "修改密码";
++"Remove Password" = "移除密码";
++"Password (4 digits, optional)" = "密码(4位数字,可选)";
++"A password is four digits. Leave it empty for none." = "密码为4位数字,留空则不设密码。";
++"Enter Password" = "输入密码";
++"Unlock" = "解锁";
++"Wrong password." = "密码错误。";
+ "Delete Profile" = "删除用户";
+ "Delete “%@”?" = "要删除“%@”吗？";
+ "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "它的订阅、收藏、继续观看和搜索记录会从这台设备上删除。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index c931c711..52a84ffe 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2152,6 +2152,14 @@
+ "Profile" = "使用者";
+ "Add Profile" = "新增使用者";
+ "Rename Profile" = "重新命名使用者";
++"Set Password" = "設定密碼";
++"Change Password" = "修改密碼";
++"Remove Password" = "移除密碼";
++"Password (4 digits, optional)" = "密碼(4位數字,可選)";
++"A password is four digits. Leave it empty for none." = "密碼為4位數字,留空則不設密碼。";
++"Enter Password" = "輸入密碼";
++"Unlock" = "解鎖";
++"Wrong password." = "密碼錯誤。";
+ "Delete Profile" = "刪除使用者";
+ "Delete “%@”?" = "要刪除「%@」嗎？";
+ "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "它的訂閱、收藏、繼續觀看和搜尋記錄會從這部裝置上刪除。";
+diff --git a/Tests/TVCoreTests/ProfilesTests.swift b/Tests/TVCoreTests/ProfilesTests.swift
+index f734b6b3..804a5ebf 100644
+--- a/Tests/TVCoreTests/ProfilesTests.swift
++++ b/Tests/TVCoreTests/ProfilesTests.swift
+@@ -72,3 +72,26 @@ import Testing
+     defer { sandbox.clean(profiles) }
+     #expect(profiles.current == .main)
+ }
++
++@Test @MainActor func aProfilePasswordIsFourDigitsAndNeverReopensAtLaunch() throws {
++    let sandbox = Sandbox(), profiles = sandbox.profiles()
++    defer { sandbox.clean(profiles) }
++    let kid = profiles.add(named: "Kid", pin: "1234")
++    let open = profiles.add(named: "Open")
++    let stored = try #require(profiles.all.first { $0.id == kid.id })
++    #expect(stored.hasPIN && stored.accepts("1234") && !stored.accepts("1235") && stored.pinHash?.contains("1234") == false)
++    #expect(!open.hasPIN && !Profile.main.hasPIN)
++    // Only four digits are taken, and the main profile takes none.
++    #expect(!profiles.setPIN("12345", for: open) && !profiles.setPIN("12a4", for: open) && !profiles.setPIN("123", for: open))
++    #expect(!profiles.setPIN("1234", for: .main) && profiles.all[0].pinHash == nil)
++    #expect(profiles.setPIN("0000", for: open))
++    #expect(try #require(profiles.all.first { $0.id == open.id }).accepts("0000"))
++    #expect(profiles.setPIN(nil, for: open) && !(profiles.all.first { $0.id == open.id }?.hasPIN ?? true))
++    // A launch with the password profile open starts in the main profile; one without keeps its profile.
++    profiles.select(kid)
++    #expect(sandbox.profiles().current.isMain)
++    profiles.select(open)
++    #expect(sandbox.profiles().current.id == open.id)
++    // The passwords survive a restart.
++    #expect(sandbox.profiles().all.first { $0.id == kid.id }?.accepts("1234") == true)
++}
