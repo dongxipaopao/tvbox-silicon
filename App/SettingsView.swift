@@ -513,8 +513,6 @@ struct FormSettingsView: View {
     @Environment(Store.self) private var store
     @Environment(Updates.self) private var updates
     @State private var cloudSummary = ""
-    @State private var copyNotice: String?
-    @State private var removingSubscription: SubscriptionEntry?
     @State private var bilibiliSummary = ""
     @State private var douyinSummary = ""
     /// The recommended sources that take a sign-in, each with its row's subtitle.
@@ -2279,6 +2277,8 @@ struct TVSettingsView: View {
     @Environment(Store.self) private var store
     @Environment(Updates.self) private var updates
     @State private var cloudSummary = ""
+    @State private var copyNotice: String?
+    @State private var removingSubscription: SubscriptionEntry?
     @State private var bilibiliSummary = ""
     @State private var douyinSummary = ""
     /// The recommended sources that take a sign-in, each with its row's subtitle.
