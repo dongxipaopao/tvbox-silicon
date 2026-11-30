@@ -32,6 +32,20 @@ public actor ScriptRuntime {
         return try JSONDecoder().decode([String: JSONValue].self, from: Data(text.utf8))
     }
 
+    /// A script source whose JSON `ext` names a Quark cookie field and leaves it blank gets the app's Quark sign-in
+    /// there, on this device only: just the fields named for Quark (`quark_cookie`, `quarkCookie`), never another
+    /// drive's, and never a field a source filled itself.
+    static func withQuarkSignIn(_ ext: String) -> String {
+        guard ext.hasPrefix("{"), let data = ext.data(using: .utf8),
+              var fields = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return ext }
+        let names = ["quark_cookie", "quarkCookie"].filter { (fields[$0] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == true }
+        guard !names.isEmpty,
+              let cookie = (try? CloudDriveAccounts.load())?.quarkCookie.trimmingCharacters(in: .whitespacesAndNewlines), !cookie.isEmpty else { return ext }
+        for name in names { fields[name] = cookie }
+        guard let filled = try? JSONSerialization.data(withJSONObject: fields) else { return ext }
+        return String(decoding: filled, as: UTF8.self)
+    }
+
     private func session(site: Site, scriptURL: URL, origin: URL, http: HTTPClient) async throws -> ScriptSession {
         var ext: String
         if let value = try site.pluginExtension(origin: origin) {
@@ -40,6 +54,7 @@ public actor ScriptRuntime {
         // JavaScript ext names a rule script, resolved like the source's own address. A lite port's ext is
         // its JAR spider's configuration (possibly encrypted text), so it reaches the port unchanged.
         if !ext.isEmpty, !ext.hasPrefix("{"), site.liteScript == nil { ext = (try? WebAddress.resolve(ext, relativeTo: origin).absoluteString) ?? ext }
+        ext = Self.withQuarkSignIn(ext)
         let key = PluginChecksum.sha256(Data((scriptURL.absoluteString + "\n" + site.key + "\n" + ext).utf8))
         if let existing = sessions[key] {
             recent.removeAll { $0 == key }; recent.append(key)
