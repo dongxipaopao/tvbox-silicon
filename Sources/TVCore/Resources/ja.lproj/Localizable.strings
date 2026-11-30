@@ -2160,6 +2160,9 @@
 "Enter Password" = "パスワードを入力";
 "Unlock" = "ロック解除";
 "Wrong password." = "パスワードが違います。";
+"Copy Subscriptions from “%@”" = "「%@」の購読をコピー";
+"Copied %lld subscriptions." = "%lld 件の購読をコピーしました。";
+"Nothing new to copy." = "コピーする新しい購読はありません。";
 "Delete Profile" = "プロフィールを削除";
 "Delete “%@”?" = "「%@」を削除しますか？";
 "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "このプロフィールのサブスクリプション、お気に入り、視聴中の作品、検索履歴がこのデバイスから削除されます。";

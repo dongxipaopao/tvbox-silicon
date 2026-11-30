@@ -299,6 +299,7 @@ import TVCore
             guard let self else { throw CancellationError() }
             return try await self.resolveDownload(item)
         }
+        bindMusicLibrary()
         // Songs that were downloading when the app quit carry on.
         MusicDownloadLibrary.shared.wake()
         setUpListening()
@@ -336,6 +337,22 @@ import TVCore
     /// isolated data.
     var switchesProfiles: Bool { !importing && baseDefaults === UserDefaults.standard && !Self.isolated(baseDefaults) }
 
+    /// The open profile's own recently played songs and resume point; the main profile keeps the file it always had.
+    private func bindMusicLibrary() {
+        guard !Self.isolated(baseDefaults) else { return }
+        music.library.use(file: profileFolder.map { $0.appending(path: "music-library.json") } ?? MusicLibrary.mainFile)
+    }
+
+    /// Copies the subscriptions of one profile into another (the open one reloads at once).
+    func copySubscriptions(from source: Profile, to target: Profile) -> Int {
+        let added = Profiles.shared.copySubscriptions(from: source, to: target)
+        if added > 0, target.id == profile.id {
+            loadSubscriptions(resetting: true)
+            Task { await restoreSubscription() }
+        }
+        return added
+    }
+
     /// Opens another profile's library in place of this one. What plays stops first, so its place is saved to the
     /// profile it belongs to; RootView is rebuilt for the new profile, so no page of the last one stays on screen.
     func openProfile(_ target: Profile, forced: Bool = false) {
@@ -354,6 +371,7 @@ import TVCore
         playbackDefaults = library.playback
         playbackHistory = library.history
         profileFolder = library.folder
+        bindMusicLibrary()
         pinnedSources = PinnedSources(defaults: library.playback)
         hiddenSources = HiddenSources(defaults: library.playback)
         sourceOrder = SourceOrder(defaults: library.playback)

@@ -2160,6 +2160,9 @@
 "Enter Password" = "Enter Password";
 "Unlock" = "Unlock";
 "Wrong password." = "Wrong password.";
+"Copy Subscriptions from “%@”" = "Copy Subscriptions from “%@”";
+"Copied %lld subscriptions." = "Copied %lld subscriptions.";
+"Nothing new to copy." = "Nothing new to copy.";
 "Delete Profile" = "Delete Profile";
 "Delete “%@”?" = "Delete “%@”?";
 "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "Its subscriptions, favorites, Continue Watching and search history are deleted from this device.";

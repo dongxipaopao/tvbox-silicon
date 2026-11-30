@@ -136,6 +136,7 @@ public struct MusicHistoryEntry: Codable, Equatable, Identifiable, Sendable {
 @MainActor @Observable public final class MusicLibrary {
     public static let shared = MusicLibrary(file: MusicLibrary.directory.appending(path: "music-library.json"))
     /// tvOS only keeps app files in Caches, as for subscriptions.
+    public static var mainFile: URL { directory.appending(path: "music-library.json") }
     static var directory: URL {
         #if os(tvOS)
         URL.cachesDirectory
@@ -147,7 +148,7 @@ public struct MusicHistoryEntry: Codable, Equatable, Identifiable, Sendable {
 
     public private(set) var history: [MusicHistoryEntry] = []
     public private(set) var resumePoint: MusicResumePoint?
-    private let file: URL?
+    private var file: URL?
     private var saveTask: Task<Void, Never>?
 
     private struct Saved: Codable {
@@ -158,6 +159,17 @@ public struct MusicHistoryEntry: Codable, Equatable, Identifiable, Sendable {
     public init(file: URL?) {
         self.file = file
         if let file, let data = try? Data(contentsOf: file), let saved = try? JSONDecoder().decode(Saved.self, from: data) {
+            history = saved.history; resumePoint = saved.resumePoint
+        }
+    }
+
+    /// Moves to another file's history and resume point (a profile's own), writing the old one out first.
+    public func use(file newFile: URL?) {
+        guard newFile != file else { return }
+        flush()
+        file = newFile
+        history = []; resumePoint = nil
+        if let newFile, let data = try? Data(contentsOf: newFile), let saved = try? JSONDecoder().decode(Saved.self, from: data) {
             history = saved.history; resumePoint = saved.resumePoint
         }
     }

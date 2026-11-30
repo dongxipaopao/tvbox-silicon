@@ -2160,6 +2160,9 @@
 "Enter Password" = "输入密码";
 "Unlock" = "解锁";
 "Wrong password." = "密码错误。";
+"Copy Subscriptions from “%@”" = "复制“%@”的订阅";
+"Copied %lld subscriptions." = "已复制 %lld 个订阅。";
+"Nothing new to copy." = "没有可复制的新订阅。";
 "Delete Profile" = "删除用户";
 "Delete “%@”?" = "要删除“%@”吗？";
 "Its subscriptions, favorites, Continue Watching and search history are deleted from this device." = "它的订阅、收藏、继续观看和搜索记录会从这台设备上删除。";

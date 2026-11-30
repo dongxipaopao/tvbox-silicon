@@ -152,6 +152,22 @@ public struct Profile: Codable, Hashable, Identifiable, Sendable {
         return (data.flatMap { try? JSONDecoder().decode([SubscriptionEntry].self, from: $0) } ?? []).map(\.address)
     }
 
+    /// Adds the subscriptions of one profile that another does not list yet, switched as they were, at the end of its
+    /// list. Their cached copies are fetched again when the profile opens. Returns how many were added.
+    @discardableResult public func copySubscriptions(from source: Profile, to target: Profile) -> Int {
+        guard source.id != target.id, all.contains(where: { $0.id == source.id }), all.contains(where: { $0.id == target.id }) else { return 0 }
+        func entries(_ profile: Profile) -> [SubscriptionEntry] {
+            defaults(for: profile).data(forKey: "subscriptions").flatMap { try? JSONDecoder().decode([SubscriptionEntry].self, from: $0) } ?? []
+        }
+        var kept = entries(target)
+        let have = Set(kept.map(\.address))
+        let added = entries(source).filter { !have.contains($0.address) }
+        guard !added.isEmpty else { return 0 }
+        kept += added
+        defaults(for: target).set(try? JSONEncoder().encode(kept), forKey: "subscriptions")
+        return added.count
+    }
+
     private func save() {
         defaults.set(try? JSONEncoder().encode(all), forKey: Self.listKey)
     }

@@ -2823,6 +2823,7 @@ struct ProfilesView: View {
     @State private var unlocking: Profile?
     @State private var settingPIN: Profile?
     @State private var wrongPIN = false
+    @State private var copyResult: String?
 
     var body: some View {
         SettingsPage(title: L10n.text("Profiles"), symbol: "person.2") {
@@ -2831,6 +2832,14 @@ struct ProfilesView: View {
                     row(profile)
                         .contextMenu {
                             Button { name = profile.name; renaming = profile } label: { Label(L10n.text("Rename Profile"), systemImage: "pencil") }
+                            ForEach(profiles.all.filter { $0.id != profile.id }) { other in
+                                Button {
+                                    let added = store.copySubscriptions(from: other, to: profile)
+                                    copyResult = added > 0 ? L10n.text("Copied %lld subscriptions.", added) : L10n.text("Nothing new to copy.")
+                                } label: {
+                                    Label(L10n.text("Copy Subscriptions from “%@”", other.title), systemImage: "square.and.arrow.down.on.square")
+                                }
+                            }
                             if !profile.isMain {
                                 Button { pin = ""; settingPIN = profile } label: {
                                     Label(L10n.text(profile.hasPIN ? "Change Password" : "Set Password"), systemImage: "lock")
@@ -2864,6 +2873,9 @@ struct ProfilesView: View {
                     if target.accepts(pin) { store.openProfile(target) } else { wrongPIN = true }
                 }
             }
+        }
+        .alert(copyResult ?? "", isPresented: Binding(get: { copyResult != nil }, set: { if !$0 { copyResult = nil } })) {
+            Button(L10n.text("OK"), role: .cancel) {}
         }
         .alert(L10n.text("Wrong password."), isPresented: $wrongPIN) { Button(L10n.text("OK"), role: .cancel) {} }
         .alert(L10n.text("Set Password"), isPresented: Binding(get: { settingPIN != nil }, set: { if !$0 { settingPIN = nil } })) {

@@ -95,3 +95,22 @@ import Testing
     // The passwords survive a restart.
     #expect(sandbox.profiles().all.first { $0.id == kid.id }?.accepts("1234") == true)
 }
+
+@Test @MainActor func copyingSubscriptionsAddsOnlyWhatTheOtherLacks() throws {
+    let sandbox = Sandbox(), profiles = sandbox.profiles()
+    defer { sandbox.clean(profiles) }
+    let kid = profiles.add(named: "Kid")
+    func save(_ entries: [SubscriptionEntry], _ profile: Profile) {
+        profiles.defaults(for: profile).set(try? JSONEncoder().encode(entries), forKey: "subscriptions")
+    }
+    func list(_ profile: Profile) -> [String] {
+        (profiles.defaults(for: profile).data(forKey: "subscriptions").flatMap { try? JSONDecoder().decode([SubscriptionEntry].self, from: $0) } ?? []).map(\.address)
+    }
+    save([SubscriptionEntry(address: "https://a.example/1"), SubscriptionEntry(address: "https://a.example/2")], .main)
+    save([SubscriptionEntry(address: "https://a.example/2")], kid)
+    #expect(profiles.copySubscriptions(from: .main, to: kid) == 1)
+    #expect(list(kid) == ["https://a.example/2", "https://a.example/1"])
+    // The source keeps its own list; a second copy adds nothing; a profile cannot copy into itself.
+    #expect(list(.main) == ["https://a.example/1", "https://a.example/2"])
+    #expect(profiles.copySubscriptions(from: .main, to: kid) == 0 && profiles.copySubscriptions(from: kid, to: kid) == 0)
+}
