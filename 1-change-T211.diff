@@ -1,0 +1,12 @@
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+index c251137d..5e51b6cb 100644
+--- a/App/LiveTVView.swift
++++ b/App/LiveTVView.swift
+@@ -318,6 +318,7 @@ struct LiveRail: View {
+     /// Picks a group, then puts the focus on a channel name of its list (the playing channel when it is in that group).
+     private func pick(_ name: String?) {
+         touch()
++        pinned = nil
+         store.liveGroup = name
+         DispatchQueue.main.async { if let target = channelTarget { focus = target } }
+     }
