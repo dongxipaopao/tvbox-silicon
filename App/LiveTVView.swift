@@ -300,6 +300,10 @@ struct LiveRail: View {
     @State private var lastTouch = Date()
     @State private var lastFocus: String?
     @State private var deleting: LiveDelete?
+    /// The channel the viewer just chose: while no remote press follows, the focus stays on its name. The channel's
+    /// picture loading (the list redrawn, the player swapping its item) moved the focus off it on its own.
+    @State private var pinned: String?
+    @State private var lastPress = Date.distantPast
     /// Seconds without a press after which the lists close.
     static let idleSeconds = 10.0
 
@@ -331,7 +335,7 @@ struct LiveRail: View {
                             ScrollView {
                                 LazyVStack(alignment: .leading, spacing: 8) {
                                     ForEach(store.liveList) { channel in
-                                        Button { touch(); store.playing = channel } label: {
+                                        Button { touch(); pinned = "c:" + channel.id; store.playing = channel } label: {
                                             RailLabel(text: channel.name, width: channelColumn - 68, playing: channel.id == store.playing?.id)
                                         }
                                         .font(.callout)
@@ -390,6 +394,11 @@ struct LiveRail: View {
         .onExitCommand(perform: close)
         .onChange(of: focus) { _, new in
             touch()
+            if let new, let pinned, new != pinned, new.hasPrefix("c:"), Date().timeIntervalSince(lastPress) > 0.6 {
+                // Nothing was pressed: the focus engine moved it. Put it back on the chosen channel.
+                Task { @MainActor in focus = pinned }
+                return
+            }
             if let new { lastFocus = new } else {
                 // Focus read nothing (a list that was replaced under it): put it back on a name, so Menu stays with the lists.
                 Task { @MainActor in
@@ -405,6 +414,8 @@ struct LiveRail: View {
         // Right goes to the category list and Left back to the channels, by name: the focus engine alone left focus on nothing here.
         .onMoveCommand { direction in
             touch()
+            lastPress = Date()
+            if pinned != nil, direction != .left, direction != .right { pinned = nil }
             #if DEBUG
             qaPlayerPost("rail move \(direction) focus=\(focus ?? "nil")")
             #endif

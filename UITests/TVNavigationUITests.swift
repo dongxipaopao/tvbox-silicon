@@ -1815,6 +1815,32 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertFalse(now.exists, "Menu did not close the lists")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists, "Menu left the player instead of only closing the lists")
     }
+    /// Choosing a channel in the rail leaves the focus on it while its picture loads, and Down still moves it afterwards.
+    func testLiveRailFocusStaysOnChosenChannelThenStillMoves() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaPlayerReport", "http://127.0.0.1:8776"])
+        playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
+        sleep(6)
+        XCUIRemote.shared.press(.select); sleep(2)
+        XCTAssertTrue(app.descendants(matching: .any)["live.rail.now"].firstMatch.waitForExistence(timeout: 5), "The channel list did not open")
+        func focused() -> String {
+            app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).matching(identifier: "live.rail.channel").firstMatch.label
+        }
+        XCUIRemote.shared.press(.down); sleep(1)
+        let chosen = focused()
+        note("chosen=\(chosen)")
+        XCUIRemote.shared.press(.select)
+        var seen: [String] = []
+        for _ in 0..<8 { sleep(1); seen.append(focused()) }
+        note("focus after choosing, each second: \(seen)")
+        snap(app, "live-rail-after-choose")
+        XCTAssertTrue(seen.allSatisfy { $0 == chosen }, "The focus left the chosen channel: \(seen)")
+        XCUIRemote.shared.press(.down); sleep(1)
+        let moved = focused()
+        note("after Down: \(moved)")
+        XCTAssertNotEqual(moved, chosen, "Down did not move the focus off the chosen channel")
+    }
+
     /// Long press on a channel in the rail offers Delete; after the confirmation the channel is gone from the list
     /// (hidden on this device only).
     func testLiveRailLongPressDeletesAChannelAfterConfirming() throws {
