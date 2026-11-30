@@ -1796,8 +1796,14 @@ final class TVNavigationUITests: XCTestCase {
     }
 
     /// The same work page opened one level deep (the actor page is the stack's first page): is the offset about depth?
-    func testWorkPageOpenedOneLevelDeepIsAligned() throws {
-        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "person"])
+    func testWorkPageOpenedOneLevelDeepIsAligned() throws { try depthOneWork(variant: 0) }
+    /// Bisect: actor page without vertical-only safe-area bleed (1), without the hidden navigation bar (2), plain background (3).
+    func testDepthOneVariant1() throws { try depthOneWork(variant: 1) }
+    func testDepthOneVariant2() throws { try depthOneWork(variant: 2) }
+    func testDepthOneVariant3() throws { try depthOneWork(variant: 3) }
+
+    private func depthOneWork(variant: Int) throws {
+        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "person", "-qaPersonVariant", "\(variant)"])
         let work = app.descendants(matching: .any)["discover.person.work.movie:9002"]
         XCTAssertTrue(work.waitForExistence(timeout: 60), "The actor's page did not open")
         sleep(3); geomNote(app, "actor-first"); snap(app, "depth1-actor")

@@ -248,9 +248,7 @@ extension DiscoverPersonView {
             }
         }
         .scrollClipDisabled()
-        .background(color.ignoresSafeArea())
-        .ignoresSafeArea()
-        .toolbar(.hidden, for: .navigationBar)
+        .modifier(PersonTVLayout(color: color))
         #if DEBUG
         // QA only: the page's own frame and safe-area insets, read by the actor-to-work layout test.
         .overlay(alignment: .topLeading) {
@@ -461,4 +459,26 @@ private final class DiscoverPosterWallView: UIView {
         canvas.add(animation, forKey: "drift")
     }
     func stop() { task?.cancel(); canvas.removeAnimation(forKey: "drift") }
+}
+
+
+/// The actor page's container modifiers. Variants exist only to bisect the actor-to-work offset in DEBUG UI tests;
+/// release builds always take the default branch.
+private struct PersonTVLayout: ViewModifier {
+    let color: Color
+    private var variant: Int {
+        #if DEBUG
+        return UserDefaults.standard.integer(forKey: "qaPersonVariant")
+        #else
+        return 0
+        #endif
+    }
+    @ViewBuilder func body(content: Content) -> some View {
+        switch variant {
+        case 1: content.background(color.ignoresSafeArea()).ignoresSafeArea(edges: .vertical).toolbar(.hidden, for: .navigationBar)
+        case 2: content.background(color.ignoresSafeArea()).ignoresSafeArea()
+        case 3: content.background(color).ignoresSafeArea().toolbar(.hidden, for: .navigationBar)
+        default: content.background(color.ignoresSafeArea()).ignoresSafeArea().toolbar(.hidden, for: .navigationBar)
+        }
+    }
 }
