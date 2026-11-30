@@ -1832,10 +1832,9 @@ final class TVNavigationUITests: XCTestCase {
         note("before delete: rows=\(before) focused=\(victim)")
         XCUIRemote.shared.press(.select, forDuration: 1.6); sleep(2)
         snap(app, "live-rail-longpress-menu")
-        note("after long press: buttons=\(app.buttons.allElementsBoundByIndex.map { $0.label })")
         XCUIRemote.shared.press(.select); sleep(2)
         snap(app, "live-rail-delete-confirm")
-        note("confirm: buttons=\(app.buttons.allElementsBoundByIndex.map { $0.label })")
+        note("confirm shown: deleteButtons=\(app.buttons.matching(NSPredicate(format: \"label CONTAINS[c] 'delete' OR label CONTAINS '删除'\")).count) cancel=\(app.buttons.matching(NSPredicate(format: \"label CONTAINS[c] 'cancel' OR label CONTAINS '取消'\")).count)")
         XCUIRemote.shared.press(.select); sleep(2)
         snap(app, "live-rail-after-delete")
         let after = channels.count
