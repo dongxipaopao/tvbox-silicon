@@ -855,6 +855,52 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertTrue(retry.exists, "The error screen went away")
     }
 
+    /// Opens the Discover fixture on a two-source subscription and plays episode 4 from the first source's card.
+    private func playCrossSource(_ config: String) -> XCUIApplication {
+        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture", "-autoPlayNextEpisode", "NO",
+                          "-qaSubscription", "http://127.0.0.1:8776/\(config)"])
+        let cards = app.descendants(matching: .any).matching(identifier: "discover.sources.episode")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 90), "The episode card never showed")
+        enterContent(app)
+        for _ in 0..<16 where !focusInfo(app).contains("id=discover.sources.episode") { XCUIRemote.shared.press(.down); sleep(1) }
+        note("focus before play: \(focusInfo(app))")
+        XCUIRemote.shared.press(.select)
+        return app
+    }
+
+    /// The first source's file is a 404 and a second source has the same episode: playback ends up on the second source
+    /// without the viewer doing anything, and the first source is not asked for its file again.
+    func testDeadSourceFailsOverToOtherSource() throws {
+        let app = playCrossSource("xs-config.json")
+        let waiting = app.descendants(matching: .any)["player.waiting"]
+        _ = waiting.waitForExistence(timeout: 20)
+        var seconds = 0
+        for _ in 0..<60 where waiting.exists || seconds == 0 { sleep(1); seconds += 1 }
+        snap(app, "cross-source-after")
+        let counts = serverCounts()
+        note("waited \(seconds)s; counts xsa=\(counts["/xsa"] ?? 0) xsb=\(counts["/xsb"] ?? 0) missing=\(counts["/missing.mp4"] ?? 0) clip=\(counts["/clip.mp4"] ?? 0)")
+        XCTAssertEqual(counts["/missing.mp4"] ?? 0, 1, "The dead file should be asked for exactly once: \(counts)")
+        XCTAssertGreaterThan(counts["/clip.mp4"] ?? 0, 0, "The other source's file was never asked for: \(counts)")
+        XCTAssertFalse(waiting.exists, "The wait screen is still up after \(seconds)s")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// The second source answers too late; the viewer leaves the player first. The late answer must not take over.
+    func testLeavingPlayerCancelsSourceFailover() throws {
+        let app = playCrossSource("xs2-config.json")
+        let waiting = app.descendants(matching: .any)["player.waiting"]
+        _ = waiting.waitForExistence(timeout: 20)
+        sleep(3)
+        XCUIRemote.shared.press(.menu)
+        sleep(20)
+        snap(app, "cross-source-cancel-after")
+        let counts = serverCounts()
+        note("counts xsb2=\(counts["/xsb2"] ?? 0) missing=\(counts["/missing.mp4"] ?? 0) clip=\(counts["/clip.mp4"] ?? 0); waiting=\(waiting.exists)")
+        XCTAssertGreaterThan(counts["/missing.mp4"] ?? 0, 0, "The first source's file was never tried: \(counts)")
+        XCTAssertEqual(counts["/clip.mp4"] ?? 0, 0, "A late answer started playing after the viewer left: \(counts)")
+        XCTAssertFalse(waiting.exists, "The player came back after the viewer left")
+    }
+
     private func serverCounts() -> [String: Int] {
         var counts: [String: Int] = [:]
         let semaphore = DispatchSemaphore(value: 0)
