@@ -113,8 +113,12 @@ struct PlaybackView: View {
                     .onAppear { playbackSpeed = session.player.defaultRate }
                 if liveRail, liveListed { LiveRail(close: { closeRailSoon() }).environment(store) }
                 if let liveToast = store.liveToast, !liveRail {
-                    Text(liveToast).font(.title3).padding(.horizontal, 28).padding(.vertical, 14)
-                        .background(.black.opacity(0.7), in: Capsule()).foregroundStyle(.white)
+                    VStack(spacing: 4) {
+                        Text(liveToast).font(.title3)
+                        LiveResolutionLine(session: session)
+                    }
+                        .padding(.horizontal, 28).padding(.vertical, 14)
+                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 32)).foregroundStyle(.white)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(80)
                         .accessibilityElement(children: .ignore).accessibilityLabel(liveToast).accessibilityIdentifier("live.toast")
                         .allowsHitTesting(false)
@@ -2456,6 +2460,30 @@ struct PlayerTitleLogo: View {
 #endif
 
 #if os(tvOS)
+/// The picture's size under the channel name in the live toast: what the player really holds (the presentation size,
+/// or the video track's own size when that reads zero), read once a second, never the size a playlist declares.
+/// Empty until the player has a picture.
+struct LiveResolutionLine: View {
+    let session: PlaybackSession
+    @State private var text = ""
+    @State private var sampler = PlaybackInfoSampler()
+
+    var body: some View {
+        Text(text).font(.callout).foregroundStyle(.white.opacity(0.8)).lineLimit(1)
+            .opacity(text.isEmpty ? 0 : 1)
+            .accessibilityIdentifier("live.toast.resolution")
+            .task {
+                while !Task.isCancelled {
+                    if let info = await sampler.sample(session), info.width > 0, info.height > 0 {
+                        let next = "\(info.width)×\(info.height)"
+                        if next != text { text = next }
+                    } else if !text.isEmpty { text = "" }
+                    try? await Task.sleep(for: .seconds(1))
+                }
+            }
+    }
+}
+
 /// Whether AVKit's transport bar shows, as its delegate is told: the title row over it shows only then.
 @MainActor @Observable final class TransportBarVisibility {
     var visible = false
