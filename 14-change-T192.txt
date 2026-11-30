@@ -1,3 +1,0 @@
-Profile passwords: optional 4-digit, main profile on launch/return
-
-User request 17:30.

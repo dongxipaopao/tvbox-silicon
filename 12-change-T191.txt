@@ -1,3 +1,0 @@
-Show album cover in Apple TV media box (upstream e1fa3699, #2640)
-
-Queued for next batch.
