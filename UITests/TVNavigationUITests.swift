@@ -441,7 +441,8 @@ final class TVNavigationUITests: XCTestCase {
         let remote = XCUIRemote.shared
         // What's New covers the page on a fresh install.
         if app.buttons["OK"].waitForExistence(timeout: 20) { remote.press(.select); sleep(2) }
-        let episodes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Play 第'"))
+        // The finished episodes are one show card ("2 episodes, <title>") since downloads are grouped by show.
+        let episodes = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Play 第' OR label BEGINSWITH '2 episodes'"))
         XCTAssertTrue(app.buttons["Pause"].firstMatch.waitForExistence(timeout: 60), "Nothing was downloading")
         // Episodes 1 and 2 finish in a moment. Below a queue as tall as the screen, a lazy list never built them.
         sleep(10)
@@ -449,7 +450,7 @@ final class TVNavigationUITests: XCTestCase {
         let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true")).firstMatch
         remote.press(.right); sleep(1)
         var trail: [String] = []
-        for _ in 0..<14 where !episodes.allElementsBoundByIndex.contains(where: { $0.hasFocus }) {
+        for _ in 0..<20 where !episodes.allElementsBoundByIndex.contains(where: { $0.hasFocus }) {
             trail.append(focused.exists ? focused.label : "-")
             remote.press(.down); usleep(800_000)
         }

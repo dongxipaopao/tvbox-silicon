@@ -1325,8 +1325,6 @@ extension DiscoverDetailView {
         .ignoresSafeArea()
         .foregroundStyle(.white).preferredColorScheme(.dark)
         .toolbar(.hidden, for: .navigationBar)
-        // A pushed page owns the whole screen: the sidebar's inset left this page 155 pt to the right of the first one.
-        .toolbar(.hidden, for: .tabBar)
         #if DEBUG
         // QA only: the page's own frame and safe-area insets, read by the actor-to-work layout test.
         .overlay(alignment: .topLeading) {
