@@ -1,0 +1,48 @@
+diff --git a/App/PlaybackView.swift b/App/PlaybackView.swift
+index 51055754..2da92b9e 100644
+--- a/App/PlaybackView.swift
++++ b/App/PlaybackView.swift
+@@ -1,6 +1,7 @@
+ import SwiftUI
+ import AVKit
+ import TVCore
++import VideoToolbox
+ #if os(macOS)
+ import IOKit.pwr_mgt
+ #endif
+@@ -1505,8 +1506,35 @@ import IOKit.pwr_mgt
+         if let event = item?.errorLog()?.events.last {
+             text += " log=\(event.errorStatusCode) \(event.errorDomain) \(event.errorComment ?? "-")"
+         }
++        if let item { text += " " + Self.pictureDetail(item) }
+         return text
+     }
++
++    /// What the system player holds for a picture that never drew: each video track's codec tag, size, frame rate,
++    /// data rate and transfer function (HDR/PQ/HLG), whether this device decodes HEVC in hardware, and the access
++    /// log's bitrate and dropped frames. No address or header: a report names the cause (profile, 10-bit, tag) without
++    /// a credential. A plain read of what AVFoundation already exposes, so it costs nothing on the play path.
++    static func pictureDetail(_ item: AVPlayerItem) -> String {
++        var parts = ["hwHEVC=\(VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC))", "status=\(item.status.rawValue)"]
++        let size = item.presentationSize
++        parts.append("presentation=\(Int(size.width))x\(Int(size.height))")
++        for track in item.tracks where track.assetTrack?.mediaType == .video {
++            guard let asset = track.assetTrack else { continue }
++            var line = "video(enabled=\(track.isEnabled) fps=\(String(format: "%.1f", track.currentVideoFrameRate)) nominal=\(String(format: "%.1f", asset.nominalFrameRate)) natural=\(Int(asset.naturalSize.width))x\(Int(asset.naturalSize.height)) rate=\(Int(asset.estimatedDataRate / 1000))kbps"
++            for format in (asset.formatDescriptions as? [CMFormatDescription]) ?? [] {
++                let code = CMFormatDescriptionGetMediaSubType(format)
++                let tag = String(decoding: [24, 16, 8, 0].map { UInt8((code >> $0) & 0xff) }, as: UTF8.self)
++                let transfer = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String ?? "-"
++                let depth = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_BitsPerComponent).map { "\($0)" } ?? "-"
++                line += " tag=\(tag) transfer=\(transfer) bits=\(depth)"
++            }
++            parts.append(line + ")")
++        }
++        if let event = item.accessLog()?.events.last {
++            parts.append("access(indicated=\(Int(event.indicatedBitrate / 1000))kbps observed=\(Int(event.observedBitrate / 1000))kbps dropped=\(event.numberOfDroppedVideoFrames) type=\(event.playbackType ?? "-"))")
++        }
++        return parts.joined(separator: " ")
++    }
+     func stop() {
+         #if os(macOS)
+         displayAwake.hold(false)
