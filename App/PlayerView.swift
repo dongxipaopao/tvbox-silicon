@@ -60,6 +60,8 @@ struct PlaybackView: View {
         qaPlayerPost("rail close requested")
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { liveRail = false } }
+    /// A video opened from the Bilibili page: Up and Down play the one before or after it in that list.
+    private var bilibiliSteps: Bool { channel.bilibiliPart != nil && channel.bilibiliPart == store.bilibiliFeed?.playingPart }
     private var liveListed: Bool { channel.historyContext == nil && store.liveIDs.contains(channel.id) }
     #endif
     #if os(macOS)
@@ -105,7 +107,8 @@ struct PlaybackView: View {
                                  chooseLine: { session.choose(line: $0) },
                                  doubleDown: store.step(back: false, from: channel, session: session).map { step in { step.go() } },
                                  doubleRight: store.catalog(for: channel).map { _ in { [channel] in store.switchToNextLine(from: channel) } },
-                                 liveStep: liveListed && !liveRail ? { store.stepLive($0) } : nil,
+                                 liveStep: liveListed && !liveRail ? { store.stepLive($0) }
+                                    : bilibiliSteps ? { [transportBar] delta in if !transportBar.visible { store.stepBilibili(delta) } } : nil,
                                  liveSelect: liveListed && !liveRail ? { liveRail = true } : nil,
                                  hidesControls: liveListed,
                                  transportBar: transportBar,

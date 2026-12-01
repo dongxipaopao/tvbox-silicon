@@ -129,6 +129,34 @@ import TVCore
     }
     /// The channel name shown for a moment after Up or Down changes the live channel.
     var liveToast: String?
+    /// The Bilibili page's list while one of its videos plays full screen: Up and Down move through it.
+    @ObservationIgnored var bilibiliFeed: BilibiliFeed?
+    /// Plays the previous (-1) or next (+1) video of the Bilibili list; the list grows by a page at its end.
+    func stepBilibili(_ delta: Int) {
+        guard let feed = bilibiliFeed, !feed.busy else { return }
+        feed.busy = true
+        Task {
+            defer { feed.busy = false }
+            let target = feed.index + delta
+            func toast(_ text: String) {
+                liveToast = text
+                Task { try? await Task.sleep(for: .seconds(4)); if liveToast == text { liveToast = nil } }
+            }
+            if target < 0 { toast(L10n.text("This is the first video")); return }
+            if target >= feed.videos.count { await feed.extend() }
+            guard target < feed.videos.count else { toast(L10n.text("No more videos")); return }
+            let video = feed.videos[target]
+            do {
+                let next = try await BilibiliHome.channel(bvid: video.id, title: video.name)
+                feed.index = target
+                feed.playingPart = next.bilibiliPart
+                playing = next
+                toast(next.name)
+            } catch {
+                toast(error.localizedDescription)
+            }
+        }
+    }
     var playing: Channel? {
         // An episode of a listening source (audiobooks, radio, songs) plays in the music player instead (#289).
         didSet {
@@ -1446,4 +1474,30 @@ struct PlaybackCatalog {
 struct SyncedSubscription: Codable, Equatable, Sendable {
     var entry: SubscriptionEntry
     var rank: Int
+}
+
+/// The videos of a Bilibili category as the page listed them, the one playing, and where the next page starts.
+@MainActor final class BilibiliFeed {
+    private(set) var videos: [Video]
+    var index: Int
+    var playingPart: BilibiliAPI.Part?
+    var busy = false
+    private var cursor: String?
+    private let category: BilibiliHome.Category
+    init(category: BilibiliHome.Category, videos: [Video], index: Int, cursor: String?) {
+        self.category = category; self.videos = videos; self.index = index; self.cursor = cursor
+    }
+    /// Appends the next page, skipping videos already listed. Nothing more to fetch leaves the list as it is.
+    func extend() async {
+        var rounds = 0
+        while let current = cursor, rounds < 4 {
+            rounds += 1
+            guard let page = try? await BilibiliHome.batch(category, cursor: current) else { return }
+            var seen = Set(videos.map(\.id))
+            let fresh = page.videos.filter { seen.insert($0.id).inserted }
+            videos.append(contentsOf: fresh)
+            cursor = (fresh.isEmpty && category != .subscriptions) ? nil : page.next
+            if !fresh.isEmpty { return }
+        }
+    }
 }

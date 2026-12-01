@@ -2324,7 +2324,11 @@ struct BilibiliEntryView: View {
         opening = L10n.text("Opening…")
         defer { opening = nil }
         do {
-            store.playing = try await BilibiliHome.channel(bvid: video.id, title: video.name)
+            let channel = try await BilibiliHome.channel(bvid: video.id, title: video.name)
+            let feed = BilibiliFeed(category: category, videos: videos, index: videos.firstIndex { $0.id == video.id } ?? 0, cursor: nextCursor)
+            feed.playingPart = channel.bilibiliPart
+            store.bilibiliFeed = feed
+            store.playing = channel
         } catch {
             opening = error.localizedDescription
             try? await Task.sleep(for: .seconds(4))
