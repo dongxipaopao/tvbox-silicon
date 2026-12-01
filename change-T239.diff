@@ -1,0 +1,166 @@
+diff --git a/Scripts/qa-server.py b/Scripts/qa-server.py
+index b68befde..becbdfd2 100644
+--- a/Scripts/qa-server.py
++++ b/Scripts/qa-server.py
+@@ -35,6 +35,33 @@ class Handler(BaseHTTPRequestHandler):
+         try: self.wfile.write(body)
+         except (BrokenPipeError, ConnectionResetError): pass
+ 
++    # The AList v3 API the Cloud Files page browses: a local fake drive for focus and navigation QA.
++    # It says nothing about real drive accounts or whether their lines actually play.
++    def do_POST(self):
++        path = urlparse(self.path).path
++        with lock:
++            counts[path] = counts.get(path, 0) + 1
++        length = int(self.headers.get('Content-Length', '0'))
++        try: body = json.loads(self.rfile.read(length) or b'{}')
++        except Exception: body = {}
++        if path == '/api/fs/list':
++            folder = body.get('path', '/')
++            def item(name, is_dir, size=0):
++                return {'name': name, 'size': size, 'is_dir': is_dir, 'modified': '2026-11-01T08:00:00Z', 'sign': '', 'thumb': '', 'type': 0}
++            if folder == '/':
++                items = [item('剧集', True), item('空文件夹', True)] + [item(f'网盘电影 {i:02d}.mp4', False, 1000+i) for i in range(1, 31)] + [item('网盘说明.txt', False, 12)]
++            elif folder == '/剧集':
++                items = [item(f'剧集 第{i:02d} 集.mp4', False, 2000+i) for i in range(1, 41)]
++            elif folder == '/空文件夹':
++                items = []
++            else:
++                return self.send({'code': 404, 'message': 'object not found', 'data': None})
++            return self.send({'code': 200, 'message': 'success', 'data': {'content': items, 'total': len(items), 'readme': '', 'header': '', 'write': False, 'provider': 'local'}})
++        if path == '/api/fs/get':
++            name = body.get('path', '').rsplit('/', 1)[-1]
++            return self.send({'code': 200, 'message': 'success', 'data': {'name': name, 'size': 2000, 'is_dir': False, 'modified': '2026-11-01T08:00:00Z', 'sign': '', 'raw_url': base + '/clip.mp4?alist=' + name, 'thumb': '', 'type': 0}})
++        return self.send({'code': 404, 'message': 'not found', 'data': None}, 404)
++
+     def do_GET(self):
+         parsed = urlparse(self.path)
+         path = parsed.path
+@@ -42,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
+         with lock:
+             counts[path] = counts.get(path, 0) + 1
+             count = counts[path]
++        if path == '/api/public/settings': return self.send({'code': 200, 'message': 'success', 'data': {'site_title': 'QA 网盘'}})
+         if path == '/config.json':
+             return self.send({'sites': [
+                 {'key':'qa-index','name':'片单推荐 / Discover','type':4,'api':base+'/index','indexs':1,'searchable':0},
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 66cc7fba..b184a8ba 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -321,6 +321,115 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertFalse(app.buttons["site.switcher"].exists, "The second Back did not leave the source page")
+         XCTAssertTrue(card.waitForExistence(timeout: 10), "The second Back did not return to the source list")
+     }
++    /// The no-category source (the cloud-drive source's shape) in the real navigation: source list, open the source,
++    /// Back focuses the source name (there is no category row), Back leaves to the list.
++    func testSourcePageBackFromSourceListNoCategoryIsTwoLevel() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "sites", "-qaSubscription", "http://127.0.0.1:8776/config.json"])
++        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'No categories'")).firstMatch
++        XCTAssertTrue(card.waitForExistence(timeout: 60), "The source list did not show the no-category source")
++        snap(app, "nocat-list")
++        enterContent(app)
++        var steps = [String]()
++        outer: for _ in 0..<6 {
++            for _ in 0..<4 {
++                if focusInfo(app).contains("No categories") { break outer }
++                steps.append(focusInfo(app)); XCUIRemote.shared.press(.right); sleep(1)
++            }
++            if focusInfo(app).contains("No categories") { break }
++            for _ in 0..<4 { XCUIRemote.shared.press(.left); sleep(1) }
++            XCUIRemote.shared.press(.down); sleep(1)
++        }
++        note("path to the no-category card: \(steps)")
++        XCTAssertTrue(focusInfo(app).contains("No categories"), "The remote never reached the no-category source card: \(focusInfo(app))")
++        XCUIRemote.shared.press(.select); sleep(3)
++        XCTAssertTrue(shown("测试影片 01", in: app).waitForExistence(timeout: 60), "The no-category source page did not open from the list")
++        sleep(3)
++        let remote = XCUIRemote.shared
++        var onCover = false
++        for _ in 0..<4 where !onCover { remote.press(.down); sleep(2); let f = focusInfo(app); onCover = f.contains("site.firstPoster") || f.contains("site.poster") }
++        XCTAssertTrue(onCover, "The remote never reached a cover: \(focusInfo(app))")
++        remote.press(.down); sleep(2)
++        note("no-category on a cover, row 2: \(focusInfo(app))")
++        remote.press(.menu); sleep(2)
++        let first = focusInfo(app)
++        snap(app, "nocat-back-first")
++        XCTAssertTrue(first.contains("site.switcher"), "The first Back did not focus the source name: \(first)")
++        XCTAssertTrue(app.buttons["site.switcher"].exists, "The first Back left the source page")
++        remote.press(.menu); sleep(3)
++        snap(app, "nocat-back-second")
++        XCTAssertFalse(app.buttons["site.switcher"].exists, "The second Back did not leave the no-category source page")
++        XCTAssertTrue(card.waitForExistence(timeout: 10), "The second Back did not return to the source list")
++    }
++    /// The Cloud Files page against the QA AList fixture (a local fake drive): drives list, into a folder, deep rows,
++    /// Back out. Focus and navigation structure only; the fixture says nothing about real drive accounts or their lines.
++    func testCloudFilesFixtureNavigation() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "files", "-qaAListServer", "http://127.0.0.1:8776", "-qaPlayerReport", "http://127.0.0.1:8776"])
++        let server = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'files.open.QA 网盘'")).firstMatch
++        XCTAssertTrue(server.waitForExistence(timeout: 60), "The QA drive did not appear in Cloud Files")
++        snap(app, "cloud-drives")
++        enterContent(app)
++        let remote = XCUIRemote.shared
++        var steps = 0
++        while !focusInfo(app).contains("files.open.QA 网盘"), steps < 12 {
++            remote.press(.down); steps += 1; sleep(1)
++            note("drives down \(steps): \(focusInfo(app))")
++        }
++        XCTAssertTrue(focusInfo(app).contains("files.open.QA 网盘"), "The remote never reached the QA drive: \(focusInfo(app))")
++        remote.press(.select); sleep(4)
++        // The fixture root: folders first, then thirty playable files and a disabled document row.
++        let series = app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'files.open.剧集'")).firstMatch
++        XCTAssertTrue(series.waitForExistence(timeout: 30), "The root folder did not list its subfolder")
++        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'files.open.空文件夹'")).firstMatch.exists, "The root folder did not list the empty folder")
++        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'files.play.网盘电影 01.mp4'")).firstMatch.waitForExistence(timeout: 10), "The root folder did not list its playable file")
++        snap(app, "cloud-root")
++        // The empty folder has its own Back path.
++        steps = 0
++        while !focusInfo(app).contains("files.open.空文件夹"), steps < 12 {
++            remote.press(.down); steps += 1; sleep(1)
++            note("root down to empty \(steps): \(focusInfo(app))")
++        }
++        XCTAssertTrue(focusInfo(app).contains("files.open.空文件夹"), "The remote never reached the empty folder: \(focusInfo(app))")
++        remote.press(.select); sleep(3)
++        XCTAssertTrue(shown("This Folder Is Empty", in: app).waitForExistence(timeout: 10), "The empty folder did not show its message")
++        snap(app, "cloud-empty")
++        remote.press(.menu); sleep(2)
++        note("back from the empty folder: \(focusInfo(app))")
++        XCTAssertTrue(series.waitForExistence(timeout: 10), "Back from the empty folder did not return to the root folder")
++        // Into the long subfolder, deep down its rows, then Back to the root.
++        steps = 0
++        while !focusInfo(app).contains("files.open.剧集"), steps < 12 {
++            remote.press(.down); steps += 1; sleep(1)
++            note("root down to series \(steps): \(focusInfo(app))")
++        }
++        XCTAssertTrue(focusInfo(app).contains("files.open.剧集"), "The remote never reached the subfolder: \(focusInfo(app))")
++        remote.press(.select); sleep(4)
++        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier == 'files.play.剧集 第01 集.mp4'")).firstMatch.waitForExistence(timeout: 30), "The subfolder did not list its episodes")
++        for press in 1...20 {
++            remote.press(.down); sleep(1)
++            note("series down \(press): \(focusInfo(app))")
++        }
++        snap(app, "cloud-series-deep")
++        remote.press(.menu); sleep(2)
++        let afterFolderBack = focusInfo(app)
++        note("back from the subfolder: \(afterFolderBack)")
++        snap(app, "cloud-back-root")
++        XCTAssertTrue(afterFolderBack.contains("files.open.") || afterFolderBack.contains("files.play.") || afterFolderBack.contains("files.layout"), "Back from the subfolder did not land on a row of the root folder: \(afterFolderBack)")
++        XCTAssertTrue(series.waitForExistence(timeout: 10), "Back from the subfolder did not return to the root folder")
++        // Deep down the root's rows, then Back to the drives page.
++        for press in 1...20 {
++            remote.press(.down); sleep(1)
++            note("root down \(press): \(focusInfo(app))")
++        }
++        snap(app, "cloud-root-deep")
++        remote.press(.menu); sleep(3)
++        let afterRootBack = focusInfo(app)
++        note("back to the drives page: \(afterRootBack)")
++        snap(app, "cloud-back-drives")
++        XCTAssertTrue(afterRootBack.contains("files.open."), "Back from the root folder did not land on a drive row: \(afterRootBack)")
++        XCTAssertTrue(server.waitForExistence(timeout: 10), "Back from the root folder did not return to the drives page")
++    }
+     /// A video with several sources and one file each: the rail ends above Play, so Right from the
+     /// Play row once found nothing and the source chips were unreachable with the remote.
+     func testRemoteReachesTheSourceChips() throws {
