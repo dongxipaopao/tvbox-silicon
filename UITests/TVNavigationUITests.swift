@@ -236,6 +236,29 @@ final class TVNavigationUITests: XCTestCase {
         snap(app, "source-page-search-open")
         XCTAssertTrue(app.keyboards.count > 0 || app.searchFields.count > 0, "Select on the magnifier did not open the search")
     }
+    /// A source whose home has no category row (like the cloud-drive source): Down from the top row, and a fresh open, must
+    /// still put real focus on a cover, not leave it on the source name or the magnifier.
+    func testSourceWithoutCategoriesReachesCoversWithRemote() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "sites", "-qaPage", "site:qa-nocat", "-qaSubscription", "http://127.0.0.1:8776/config.json"])
+        XCTAssertTrue(shown("测试影片 01", in: app).waitForExistence(timeout: 60), "The source page did not load")
+        sleep(3)
+        enterContent(app)
+        let first = focusInfo(app)
+        note("no-category page initial focus: \(first)")
+        snap(app, "nocat-initial")
+        let remote = XCUIRemote.shared
+        var reached = first.contains("site.firstPoster") || first.contains("site.poster")
+        for _ in 0..<3 where !reached { remote.press(.down); sleep(2); let f = focusInfo(app); reached = f.contains("site.firstPoster") || f.contains("site.poster") }
+        snap(app, "nocat-after-down")
+        XCTAssertTrue(reached, "Down on a page without categories never reached a cover: \(focusInfo(app))")
+        // From the covers, Up goes back to the top row and Down returns to a cover.
+        for _ in 0..<3 { remote.press(.up); sleep(1) }
+        note("no-category after up: \(focusInfo(app))")
+        remote.press(.down); sleep(2)
+        let again = focusInfo(app)
+        XCTAssertTrue(again.contains("site.firstPoster") || again.contains("site.poster"), "Down from the top row did not return to a cover: \(again)")
+    }
     /// A video with several sources and one file each: the rail ends above Play, so Right from the
     /// Play row once found nothing and the source chips were unreachable with the remote.
     func testRemoteReachesTheSourceChips() throws {

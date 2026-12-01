@@ -50,7 +50,8 @@ class Handler(BaseHTTPRequestHandler):
                 {'key':'qa-empty','name':'空结果 / Empty','type':4,'api':base+'/empty'},
                 {'key':'qa-error','name':'失败重试 / Unavailable','type':4,'api':base+'/failure'},
                 {'key':'qa-unsupported','name':'不支持的格式 / Unsupported','type':0,'api':base+'/unsupported'},
-                {'key':'qa-long','name':'长标题 / Long title','type':4,'api':base+'/api?long=1'}
+                {'key':'qa-long','name':'长标题 / Long title','type':4,'api':base+'/api?long=1'},
+                {'key':'qa-nocat','name':'无分类 / No categories','type':4,'api':base+'/nocat'}
             ],'lives':[
                 {'name':'测试频道 / Channels','url':base+'/live.m3u'},
                 {'name':'空播放列表 / Empty','url':base+'/empty.m3u'},
@@ -305,9 +306,10 @@ async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
             return self.send({'comments':[{'p':f'{time},1,16777215,qa','m':'Next episode QA fixture'} for time in [2,20,80]]})
         if path == '/counts': return self.send(counts)
         if path == '/failure': return self.send('Service unavailable',503,'text/plain')
-        if path in ['/api','/slow','/empty','/index']:
+        if path in ['/api','/slow','/empty','/index','/nocat']:
             if path=='/slow':time.sleep(2)
             categories=[{'type_id':'movies','type_name':'电影'},{'type_id':'series','type_name':'电视剧'},{'type_id':'empty','type_name':'空分类'}]
+            if path=='/nocat': categories=[]
             # qa-stream-stall: episodes whose stream never answers, so the player opens with episode buttons and no picture.
             if 'play' in q:
                 if q['play'] == 'qa-portrait': return self.send({'parse':0,'url':base+'/portrait.mp4'})
@@ -348,7 +350,7 @@ async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
             filters={'movies':[{'key':'area','name':'地区','value':option(['全部','中国大陆','中国香港','中国台湾','美国','日本','韩国','泰国','印度','其他'])},
                 {'key':'year','name':'年份','value':option(['全部']+[str(y) for y in range(2026,1999,-1)]+['更早'])},
                 {'key':'by','name':'排序','value':[{'n':'最新','v':'time'},{'n':'最热','v':'hits'},{'n':'评分','v':'score'}]}]}
-            return self.send({'class':categories,'filters':filters,'list':videos,'pagecount':3 if path!='/index' and not few else 1})
+            return self.send({'class':categories,'filters':filters,'list':videos,'pagecount':3 if path not in ('/index','/nocat') and not few else 1})
         return self.send('Not found',404,'text/plain')
 
 print(f'QA subscription: {base}/config.json',flush=True)
