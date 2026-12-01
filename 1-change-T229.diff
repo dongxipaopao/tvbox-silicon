@@ -1,0 +1,37 @@
+diff --git a/Docs/RELEASE-CHECKLIST.md b/Docs/RELEASE-CHECKLIST.md
+new file mode 100644
+index 00000000..ef20c31b
+--- /dev/null
++++ b/Docs/RELEASE-CHECKLIST.md
+@@ -0,0 +1,9 @@
++# tvOS release checklist (this fork)
++
++1. Build the package with the **build-tvos-python** workflow (reuse the runtime artifact for dependencies). The regular
++   **build-tvos** workflow does not embed Python: its IPA hides every Python source in the sources list (canBrowse requires
++   `EmbeddedPythonHost.available`). Use build-tvos only for compile checks.
++2. Run `Scripts/check-ipa-python.sh <ipa>`; it must print `OK`. Also read `ipa-tvos-verify.txt`: the source commit must be the
++   commit you mean to ship, and the version/build must match `project.yml`.
++3. Ship only when the fixes accepted for this round are verified. Separate code/compile, simulator and device evidence in
++   the notes; anything not reproduced or not run on a device is listed as unverified, not as fixed.
+diff --git a/Scripts/check-ipa-python.sh b/Scripts/check-ipa-python.sh
+new file mode 100755
+index 00000000..088739a8
+--- /dev/null
++++ b/Scripts/check-ipa-python.sh
+@@ -0,0 +1,16 @@
++#!/bin/bash
++# Fails unless the tvOS IPA carries the Python runtime. The regular build-tvos workflow does not embed Python, so a package
++# built by it hides every Python source (点播源 list loses them: canBrowse needs EmbeddedPythonHost.available). Run this on
++# the IPA (or on the ipa-tvos-verify artifact's source) before any release; only build-tvos-python output may ship.
++# Usage: Scripts/check-ipa-python.sh Yingxia-tvOS-unsigned.ipa
++set -eu
++ipa="${1:?usage: check-ipa-python.sh <ipa>}"
++list="$(unzip -l "$ipa")"
++framework=$(printf '%s\n' "$list" | grep -c 'Python.framework/Python$' || true)
++host=$(printf '%s\n' "$list" | grep -c 'PythonHost' || true)
++echo "Python.framework binaries: $framework, PythonHost entries: $host"
++if [ "$framework" -lt 1 ] || [ "$host" -lt 1 ]; then
++  echo "FAIL: this IPA has no Python runtime; Python sources will be missing. Build with build-tvos-python (reusing the runtime artifact), not build-tvos." >&2
++  exit 1
++fi
++echo "OK: Python runtime present"
