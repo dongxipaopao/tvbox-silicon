@@ -35,6 +35,33 @@ class Handler(BaseHTTPRequestHandler):
         try: self.wfile.write(body)
         except (BrokenPipeError, ConnectionResetError): pass
 
+    # The AList v3 API the Cloud Files page browses: a local fake drive for focus and navigation QA.
+    # It says nothing about real drive accounts or whether their lines actually play.
+    def do_POST(self):
+        path = urlparse(self.path).path
+        with lock:
+            counts[path] = counts.get(path, 0) + 1
+        length = int(self.headers.get('Content-Length', '0'))
+        try: body = json.loads(self.rfile.read(length) or b'{}')
+        except Exception: body = {}
+        if path == '/api/fs/list':
+            folder = body.get('path', '/')
+            def item(name, is_dir, size=0):
+                return {'name': name, 'size': size, 'is_dir': is_dir, 'modified': '2026-11-01T08:00:00Z', 'sign': '', 'thumb': '', 'type': 0}
+            if folder == '/':
+                items = [item('剧集', True), item('空文件夹', True)] + [item(f'网盘电影 {i:02d}.mp4', False, 1000+i) for i in range(1, 31)] + [item('网盘说明.txt', False, 12)]
+            elif folder == '/剧集':
+                items = [item(f'剧集 第{i:02d} 集.mp4', False, 2000+i) for i in range(1, 41)]
+            elif folder == '/空文件夹':
+                items = []
+            else:
+                return self.send({'code': 404, 'message': 'object not found', 'data': None})
+            return self.send({'code': 200, 'message': 'success', 'data': {'content': items, 'total': len(items), 'readme': '', 'header': '', 'write': False, 'provider': 'local'}})
+        if path == '/api/fs/get':
+            name = body.get('path', '').rsplit('/', 1)[-1]
+            return self.send({'code': 200, 'message': 'success', 'data': {'name': name, 'size': 2000, 'is_dir': False, 'modified': '2026-11-01T08:00:00Z', 'sign': '', 'raw_url': base + '/clip.mp4?alist=' + name, 'thumb': '', 'type': 0}})
+        return self.send({'code': 404, 'message': 'not found', 'data': None}, 404)
+
     def do_GET(self):
         parsed = urlparse(self.path)
         path = parsed.path
@@ -42,6 +69,7 @@ class Handler(BaseHTTPRequestHandler):
         with lock:
             counts[path] = counts.get(path, 0) + 1
             count = counts[path]
+        if path == '/api/public/settings': return self.send({'code': 200, 'message': 'success', 'data': {'site_title': 'QA 网盘'}})
         if path == '/config.json':
             return self.send({'sites': [
                 {'key':'qa-index','name':'片单推荐 / Discover','type':4,'api':base+'/index','indexs':1,'searchable':0},
