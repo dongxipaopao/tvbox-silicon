@@ -1,0 +1,44 @@
+diff --git a/App/CloudPosterViews.swift b/App/CloudPosterViews.swift
+index 5d4a01d0..17ac4190 100644
+--- a/App/CloudPosterViews.swift
++++ b/App/CloudPosterViews.swift
+@@ -25,13 +25,19 @@ struct CloudPosterLink<Folder: View>: View {
+     var body: some View {
+         let label = PosterCard(name: Self.caption(file), poster: file.artwork ?? work?.poster, remarks: remarks,
+                                symbol: file.isFolder ? "folder.fill" : "film")
++        // One link whatever the lookup finds: this card holds Apple TV's focus, and swapping a link for another view when the
++        // poster lookup finished dropped the focus to the magnifier, so the remote could not reach the cards.
+         Group {
+-            if opensTitle {
+-                RouteLink { VideoDetailView(video: CloudFilesSource.titleVideo(file, poster: work?.poster), client: client) } label: { label }
+-            } else if file.isFolder {
+-                RouteLink { folder() } label: { label }
+-            } else {
++            if play != nil && !opensTitle && !file.isFolder {
+                 Button { play?() } label: { label }
++            } else {
++                RouteLink {
++                    if opensTitle {
++                        VideoDetailView(video: CloudFilesSource.titleVideo(file, poster: work?.poster), client: client)
++                    } else {
++                        folder()
++                    }
++                } label: { label }
+             }
+         }
+         .cardButton()
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 7bb033fb..acbd5ef8 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -252,8 +252,8 @@ final class TVNavigationUITests: XCTestCase {
+         for _ in 0..<3 where !reached { remote.press(.down); sleep(2); let f = focusInfo(app); reached = f.contains("site.firstPoster") || f.contains("site.poster") }
+         snap(app, "nocat-after-down")
+         XCTAssertTrue(reached, "Down on a page without categories never reached a cover: \(focusInfo(app))")
+-        // From the covers, Up goes back to the top row and Down returns to a cover.
+-        for _ in 0..<3 { remote.press(.up); sleep(1) }
++        // From the first row, Up goes to the top row and Down returns to a cover.
++        remote.press(.up); sleep(1)
+         note("no-category after up: \(focusInfo(app))")
+         remote.press(.down); sleep(2)
+         let again = focusInfo(app)
