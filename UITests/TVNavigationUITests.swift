@@ -252,8 +252,8 @@ final class TVNavigationUITests: XCTestCase {
         for _ in 0..<3 where !reached { remote.press(.down); sleep(2); let f = focusInfo(app); reached = f.contains("site.firstPoster") || f.contains("site.poster") }
         snap(app, "nocat-after-down")
         XCTAssertTrue(reached, "Down on a page without categories never reached a cover: \(focusInfo(app))")
-        // From the covers, Up goes back to the top row and Down returns to a cover.
-        for _ in 0..<3 { remote.press(.up); sleep(1) }
+        // From the first row, Up goes to the top row and Down returns to a cover.
+        remote.press(.up); sleep(1)
         note("no-category after up: \(focusInfo(app))")
         remote.press(.down); sleep(2)
         let again = focusInfo(app)

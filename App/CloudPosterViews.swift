@@ -25,13 +25,19 @@ struct CloudPosterLink<Folder: View>: View {
     var body: some View {
         let label = PosterCard(name: Self.caption(file), poster: file.artwork ?? work?.poster, remarks: remarks,
                                symbol: file.isFolder ? "folder.fill" : "film")
+        // One link whatever the lookup finds: this card holds Apple TV's focus, and swapping a link for another view when the
+        // poster lookup finished dropped the focus to the magnifier, so the remote could not reach the cards.
         Group {
-            if opensTitle {
-                RouteLink { VideoDetailView(video: CloudFilesSource.titleVideo(file, poster: work?.poster), client: client) } label: { label }
-            } else if file.isFolder {
-                RouteLink { folder() } label: { label }
-            } else {
+            if play != nil && !opensTitle && !file.isFolder {
                 Button { play?() } label: { label }
+            } else {
+                RouteLink {
+                    if opensTitle {
+                        VideoDetailView(video: CloudFilesSource.titleVideo(file, poster: work?.poster), client: client)
+                    } else {
+                        folder()
+                    }
+                } label: { label }
             }
         }
         .cardButton()
