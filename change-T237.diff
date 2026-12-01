@@ -1,0 +1,88 @@
+diff --git a/Scripts/qa-server.py b/Scripts/qa-server.py
+index b2c4e690..b68befde 100644
+--- a/Scripts/qa-server.py
++++ b/Scripts/qa-server.py
+@@ -250,6 +250,14 @@ async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
+                 lines += [f'#EXTINF:-1 tvg-logo="{base}/poster.png" group-title="{group}",测试频道 {i:02d}',f'{base}/clip.mp4?channel={i}']
+             lines += ['#EXTINF:-1 group-title="故障测试",无法播放的频道',base+'/missing.mp4']
+             return self.send('\n'.join(lines),mime='audio/x-mpegurl')
++        # A long playlist in the user's shape: many groups, each with many channels, so both rail columns scroll.
++        if path == '/live-long-config.json': return self.send({'sites': [], 'lives': [{'name':'长列表频道','url':base+'/live-long.m3u'}]})
++        if path == '/live-long.m3u':
++            lines=['#EXTM3U']
++            for g in range(1,21):
++                for i in range(1,25):
++                    lines += [f'#EXTINF:-1 tvg-logo="{base}/poster.png" group-title="长组{g:02d}",长频道 {g:02d}-{i:02d}',f'{base}/clip.mp4?channel=L{g:02d}-{i:02d}']
++            return self.send('\n'.join(lines),mime='audio/x-mpegurl')
+         if path == '/inline-config.json':
+             return self.send({'sites': [], 'lives': [
+                 {'group':'内联央视','channels':[{'name':'内联频道一','urls':[base+'/clip.mp4?inline=1a',base+'/clip.mp4?inline=1b']},{'name':'内联频道二','urls':[base+'/clip.mp4?inline=2']},{'name':'无地址频道','urls':[]}]},
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 6f4fd279..66cc7fba 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1893,6 +1893,64 @@ final class TVNavigationUITests: XCTestCase {
+             XCTAssertTrue(onChannel(), "Round \(round): Left from the group column did not return to a channel; focus=\(focusInfo(app))")
+         }
+     }
++    /// The user's long live list (many groups of many channels, both rail columns scroll): Right into the group
++    /// column, deep down the groups, then Left comes back to the channels; again after picking a deep group.
++    /// Every press records the focus, and the rail's own move/focus reports are read back from the app.
++    func testLiveRailLongListsLeftReturnsToChannels() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/live-long-config.json", "-qaPlayerReport", "http://127.0.0.1:8776"])
++        playFirstLiveChannel(app, playlistText: "长列表频道", channelText: "长频道 01-01")
++        sleep(6)
++        let remote = XCUIRemote.shared
++        remote.press(.select); sleep(3)
++        let now = app.descendants(matching: .any)["live.rail.now"].firstMatch
++        XCTAssertTrue(now.waitForExistence(timeout: 5), "The channel list did not open")
++        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true"))
++        func onChannel() -> Bool { focused.matching(identifier: "live.rail.channel").count > 0 }
++        func onGroup() -> Bool { focused.matching(identifier: "live.rail.group").count > 0 }
++        func railReports() -> String { serverReports().filter { $0.contains("rail") }.suffix(10).joined(separator: " | ") }
++        XCTAssertTrue(onChannel(), "The rail did not open on a channel: \(focusInfo(app))")
++        // Walk the channel column far below the playing channel, one press at a time, as a user scrolling does.
++        for press in 1...12 {
++            remote.press(.down); sleep(1)
++            note("channels down \(press): \(focusInfo(app))")
++        }
++        snap(app, "rail-long-channels-scrolled")
++        remote.press(.right); sleep(2)
++        note("after right: \(focusInfo(app))")
++        XCTAssertTrue(onGroup(), "Right did not reach the group column: \(focusInfo(app))")
++        // Walk deep into the group column.
++        for press in 1...10 {
++            remote.press(.down); sleep(1)
++            note("groups down \(press): \(focusInfo(app))")
++        }
++        snap(app, "rail-long-groups-deep")
++        remote.press(.left); sleep(2)
++        note("after left: \(focusInfo(app)); \(railReports())")
++        snap(app, "rail-long-left-back")
++        XCTAssertTrue(onChannel(), "Left from deep in the group column did not return to a channel: \(focusInfo(app))")
++        // Pick a deep group, walk its channels, then Left from the groups must still come back.
++        remote.press(.right); sleep(2)
++        XCTAssertTrue(onGroup(), "Right again did not reach the group column: \(focusInfo(app))")
++        for press in 1...8 {
++            remote.press(.down); sleep(1)
++            note("groups2 down \(press): \(focusInfo(app))")
++        }
++        remote.press(.select); sleep(3)
++        note("after group pick: \(focusInfo(app)); \(railReports())")
++        snap(app, "rail-long-group-picked")
++        XCTAssertTrue(onChannel(), "Picking a deep group did not focus a channel: \(focusInfo(app))")
++        for press in 1...10 {
++            remote.press(.down); sleep(1)
++            note("picked channels down \(press): \(focusInfo(app))")
++        }
++        remote.press(.right); sleep(2)
++        XCTAssertTrue(onGroup(), "Right after the pick did not reach the group column: \(focusInfo(app))")
++        remote.press(.left); sleep(2)
++        note("after left2: \(focusInfo(app)); \(railReports())")
++        snap(app, "rail-long-left-back-2")
++        XCTAssertTrue(onChannel(), "Left from the group column after a deep pick did not return to a channel: \(focusInfo(app))")
++    }
+     /// Picking a group other than the playing channel's lands the focus on a channel of that group; Left from the groups
+     /// keeps a focus on a channel; Menu then closes only the lists and the player stays (the user's 21:26 report).
+     func testLiveRailGroupPickFocusesAChannelAndMenuOnlyClosesTheRail() throws {
