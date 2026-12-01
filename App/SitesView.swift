@@ -1429,13 +1429,14 @@ struct SiteBrowseView: View {
                         let target: String? = hasChip ? "site.chip.selected" : (tvOpensOnSwitcher ? "site.switcher" : nil)
                         if let target {
                             // The category row is above the covers and may be scrolled out of the lazy list: bring the top
-                            // back first, then focus it. A focus that did not land leaves the page rather than doing nothing.
+                            // back first, then focus it. 
                             withAnimation { scroller.scrollTo("site.top", anchor: .top) }
                             Task { @MainActor in
                                 try? await Task.sleep(for: .milliseconds(350))
                                 tvFocus = target
+                                // A focus that did not land is retried once; the first Back never leaves the page.
                                 try? await Task.sleep(for: .milliseconds(450))
-                                if let now = tvFocus, now == "site.firstPoster" || now.hasPrefix("site.poster") { dismiss() }
+                                if let now = tvFocus, now == "site.firstPoster" || now.hasPrefix("site.poster") { tvFocus = target }
                             }
                             return
                         }

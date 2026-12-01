@@ -278,9 +278,33 @@ final class TVNavigationUITests: XCTestCase {
         snap(app, "back-first")
         XCTAssertTrue(first.contains("Recommendations"), "The first Back did not focus the current category: \(first)")
         XCTAssertTrue(app.buttons["site.switcher"].exists, "The first Back left the source page")
-        // The second Back leaves the page; a page launched as the root of a tab (as here) has nowhere to go, so the
-        // simulator can only show that the first Back stayed on the page and landed on the category.
-        note("second Back is not asserted here: the page is the tab's root")
+        // The second Back leaves the page; as a tab's root (this launch) it has nowhere to go, so that case only shows
+        // the first Back. The real source list -> source page navigation is testSourcePageBackFromSourceListIsTwoLevel.
+    }
+    /// The same two-level Back in the navigation users take: source list, open a source, Back to the category, Back to the list.
+    func testSourcePageBackFromSourceListIsTwoLevel() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "sites", "-qaSubscription", "http://127.0.0.1:8776/config.json"])
+        let card = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Movies'")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 60), "The source list did not show the source")
+        snap(app, "list")
+        card.tap(); sleep(3)
+        XCTAssertTrue(shown("测试影片 01", in: app).waitForExistence(timeout: 60), "The source page did not open from the list")
+        sleep(3)
+        let remote = XCUIRemote.shared
+        var onCover = false
+        for _ in 0..<4 where !onCover { remote.press(.down); sleep(2); let f = focusInfo(app); onCover = f.contains("site.firstPoster") || f.contains("site.poster") }
+        XCTAssertTrue(onCover, "The remote never reached a cover: \(focusInfo(app))")
+        remote.press(.down); sleep(2)
+        remote.press(.menu); sleep(2)
+        let first = focusInfo(app)
+        snap(app, "list-back-first")
+        XCTAssertTrue(first.contains("Recommendations"), "The first Back did not focus the category: \(first)")
+        XCTAssertTrue(app.buttons["site.switcher"].exists, "The first Back left the source page")
+        remote.press(.menu); sleep(3)
+        snap(app, "list-back-second")
+        XCTAssertFalse(app.buttons["site.switcher"].exists, "The second Back did not leave the source page")
+        XCTAssertTrue(card.waitForExistence(timeout: 10), "The second Back did not return to the source list")
     }
     /// A video with several sources and one file each: the rail ends above Play, so Right from the
     /// Play row once found nothing and the source chips were unreachable with the remote.
