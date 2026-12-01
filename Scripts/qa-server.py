@@ -100,10 +100,13 @@ class Spider(Spider):
             if 'play' in q: return self.send({'parse':0,'url':base+'/clip.mp4?f='+q['play']})
             names = ['夸克原画#0103','夸克智#0103','夸克无限#0103','百度原画#0104','百度原画#0105','百度原画#0106','百度无限#0104','百度智#0105','天翼原画#0106']
             counts_per_line = [2, 4, 1, 4, 4, 3, 2, 4, 1]
-            sizes = ['3.5G', '6.1G', '6.7G', '6.7G', '2.2G']
+            # Every line's versions are labelled differently (quality rotates with the line), so a switched line is
+            # visible in the cards' text: quals[(i*3+j) % 5] makes every adjacent line's first card read differently.
+            quals = ['1080p', '4K', '720p', '2K', '8K']
+            subs = ['高码', '中字', '官方中字', '中英字幕', '国语']
             lines = []
             for i, n in enumerate(counts_per_line):
-                lines.append('#'.join('第04集 Other.Mommy.2026.%s.%s.mp4$l%df%d' % (['1080p','4K','SDR','HDR','DV'][j % 5], ['高码','中字','官方中字','中英字幕','国语'][j % 5], i, j) for j in range(n)))
+                lines.append('#'.join('第04集 Other.Mommy.2026.%s.%s.mp4$l%df%d' % (quals[(i*3+j) % 5], subs[(i+j) % 5], i, j) for j in range(n)))
             if 'ids' in q:
                 return self.send({'list':[{'vod_id':'ml1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png','vod_play_from':'$$$'.join(names),'vod_play_url':'$$$'.join(lines)}]})
             return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'ml1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png'}]})

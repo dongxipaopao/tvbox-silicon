@@ -2050,62 +2050,99 @@ final class TVNavigationUITests: XCTestCase {
         let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture", "-autoPlayNextEpisode", "NO",
                           "-qaSubscription", "http://127.0.0.1:8776/ml-config.json"])
         let cards = app.descendants(matching: .any).matching(identifier: "discover.sources.episode")
+        let overview = app.descendants(matching: .any).matching(identifier: "discover.detail.overviewScreen")
         XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 90), "The cards never showed")
         sleep(3); snap(app, "ml-0-page")
         enterContent(app)
+        let flags = ["夸克原画#0103", "夸克智#0103", "夸克无限#0103", "百度原画#0104", "百度原画#0105",
+                     "百度原画#0106", "百度无限#0104", "百度智#0105", "天翼原画#0106"]
         let expected = [2, 4, 1, 4, 4, 3, 2, 4, 1]
+        // quals[(i*3) % 5] over ["1080p", "4K", "720p", "2K", "8K"]: the first card's version label per line.
+        let quality = ["1080P", "2K", "4K", "8K", "720P", "1080P", "2K", "4K", "8K"]
         let remote = XCUIRemote.shared
-        // Reach the cards: Down from the top until a card, recording every stop.
-        var seen = [String]()
-        for _ in 0..<16 where !focusInfo(app).contains("id=discover.sources.episode") { seen.append(focusInfo(app)); remote.press(.down); sleep(1) }
-        note("ml down walk: \(seen)")
+        func chipIndex(_ info: String) -> Int? { flags.firstIndex(where: { info.contains("discover.sources.flag.\($0)") }) }
+        func closeOverview(_ tag: String) {
+            // The overview screen only answers Menu; a slipped Select opens it and swallows every later arrow press.
+            guard overview.firstMatch.exists else { return }
+            note("\(tag): the overview screen opened on a slipped Select; closing it with Menu")
+            remote.press(.menu); sleep(2)
+        }
+        func walkToCard(_ tag: String) {
+            // Recover to a card without mashing: out of the sidebar if that is where focus sits, then Down.
+            if focusInfo(app) == "id= label=" || focusInfo(app) == "none" { remote.press(.right); sleep(1) }
+            var seen = [String]()
+            for _ in 0..<16 where !focusInfo(app).contains("id=discover.sources.episode") { seen.append(focusInfo(app)); remote.press(.down); sleep(1) }
+            note("\(tag) walk to a card: \(seen)")
+        }
+        walkToCard("ml start")
         XCTAssertTrue(focusInfo(app).contains("id=discover.sources.episode"), "Down never entered the cards: \(focusInfo(app))")
-        // Geometry probe before anything destructive: one Up must land on the line chips, one Down back on the cards.
-        remote.press(.up); sleep(1)
-        let upOnce = focusInfo(app)
-        remote.press(.down); sleep(1)
-        let downOnce = focusInfo(app)
-        note("ml probe: fromCard.up=\(upOnce) back.down=\(downOnce)")
-        XCTAssertTrue(upOnce.contains("#0"), "Up from a card did not reach the line chips: \(upOnce)")
-        XCTAssertTrue(downOnce.contains("id=discover.sources.episode"), "Down from the chips did not return to the cards: \(downOnce)")
-        for line in 0..<expected.count {
-            // The chips: Up from the cards, then Left to the first chip, Right to this line's chip, select.
-            // Every press is recorded, and each line's trace is attached at once so a later crash keeps it.
+        for line in 0..<flags.count {
             var report = ["line \(line) start: \(focusInfo(app))"]
+            if !focusInfo(app).contains("id=discover.sources.episode") { walkToCard("line \(line)") }
+            // From a card, one Up must land on the line chips.
             remote.press(.up); sleep(1)
-            report.append("up=\(focusInfo(app))")
-            for step in 0..<12 { remote.press(.left); sleep(1); report.append("left\(step)=\(focusInfo(app))") }
-            for step in 0..<line { remote.press(.right); sleep(1); report.append("right\(step)=\(focusInfo(app))") }
-            let chip = focusInfo(app)
-            remote.press(.select); sleep(2)
+            var info = focusInfo(app)
+            report.append("up=\(info)")
+            guard let from = chipIndex(info) else {
+                note(report.joined(separator: "\n"))
+                XCTAssertTrue(chipIndex(info) != nil, "Line \(line): Up from a card did not reach the chips: \(info)")
+                continue
+            }
+            // One chip at a time, as a viewer moves: every press must land on the next chip, none may fall off.
+            var cur = from, strayed = ""
+            while cur != line, strayed.isEmpty {
+                remote.press(cur < line ? .right : .left); sleep(1)
+                info = focusInfo(app)
+                report.append("\(cur < line ? "right" : "left")=\(info)")
+                let want = cur + (cur < line ? 1 : -1)
+                if let next = chipIndex(info), next == want { cur = next } else { strayed = info }
+            }
+            note(report.joined(separator: "\n"))
+            XCTAssertTrue(strayed.isEmpty, "Line \(line): a single step along the chips lost focus at: \(strayed)")
+            guard strayed.isEmpty else { break }
+            // Selecting the chip must really switch the line: the cards rebuild to its own versions.
+            remote.press(.select); sleep(3)
+            closeOverview("line \(line)")
             report.append("afterSelect=\(focusInfo(app))")
-            remote.press(.down); sleep(2)
-            let entered = focusInfo(app)
-            report.append("afterDown=\(entered)")
-            snap(app, "ml-line\(line)-entered")
+            var firstLabel = ""
+            for _ in 0..<10 {
+                firstLabel = cards.firstMatch.label
+                if cards.count == expected[line], firstLabel.contains(quality[line]) { break }
+                sleep(1)
+            }
             let count = cards.count
             let labels = (0..<min(count, 6)).map { cards.element(boundBy: $0).label }
             report.append("cards=\(count) labels=\(labels)")
+            snap(app, "ml-line\(line)-chosen")
             note(report.joined(separator: "\n"))
-            XCTAssertTrue(chip.contains("#0"), "Line \(line): the chip was not focused: \(chip)")
+            XCTAssertEqual(count, expected[line], "Line \(line): wrong number of cards after switching: \(count) labels=\(labels)")
+            XCTAssertTrue(firstLabel.contains(quality[line]), "Line \(line): the cards did not switch to the chosen line: \(firstLabel)")
+            // Down enters the cards.
+            remote.press(.down); sleep(2)
+            let entered = focusInfo(app)
             XCTAssertTrue(entered.contains("id=discover.sources.episode"), "Line \(line): Down from the chip did not enter the cards: \(entered)")
-            XCTAssertEqual(count, expected[line], "Line \(line): wrong number of cards (lost versions?): \(count) labels=\(labels)")
-            // Left to the first card, then back Right across all of them, recording every stop.
-            var lefts = [String]()
-            for _ in 0..<(count + 1) { remote.press(.left); sleep(1); lefts.append(focusInfo(app)) }
-            let first = focusInfo(app)
-            var rights = [String]()
-            for _ in 0..<(count - 1) { remote.press(.right); sleep(1); rights.append(focusInfo(app)) }
-            note("line \(line) walk: lefts=\(lefts) rights=\(rights)")
-            XCTAssertTrue(first.contains("id=discover.sources.episode"), "Line \(line): Left left the cards: \(first)")
-            if count > 1 {
-                XCTAssertEqual(lefts[lefts.count - 1], lefts[lefts.count - 2], "Line \(line): Left did not stop on the first card: \(lefts)")
-                XCTAssertEqual(Set(rights).count, rights.count, "Line \(line): Right repeated a card: \(rights)")
+            // Right to the last card, then Left back to the first: every card one press apart, none skipped.
+            var stops = [entered]
+            var last = entered
+            for _ in 0..<(count + 2) {
+                remote.press(.right); sleep(1)
+                let now = focusInfo(app); stops.append(now)
+                if now == last || !now.contains("id=discover.sources.episode") { break }
+                last = now
             }
-            for _ in 0..<(count - 1) { remote.press(.left); sleep(1) }
+            for _ in 0..<(count + 2) {
+                remote.press(.left); sleep(1)
+                let now = focusInfo(app); stops.append(now)
+                if now == last || !now.contains("id=discover.sources.episode") { break }
+                last = now
+            }
+            note("line \(line) card walk: \(stops)")
+            let visited = stops.filter { $0.contains("id=discover.sources.episode") }
+            XCTAssertEqual(Set(visited).count, count, "Line \(line): the remote did not reach every card one press apart: \(stops)")
+            XCTAssertTrue(last.contains("id=discover.sources.episode"), "Line \(line): the walk did not end on a card: \(last)")
+            // Back to the first card for the play probe.
             if line == 0 || line == 3 {
-                // Select plays only when a card is really focused; selecting wherever focus escaped to proves nothing
-                // (and pressing it on a header element ended the last run's process).
+                for _ in 0..<(count + 2) where !focusInfo(app).contains(cards.element(boundBy: 0).label) { remote.press(.left); sleep(1) }
                 guard focusInfo(app).contains("id=discover.sources.episode") else {
                     note("line \(line): play probe skipped, focus is not on a card: \(focusInfo(app))")
                     continue
