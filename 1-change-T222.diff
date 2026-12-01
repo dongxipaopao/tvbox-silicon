@@ -1,0 +1,88 @@
+diff --git a/App/SitesView.swift b/App/SitesView.swift
+index 723f3439..3a1168a2 100644
+--- a/App/SitesView.swift
++++ b/App/SitesView.swift
+@@ -1419,6 +1419,16 @@ struct SiteBrowseView: View {
+                 }
+                 #if os(tvOS)
+                 .defaultFocus($tvFocus, tvOpensOnSwitcher ? "site.switcher" : "site.firstPoster")
++                // Back from the covers goes up first: to the current category, or to the source name when there is no
++                // category row. Back from there leaves the page.
++                .onExitCommand {
++                    if let focus = tvFocus, focus == "site.firstPoster" || focus.hasPrefix("site.poster") {
++                        let hasChip = !browser.categories.isEmpty && browser.query.isEmpty
++                        let target: String? = hasChip ? "site.chip.selected" : (tvOpensOnSwitcher ? "site.switcher" : nil)
++                        if let target { tvFocus = target; return }
++                    }
++                    dismiss()
++                }
+                 // Opens on the first cover; only the magnifier brings up the keyboard.
+                 .tvSearchEntry(text: Binding(get: { query }, set: { value in
+                     query = value
+@@ -1522,18 +1532,29 @@ struct SiteBrowseView: View {
+         ChipRow {
+             GlassGroup(spacing: 8) {
+                 HStack(spacing: 8) {
+-                    Chip(title: L10n.text("Recommendations"), selected: browser.query.isEmpty && browser.category.isEmpty) { query = ""; startRequest { await home() } }
++                    let homeSelected = browser.query.isEmpty && browser.category.isEmpty
++                    chipFocus(Chip(title: L10n.text("Recommendations"), selected: homeSelected) { query = ""; startRequest { await home() } },
++                              homeSelected ? "site.chip.selected" : "site.chip.home")
+                     ForEach(browser.categories) { item in
+-                        Chip(title: item.name, selected: browser.query.isEmpty && browser.category == item.id) {
++                        let isSelected = browser.query.isEmpty && browser.category == item.id
++                        chipFocus(Chip(title: item.name, selected: isSelected) {
+                             query = ""
+                             let filters = CategoryFilter.initialChoices(item.filters)
+                             startRequest { await browser.load(.list(category: item.id, query: "", page: 1, filters: filters), client: client) }
+-                        }
++                        }, isSelected ? "site.chip.selected" : "site.chip.\(item.id)")
+                     }
+                 }
+             }.padding(.vertical, 4)
+         }
+     }
++    /// Apple TV: lets Back find the current category chip.
++    @ViewBuilder private func chipFocus<V: View>(_ chip: V, _ id: String) -> some View {
++        #if os(tvOS)
++        chip.focused($tvFocus, equals: id)
++        #else
++        chip
++        #endif
++    }
+     @ViewBuilder private var loadMoreFooter: some View {
+         if let message = browser.moreError {
+             VStack(spacing: 12) {
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index acbd5ef8..75bacb47 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -259,6 +259,29 @@ final class TVNavigationUITests: XCTestCase {
+         let again = focusInfo(app)
+         XCTAssertTrue(again.contains("site.firstPoster") || again.contains("site.poster"), "Down from the top row did not return to a cover: \(again)")
+     }
++    /// Back inside a source page is two-level: from the covers it goes up to the current category (the source name when
++    /// there is no category row), and Back from there leaves the page.
++    func testSourcePageBackIsTwoLevel() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "sites", "-qaPage", "site:qa-standard", "-qaSubscription", "http://127.0.0.1:8776/config.json"])
++        XCTAssertTrue(shown("测试影片 01", in: app).waitForExistence(timeout: 60), "The source page did not load")
++        sleep(3)
++        enterContent(app)
++        let remote = XCUIRemote.shared
++        var onCover = false
++        for _ in 0..<4 where !onCover { remote.press(.down); sleep(2); let f = focusInfo(app); onCover = f.contains("site.firstPoster") || f.contains("site.poster") }
++        XCTAssertTrue(onCover, "The remote never reached a cover: \(focusInfo(app))")
++        remote.press(.down); sleep(2)
++        note("on a cover, row 2: \(focusInfo(app))")
++        remote.press(.menu); sleep(2)
++        let first = focusInfo(app)
++        snap(app, "back-first")
++        XCTAssertTrue(first.contains("Recommendations"), "The first Back did not focus the current category: \(first)")
++        XCTAssertTrue(app.buttons["site.switcher"].exists, "The first Back left the source page")
++        remote.press(.menu); sleep(3)
++        snap(app, "back-second")
++        XCTAssertFalse(app.buttons["site.switcher"].exists, "The second Back did not leave the source page")
++    }
+     /// A video with several sources and one file each: the rail ends above Play, so Right from the
+     /// Play row once found nothing and the source chips were unreachable with the remote.
+     func testRemoteReachesTheSourceChips() throws {
