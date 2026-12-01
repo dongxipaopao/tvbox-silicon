@@ -250,6 +250,14 @@ async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
                 lines += [f'#EXTINF:-1 tvg-logo="{base}/poster.png" group-title="{group}",测试频道 {i:02d}',f'{base}/clip.mp4?channel={i}']
             lines += ['#EXTINF:-1 group-title="故障测试",无法播放的频道',base+'/missing.mp4']
             return self.send('\n'.join(lines),mime='audio/x-mpegurl')
+        # A long playlist in the user's shape: many groups, each with many channels, so both rail columns scroll.
+        if path == '/live-long-config.json': return self.send({'sites': [], 'lives': [{'name':'长列表频道','url':base+'/live-long.m3u'}]})
+        if path == '/live-long.m3u':
+            lines=['#EXTM3U']
+            for g in range(1,21):
+                for i in range(1,25):
+                    lines += [f'#EXTINF:-1 tvg-logo="{base}/poster.png" group-title="长组{g:02d}",长频道 {g:02d}-{i:02d}',f'{base}/clip.mp4?channel=L{g:02d}-{i:02d}']
+            return self.send('\n'.join(lines),mime='audio/x-mpegurl')
         if path == '/inline-config.json':
             return self.send({'sites': [], 'lives': [
                 {'group':'内联央视','channels':[{'name':'内联频道一','urls':[base+'/clip.mp4?inline=1a',base+'/clip.mp4?inline=1b']},{'name':'内联频道二','urls':[base+'/clip.mp4?inline=2']},{'name':'无地址频道','urls':[]}]},
