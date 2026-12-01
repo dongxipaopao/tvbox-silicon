@@ -2107,7 +2107,7 @@ final class TVNavigationUITests: XCTestCase {
             var firstLabel = ""
             for _ in 0..<10 {
                 firstLabel = cards.firstMatch.label
-                if cards.count == expected[line], firstLabel.contains(quality[line]) { break }
+                if cards.count == expected[line], firstLabel.lowercased().contains(quality[line].lowercased()) { break }
                 sleep(1)
             }
             let count = cards.count
@@ -2116,7 +2116,7 @@ final class TVNavigationUITests: XCTestCase {
             snap(app, "ml-line\(line)-chosen")
             note(report.joined(separator: "\n"))
             XCTAssertEqual(count, expected[line], "Line \(line): wrong number of cards after switching: \(count) labels=\(labels)")
-            XCTAssertTrue(firstLabel.contains(quality[line]), "Line \(line): the cards did not switch to the chosen line: \(firstLabel)")
+            XCTAssertTrue(firstLabel.lowercased().contains(quality[line].lowercased()), "Line \(line): the cards did not switch to the chosen line: \(firstLabel)")
             // Down enters the cards.
             remote.press(.down); sleep(2)
             let entered = focusInfo(app)
@@ -2142,6 +2142,11 @@ final class TVNavigationUITests: XCTestCase {
             XCTAssertTrue(last.contains("id=discover.sources.episode"), "Line \(line): the walk did not end on a card: \(last)")
             // Back to the first card for the play probe.
             if line == 0 || line == 3 {
+                if !focusInfo(app).contains("id=discover.sources.episode") {
+                    // The card walk's last Left opened the tab sidebar (its tab has no accessibility id): Right re-enters the page.
+                    remote.press(.right); sleep(1)
+                    walkToCard("line \(line) probe")
+                }
                 for _ in 0..<(count + 2) where !focusInfo(app).contains(cards.element(boundBy: 0).label) { remote.press(.left); sleep(1) }
                 guard focusInfo(app).contains("id=discover.sources.episode") else {
                     note("line \(line): play probe skipped, focus is not on a card: \(focusInfo(app))")
@@ -2159,6 +2164,80 @@ final class TVNavigationUITests: XCTestCase {
                 XCTAssertTrue(back.contains("id=discover.sources.episode"), "Line \(line): Back from the player lost the card: \(back)")
             }
         }
+    }
+
+    /// A drama-length card row: forty episodes on three lines. The remote walks Right to the last episode and Left
+    /// back to the first, one card per press with no stall and no skip, and select on the first episode plays it
+    /// (the user's "can't move to episode 1" page shape: a long lazy row).
+    func testManyEpisodesFirstAndLastAreReachable() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture", "-autoPlayNextEpisode", "NO",
+                          "-qaSubscription", "http://127.0.0.1:8776/ml2-config.json"])
+        let cards = app.descendants(matching: .any).matching(identifier: "discover.sources.episode")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 90), "The episode cards never showed")
+        sleep(3); snap(app, "mle-0-page")
+        enterContent(app)
+        let remote = XCUIRemote.shared
+        func episodeNumber(_ info: String) -> Int? {
+            guard let r = info.range(of: #"Episode (\d+)"#, options: .regularExpression) else { return nil }
+            return Int(info[r].dropFirst(8))
+        }
+        var seen = [String]()
+        for _ in 0..<16 where !focusInfo(app).contains("id=discover.sources.episode") { seen.append(focusInfo(app)); remote.press(.down); sleep(1) }
+        note("mle down walk: \(seen)")
+        XCTAssertTrue(focusInfo(app).contains("id=discover.sources.episode"), "Down never entered the cards: \(focusInfo(app))")
+        let entered = focusInfo(app)
+        note("mle entered at: \(entered); \(cards.count) cards are rendered")
+        XCTAssertEqual(episodeNumber(entered), 1, "The card row did not start on episode 1: \(entered)")
+        // Right to episode 40: every press must move exactly one card; a repeated stop gets one retry (slow render),
+        // and a second identical stop is a real stall.
+        var rightStops = [entered]
+        var stalled = ""
+        for step in 0..<44 {
+            remote.press(.right); sleep(1)
+            let now = focusInfo(app)
+            rightStops.append(now)
+            if !now.contains("id=discover.sources.episode") { stalled = "escaped at press \(step): \(now)"; break }
+            if episodeNumber(now) == 40 { break }
+            if now == rightStops[rightStops.count - 2] {
+                remote.press(.right); sleep(1)
+                let retry = focusInfo(app)
+                rightStops.append(retry)
+                if retry == now { stalled = "stalled at press \(step): \(now)"; break }
+            }
+        }
+        note("mle right walk (\(rightStops.count - 1) presses): \(rightStops)")
+        XCTAssertTrue(stalled.isEmpty, "Right walk: \(stalled)")
+        XCTAssertEqual(episodeNumber(rightStops.last ?? ""), 40, "Right never reached episode 40: \(rightStops.suffix(3))")
+        // Left back to episode 1.
+        var leftStops = [String]()
+        stalled = ""
+        for step in 0..<44 {
+            let previous = leftStops.last ?? rightStops.last ?? ""
+            remote.press(.left); sleep(1)
+            let now = focusInfo(app)
+            leftStops.append(now)
+            if episodeNumber(now) == 1 { break }
+            if !now.contains("id=discover.sources.episode") { stalled = "escaped at press \(step): \(now)"; break }
+            if now == previous {
+                remote.press(.left); sleep(1)
+                let retry = focusInfo(app)
+                leftStops.append(retry)
+                if retry == now { stalled = "stalled at press \(step): \(now)"; break }
+            }
+        }
+        note("mle left walk (\(leftStops.count) presses): \(leftStops)")
+        XCTAssertTrue(stalled.isEmpty, "Left walk: \(stalled)")
+        XCTAssertEqual(episodeNumber(leftStops.last ?? ""), 1, "Left never returned to episode 1: \(leftStops.suffix(3))")
+        // Select on episode 1 plays it; Back returns to the cards.
+        let before = serverCounts()["/clip.mp4"] ?? 0
+        remote.press(.select); sleep(12)
+        let after = serverCounts()["/clip.mp4"] ?? 0
+        snap(app, "mle-played")
+        note("mle: select on episode 1, clip requests \(before) -> \(after)")
+        XCTAssertGreaterThan(after, before, "Select on episode 1 did not start playback")
+        remote.press(.menu); sleep(4)
+        XCTAssertTrue(focusInfo(app).contains("id=discover.sources.episode"), "Back from the player lost the card: \(focusInfo(app))")
     }
 
     /// Discover's embedded source: two files for one episode show as two cards; from the line chips Down enters them,

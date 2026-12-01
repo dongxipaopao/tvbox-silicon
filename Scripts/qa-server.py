@@ -110,6 +110,19 @@ class Spider(Spider):
             if 'ids' in q:
                 return self.send({'list':[{'vod_id':'ml1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png','vod_play_from':'$$$'.join(names),'vod_play_url':'$$$'.join(lines)}]})
             return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'ml1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png'}]})
+        # A drama-length card row: forty episodes on three lines, quality rotating per episode and per line, so a long
+        # lazy row can be walked to the last episode and back to the first (the user's "can't reach episode 1" shape).
+        if path == '/ml2-config.json': return self.send({'sites': [{'key':'qa-ml2','name':'长剧集 / Long show','type':4,'api':base+'/ml2'}], 'lives': []})
+        if path == '/ml2':
+            if 'play' in q: return self.send({'parse':0,'url':base+'/clip.mp4?f='+q['play']})
+            names2 = ['夸克原画#0107','百度原画#0107','天翼原画#0107']
+            quals2 = ['1080p','4K','720p','2K','8K']
+            lines2 = []
+            for i in range(3):
+                lines2.append('#'.join('第%02d集 Long.Show.2026.%s.mp4$m%de%d' % (e+1, quals2[(i*3+e) % 5], i, e) for e in range(40)))
+            if 'ids' in q:
+                return self.send({'list':[{'vod_id':'ml2','vod_name':'QA Long Show','vod_year':'2026','vod_pic':base+'/poster.png','vod_play_from':'$$$'.join(names2),'vod_play_url':'$$$'.join(lines2)}]})
+            return self.send({'class':[{'type_id':'tv','type_name':'剧集'}],'pagecount':1,'list':[{'vod_id':'ml2','vod_name':'QA Long Show','vod_year':'2026','vod_pic':base+'/poster.png'}]})
         # Cross-source failover: two sources both have QA Title One episode 4; the source the page picks first (the later one
         # in the list, observed in run 46355807845) has a 404 file, the other plays. xs2: the other source answers its play request only after 10 s (too late to matter
         # once the viewer left).
