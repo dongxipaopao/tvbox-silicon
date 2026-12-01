@@ -1,0 +1,15 @@
+diff --git a/Scripts/qa-server.py b/Scripts/qa-server.py
+index f6ff500e..b2c4e690 100644
+--- a/Scripts/qa-server.py
++++ b/Scripts/qa-server.py
+@@ -121,8 +121,8 @@ class Spider(Spider):
+             for i in range(3):
+                 lines2.append('#'.join('第%02d集 Long.Show.2026.%s.mp4$m%de%d' % (e+1, quals2[(i*3+e) % 5], i, e) for e in range(40)))
+             if 'ids' in q:
+-                return self.send({'list':[{'vod_id':'ml2','vod_name':'QA Long Show','vod_year':'2026','vod_pic':base+'/poster.png','vod_play_from':'$$$'.join(names2),'vod_play_url':'$$$'.join(lines2)}]})
+-            return self.send({'class':[{'type_id':'tv','type_name':'剧集'}],'pagecount':1,'list':[{'vod_id':'ml2','vod_name':'QA Long Show','vod_year':'2026','vod_pic':base+'/poster.png'}]})
++                return self.send({'list':[{'vod_id':'ml2','vod_name':'QA Title One','vod_year':'2026','vod_pic':base+'/poster.png','vod_play_from':'$$$'.join(names2),'vod_play_url':'$$$'.join(lines2)}]})
++            return self.send({'class':[{'type_id':'tv','type_name':'剧集'}],'pagecount':1,'list':[{'vod_id':'ml2','vod_name':'QA Title One','vod_year':'2026','vod_pic':base+'/poster.png'}]})
+         # Cross-source failover: two sources both have QA Title One episode 4; the source the page picks first (the later one
+         # in the list, observed in run 46355807845) has a 404 file, the other plays. xs2: the other source answers its play request only after 10 s (too late to matter
+         # once the viewer left).
