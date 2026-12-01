@@ -1,0 +1,37 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 75bacb47..685a7d85 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1828,6 +1828,32 @@ final class TVNavigationUITests: XCTestCase {
+         note("after double Menu: rail=\(now.exists) player=\(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'player.'")).firstMatch.exists)")
+         XCTAssertFalse(now.exists, "The rail stayed after a double Menu")
+     }
++    /// The user's report: after choosing a channel in the rail, Right reaches the group column but Left did not come back
++    /// to the channels. Real remote presses, and the focus must be on a channel row each time.
++    func testLiveRailLeftReturnsFromGroupsAfterChoosingAChannel() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "live", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaPlayerReport", "http://127.0.0.1:8776"])
++        playFirstLiveChannel(app, playlistText: "测试频道", channelText: "测试频道 01")
++        sleep(6)
++        XCUIRemote.shared.press(.select); sleep(3)
++        let now = app.descendants(matching: .any)["live.rail.now"].firstMatch
++        XCTAssertTrue(now.waitForExistence(timeout: 5), "The channel list did not open")
++        let focused = app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true"))
++        func onChannel() -> Bool { focused.matching(identifier: "live.rail.channel").count > 0 }
++        func onGroup() -> Bool { focused.matching(identifier: "live.rail.group").count > 0 }
++        let remote = XCUIRemote.shared
++        remote.press(.down); sleep(1)
++        remote.press(.select); sleep(3)
++        snap(app, "rail-after-choose")
++        for round in 1...3 {
++            remote.press(.right); sleep(2)
++            XCTAssertTrue(onGroup(), "Round \(round): Right did not reach the group column; focus=\(focusInfo(app))")
++            remote.press(.down); sleep(1)
++            remote.press(.left); sleep(2)
++            snap(app, "rail-left-round-\(round)")
++            XCTAssertTrue(onChannel(), "Round \(round): Left from the group column did not return to a channel; focus=\(focusInfo(app))")
++        }
++    }
+     /// Picking a group other than the playing channel's lands the focus on a channel of that group; Left from the groups
+     /// keeps a focus on a channel; Menu then closes only the lists and the player stays (the user's 21:26 report).
+     func testLiveRailGroupPickFocusesAChannelAndMenuOnlyClosesTheRail() throws {
