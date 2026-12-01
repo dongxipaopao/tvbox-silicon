@@ -1,0 +1,58 @@
+diff --git a/App/ExternalSubtitles.swift b/App/ExternalSubtitles.swift
+index bbb3f986..8e83f3c8 100644
+--- a/App/ExternalSubtitles.swift
++++ b/App/ExternalSubtitles.swift
+@@ -446,6 +446,7 @@ struct ExternalSubtitleMenu: View {
+             }
+         }
+         Section {
++            Button(L10n.text("Search Online…"), action: searchOnline)
+             Button(L10n.text("Add Subtitle File…"), action: addFile)
+             Button(L10n.text("Add Subtitles from Address…"), action: addAddress)
+         }
+@@ -527,6 +528,7 @@ extension View {
+             if case .success(let url) = result { subtitles.add(file: url) }
+         }
+         .modifier(SubtitleAddressPrompt(isPresented: address, subtitles: subtitles))
++        .sheet(isPresented: search) { SubtitleSearchSheet(subtitles: subtitles) }
+     }
+ }
+ #endif
+diff --git a/App/SettingsView.swift b/App/SettingsView.swift
+index 6a061db5..e4854854 100644
+--- a/App/SettingsView.swift
++++ b/App/SettingsView.swift
+@@ -831,6 +831,8 @@ struct FormSettingsView: View {
+                 .settingsAnchor(.skipIntroOutro)
+                 FormLink(symbol: "captions.bubble.fill", tint: .orange, title: L10n.text("Subtitle Style")) { SubtitleStyleView() }
+                     .settingsAnchor(.subtitleStyle)
++                FormLink(symbol: "text.magnifyingglass", tint: .orange, title: L10n.text("Subtitle Sources")) { SubtitleSourcesView() }
++                    .settingsAnchor(.subtitleSources)
+                 FormLink(symbol: "play.fill", tint: Brand.indigo, title: L10n.text("Play a URL")) { PlayURLView() }
+                     .settingsAnchor(.playURL)
+             } header: {
+@@ -1337,6 +1339,8 @@ private extension FormSettingsView {
+             keywords: ["skip", "intro", "outro", "跳过", "片头", "片尾"])
+         add(.subtitleStyle, title: L10n.text("Subtitle Style"), section: secPlayback,
+             keywords: ["subtitle", "font", "size", "color", "ass", "srt", "字幕", "样式", "字体"])
++        add(.subtitleSources, title: L10n.text("Subtitle Sources"), section: secPlayback,
++            keywords: ["subtitle", "source", "search", "online", "字幕", "来源", "搜索", "在线"])
+         add(.playURL, title: L10n.text("Play a URL"), section: secPlayback,
+             keywords: ["url", "stream", "link", "播放链接", "串流"])
+ 
+@@ -1545,6 +1549,7 @@ struct PlaybackSettingsView: View {
+             }
+             SettingsGroup(footer: SettingsNote.playbackInfo + " " + L10n.text("Video Tags are the short labels above the progress bar in full screen, such as 4K and H265.")) {
+                 FormLink(symbol: "captions.bubble.fill", tint: .orange, title: L10n.text("Subtitle Style")) { SubtitleStyleView() }
++                FormLink(symbol: "text.magnifyingglass", tint: .orange, title: L10n.text("Subtitle Sources")) { SubtitleSourcesView() }
+                 Toggle(isOn: $showsPlaybackInfo) {
+                     FormLabel(symbol: "info.circle.fill", tint: .blue, title: L10n.text("Show Video Info"))
+                 }
+@@ -2348,6 +2353,7 @@ struct TVSettingsView: View {
+             }
+             TVSettingsSection(footer: L10n.text("Shows the video's format, resolution, frame rate and bitrate in a corner of the player.")) {
+                 TVSettingsLink(title: L10n.text("Subtitle Style")) { SubtitleStyleView() }
++                TVSettingsLink(title: L10n.text("Subtitle Sources")) { SubtitleSourcesView() }
+                 TVSettingsToggle(title: L10n.text("Show Video Info"), isOn: $showsPlaybackInfo)
+             }
+             TVSettingsSection(title: L10n.text("Advanced"),
