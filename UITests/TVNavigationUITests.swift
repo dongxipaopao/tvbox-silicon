@@ -2388,33 +2388,39 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertTrue(reports.contains { $0.contains("start") }, "No playback started after selecting a card")
     }
 
-    /// Scrolling the Bilibili grid down far enough appends more pages: cards past the first page show up.
+    /// Scrolling the Bilibili grid down far enough appends more pages: new, different cards past the first page.
     func testBilibiliEntryLoadsMoreWhenScrolling() throws {
         continueAfterFailure = true
         let app = launch(["-qaSection", "bilibili", "-sectionLayout.hidden", "", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json"])
-        func highest() -> Int {
-            app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bilibili.card.'")).allElementsBoundByIndex
-                .compactMap { Int($0.identifier.replacingOccurrences(of: "bilibili.card.", with: "")) }.max() ?? -1
+        var seen: [Int: String] = [:]
+        func collect() {
+            for element in app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'bilibili.card.'")).allElementsBoundByIndex {
+                if let index = Int(element.identifier.replacingOccurrences(of: "bilibili.card.", with: "")) { seen[index] = element.label }
+            }
         }
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "bilibili.card.0").firstMatch.waitForExistence(timeout: 90), "No Bilibili cards loaded")
         sleep(3)
+        collect()
+        let firstPage = seen.keys.max() ?? -1
         XCUIRemote.shared.press(.right)
         sleep(1)
         XCUIRemote.shared.press(.down)
         sleep(1)
-        let start = highest()
-        var best = start
-        note("highest card index before scrolling: \(start)")
-        for step in 1...40 where best < 40 {
+        for step in 1...45 where (seen.keys.max() ?? 0) < 45 {
             XCUIRemote.shared.press(.down)
             sleep(1)
-            if step % 5 == 0 { best = max(best, highest()); note("after \(step) Down: highest card index \(best)") }
+            collect()
+            if step % 5 == 0 { note("after \(step) Down: highest card index \(seen.keys.max() ?? -1)") }
         }
         sleep(5)
-        best = max(best, highest())
+        collect()
         snap(app, "bilibili-scrolled")
-        note("highest card index after scrolling: \(best)")
-        XCTAssertGreaterThanOrEqual(best, 30, "Scrolling down never reached a second page of cards")
+        let labels = seen.sorted { $0.key < $1.key }.map { $0.value }
+        let highest = seen.keys.max() ?? -1
+        note("rendered up to the first look: \(firstPage); highest after scrolling: \(highest); cards seen: \(labels.count); unique titles: \(Set(labels).count)")
+        note("titles around the page boundary: \(seen.filter { $0.key >= max(0, firstPage - 2) && $0.key <= firstPage + 6 }.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" })")
+        XCTAssertGreaterThanOrEqual(highest, 30, "Scrolling down never reached a second page of cards")
+        XCTAssertEqual(Set(labels).count, labels.count, "The grid shows the same video twice")
     }
 
     /// Full screen, Down plays the next video of the page's list and Up the one before.
@@ -2423,32 +2429,48 @@ final class TVNavigationUITests: XCTestCase {
         let app = launch(["-qaSection", "bilibili", "-sectionLayout.hidden", "", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json", "-qaPlayerReport", "http://127.0.0.1:8776"])
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "bilibili.card.0").firstMatch.waitForExistence(timeout: 90), "No Bilibili cards loaded")
         sleep(3)
+        func card(_ index: Int) -> String { app.descendants(matching: .any).matching(identifier: "bilibili.card.\(index)").firstMatch.label }
+        func focusedCard() -> Int? {
+            app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH 'bilibili.card.'")).allElementsBoundByIndex
+                .compactMap { Int($0.identifier.replacingOccurrences(of: "bilibili.card.", with: "")) }.first
+        }
+        func normal(_ text: String) -> String { text.filter { $0.isLetter || $0.isNumber } }
+        func toast() -> String {
+            let element = app.descendants(matching: .any).matching(identifier: "live.toast").firstMatch
+            for _ in 0..<20 { if element.exists { return element.label }; sleep(1) }
+            return "(no toast)"
+        }
+        func starts() -> Int { serverReports().filter { $0.contains("start") }.count }
         XCUIRemote.shared.press(.right)
         sleep(1)
         XCUIRemote.shared.press(.down)
         sleep(1)
+        let opened = focusedCard() ?? 0
+        let titles = [card(opened), card(opened + 1)]
+        note("opening card \(opened): \(titles[0]); the next card is \(titles[1])")
         XCUIRemote.shared.press(.select)
         sleep(25)
-        func starts() -> Int { serverReports().filter { $0.contains("start") }.count }
-        func toast() -> String { app.descendants(matching: .any).matching(identifier: "live.toast").firstMatch.label }
         let first = starts()
-        note("starts after opening: \(first) reports=\(serverReports())")
         snap(app, "bilibili-fullscreen-first")
+        note("starts after opening: \(first) reports=\(serverReports())")
         XCTAssertGreaterThanOrEqual(first, 1, "The first video never started")
-        XUIDown()
-        sleep(20)
+        XCUIRemote.shared.press(.down)
+        let afterDown = toast()
+        sleep(15)
         snap(app, "bilibili-fullscreen-next")
         let second = starts()
-        note("starts after Down: \(second) toast=\(toast()) reports=\(serverReports())")
-        XCTAssertGreaterThan(second, first, "Down did not start another video")
+        note("after Down: toast=\(afterDown) starts=\(second) reports=\(serverReports())")
+        XCTAssertTrue(normal(afterDown).contains(normal(titles[1]).prefix(8)) || normal(titles[1]).contains(normal(afterDown).prefix(8)), "Down played \(afterDown), not the next card \(titles[1])")
+        XCTAssertGreaterThan(second, first, "The next video never started")
         XCUIRemote.shared.press(.up)
-        sleep(20)
+        let afterUp = toast()
+        sleep(15)
         snap(app, "bilibili-fullscreen-back")
         let third = starts()
-        note("starts after Up: \(third) toast=\(toast())")
-        XCTAssertGreaterThan(third, second, "Up did not start the previous video")
+        note("after Up: toast=\(afterUp) starts=\(third)")
+        XCTAssertTrue(normal(afterUp).contains(normal(titles[0]).prefix(8)) || normal(titles[0]).contains(normal(afterUp).prefix(8)), "Up played \(afterUp), not the first card \(titles[0])")
+        XCTAssertGreaterThan(third, second, "The previous video never started")
     }
-    private func XUIDown() { XCUIRemote.shared.press(.down) }
 
     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
