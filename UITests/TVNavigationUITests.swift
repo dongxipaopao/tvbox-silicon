@@ -565,7 +565,8 @@ final class TVNavigationUITests: XCTestCase {
         for _ in 0..<40 where !sources.hasFocus { remote.press(.down); usleep(600_000) }
         XCTAssertTrue(sources.hasFocus, "Subtitle Sources did not take focus")
         remote.press(.select)
-        XCTAssertTrue(app.buttons["Search Time Limit"].firstMatch.waitForExistence(timeout: 20), "The sources page did not open")
+        let limit = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Search Time Limit'")).firstMatch
+        XCTAssertTrue(limit.waitForExistence(timeout: 20), "The sources page did not open")
         XCTAssertTrue(app.staticTexts["Add a Source"].firstMatch.waitForExistence(timeout: 10), "No Add a Source section")
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "subtitle-sources"; shot.lifetime = .keepAlways; add(shot)
     }
