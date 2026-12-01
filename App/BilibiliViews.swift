@@ -2293,6 +2293,12 @@ struct BilibiliEntryView: View {
             let page = try await BilibiliHome.batch(category)
             guard mine == token else { return }
             videos = page.videos
+            #if DEBUG
+            // QA only: `-qaBilibiliPageLimit N` keeps the page's first N cards, so a test reaches the list's end
+            // (and the full-screen feed's next-page fetch) without walking a whole page. Paging stays off while set.
+            let pageLimit = UserDefaults.standard.integer(forKey: "qaBilibiliPageLimit")
+            if pageLimit > 0 { videos = Array(videos.prefix(pageLimit)) }
+            #endif
             nextCursor = page.next
         } catch {
             guard mine == token else { return }
@@ -2302,6 +2308,10 @@ struct BilibiliEntryView: View {
 
     private func loadMore() async {
         guard !loading, !paging, let cursor = nextCursor else { return }
+        #if DEBUG
+        // QA only: with `-qaBilibiliPageLimit` the page stays short on purpose (see load()).
+        if UserDefaults.standard.integer(forKey: "qaBilibiliPageLimit") > 0 { return }
+        #endif
         let mine = token
         paging = true; pagingFailure = nil
         defer { if mine == token { paging = false } }

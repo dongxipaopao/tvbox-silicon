@@ -2964,6 +2964,59 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertGreaterThan(third, second, "The previous video never started")
     }
 
+    /// Full screen at the list's end: Down fetches the list's next page and plays on instead of stopping.
+    /// `-qaBilibiliPageLimit 2` keeps the page at two cards, so the end is one Down away; the paging cursor is
+    /// untouched, so the fetch is the real next page from Bilibili's public interface.
+    func testBilibiliFullScreenDownAtListEndFetchesNextPage() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "bilibili", "-sectionLayout.hidden", "", "-qaSubscription", "http://127.0.0.1:8776/empty-config.json",
+                          "-qaPlayerReport", "http://127.0.0.1:8776", "-qaBilibiliPageLimit", "2"])
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "bilibili.card.1").firstMatch.waitForExistence(timeout: 90), "The two QA cards never loaded")
+        sleep(3)
+        func card(_ index: Int) -> String { app.descendants(matching: .any).matching(identifier: "bilibili.card.\(index)").firstMatch.label }
+        func focusedCard() -> Int? {
+            app.descendants(matching: .any).matching(NSPredicate(format: "hasFocus == true AND identifier BEGINSWITH 'bilibili.card.'")).allElementsBoundByIndex
+                .compactMap { Int($0.identifier.replacingOccurrences(of: "bilibili.card.", with: "")) }.first
+        }
+        func normal(_ text: String) -> String { text.filter { $0.isLetter || $0.isNumber } }
+        func toast() -> String {
+            let element = app.descendants(matching: .any).matching(identifier: "live.toast").firstMatch
+            for _ in 0..<25 { if element.exists { return element.label }; sleep(1) }
+            return "(no toast)"
+        }
+        func starts() -> Int { serverReports().filter { $0.hasPrefix("item start") }.count }
+        let titles = [card(0), card(1)]
+        note("the two cards: \(titles)")
+        XCUIRemote.shared.press(.right)
+        sleep(1)
+        XCUIRemote.shared.press(.down)
+        sleep(1)
+        // Open the list's LAST card: the Down after it is the one that has to fetch.
+        var walks = 0
+        while focusedCard() != 1 && walks < 8 { XCUIRemote.shared.press(.right); sleep(1); walks += 1 }
+        note("focused card before opening: \(focusedCard() ?? -1)")
+        XCTAssertEqual(focusedCard(), 1, "The last card never took focus")
+        XCUIRemote.shared.press(.select)
+        var waited = 0
+        while starts() < 1 && waited < 60 { sleep(1); waited += 1 }
+        let first = starts()
+        snap(app, "bilibili-end-first")
+        note("starts after opening the last card: \(first) reports=\(serverReports())")
+        XCTAssertGreaterThanOrEqual(first, 1, "The last card's video never started")
+        XCUIRemote.shared.press(.down)
+        let afterDown = toast()
+        sleep(20)
+        snap(app, "bilibili-end-extended")
+        let second = starts()
+        note("after Down at the end: toast=\(afterDown) starts=\(second) reports=\(serverReports())")
+        XCTAssertNotEqual(afterDown, "(no toast)", "Down at the list's end showed no title")
+        for known in titles where !normal(known).isEmpty {
+            XCTAssertFalse(normal(afterDown).contains(normal(known).prefix(8)) || normal(known).contains(normal(afterDown).prefix(8)),
+                           "Down replayed \(known) from the two-card list instead of fetching the next page")
+        }
+        XCTAssertGreaterThan(second, first, "Down at the list's end started nothing: the next page never played")
+    }
+
     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
