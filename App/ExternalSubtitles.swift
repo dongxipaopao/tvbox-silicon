@@ -446,6 +446,7 @@ struct ExternalSubtitleMenu: View {
             }
         }
         Section {
+            Button(L10n.text("Search Online…"), action: searchOnline)
             Button(L10n.text("Add Subtitle File…"), action: addFile)
             Button(L10n.text("Add Subtitles from Address…"), action: addAddress)
         }
@@ -527,6 +528,7 @@ extension View {
             if case .success(let url) = result { subtitles.add(file: url) }
         }
         .modifier(SubtitleAddressPrompt(isPresented: address, subtitles: subtitles))
+        .sheet(isPresented: search) { SubtitleSearchSheet(subtitles: subtitles) }
     }
 }
 #endif
