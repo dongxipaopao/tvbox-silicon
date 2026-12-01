@@ -93,6 +93,20 @@ class Spider(Spider):
             if 'ids' in q:
                 return self.send({'list':[{'vod_id':'cand1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png','vod_play_from':'夸克原画#0101$$$夸克智#0101','vod_play_url':files+'$$$'+files}]})
             return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'cand1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png'}]})
+        # Discover candidate cards shaped like a real title page: nine lines (more than one screen of chips), each with its own
+        # number of files for episode 4, so the card row differs from line to line and is rebuilt when the line changes.
+        if path == '/ml-config.json': return self.send({'sites': [{'key':'qa-ml','name':'多线路 / Many lines','type':4,'api':base+'/ml'}], 'lives': []})
+        if path == '/ml':
+            if 'play' in q: return self.send({'parse':0,'url':base+'/clip.mp4?f='+q['play']})
+            names = ['夸克原画#0103','夸克智#0103','夸克无限#0103','百度原画#0104','百度原画#0105','百度原画#0106','百度无限#0104','百度智#0105','天翼原画#0106']
+            counts_per_line = [2, 4, 1, 4, 4, 3, 2, 4, 1]
+            sizes = ['3.5G', '6.1G', '6.7G', '6.7G', '2.2G']
+            lines = []
+            for i, n in enumerate(counts_per_line):
+                lines.append('#'.join('第04集 Other.Mommy.2026.%s.%s.mp4$l%df%d' % (['1080p','4K','SDR','HDR','DV'][j % 5], ['高码','中字','官方中字','中英字幕','国语'][j % 5], i, j) for j in range(n)))
+            if 'ids' in q:
+                return self.send({'list':[{'vod_id':'ml1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png','vod_play_from':'$$$'.join(names),'vod_play_url':'$$$'.join(lines)}]})
+            return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'ml1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png'}]})
         # Cross-source failover: two sources both have QA Title One episode 4; the source the page picks first (the later one
         # in the list, observed in run 46355807845) has a 404 file, the other plays. xs2: the other source answers its play request only after 10 s (too late to matter
         # once the viewer left).

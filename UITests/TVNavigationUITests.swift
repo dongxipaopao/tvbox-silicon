@@ -2036,6 +2036,69 @@ final class TVNavigationUITests: XCTestCase {
         }
         return focusInfo(app).contains("id=\(id)")
     }
+    /// A title page shaped like the user's: nine lines (more chips than fit on screen), each with its own number of files for
+    /// episode 4. The remote must enter the cards from the chips, go Left to the first card, and select must play it, on every
+    /// line after the line is chosen (the cards are rebuilt). Every step records the focused element.
+    func testManyLinesCardsAreReachableOnEveryLine() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture", "-autoPlayNextEpisode", "NO",
+                          "-qaSubscription", "http://127.0.0.1:8776/ml-config.json"])
+        let cards = app.descendants(matching: .any).matching(identifier: "discover.sources.episode")
+        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 90), "The cards never showed")
+        sleep(3); snap(app, "ml-0-page")
+        enterContent(app)
+        var report = [String]()
+        let expected = [2, 4, 1, 4, 4, 3, 2, 4, 1]
+        let remote = XCUIRemote.shared
+        // Reach the line chips: Down from the top until a card, then Up once.
+        var seen = [String]()
+        for _ in 0..<16 where !focusInfo(app).contains("id=discover.sources.episode") { seen.append(focusInfo(app)); remote.press(.down); sleep(1) }
+        report.append("first card reached via \(seen)")
+        XCTAssertTrue(focusInfo(app).contains("id=discover.sources.episode"), "Down never entered the cards: \(focusInfo(app))")
+        for line in 0..<expected.count {
+            // The chips: Up from the cards, then Left to the first chip, Right to this line's chip, select.
+            remote.press(.up); sleep(1)
+            let onChip = focusInfo(app)
+            for _ in 0..<12 { remote.press(.left); sleep(1) }
+            for _ in 0..<line { remote.press(.right); sleep(1) }
+            let chip = focusInfo(app)
+            remote.press(.select); sleep(2)
+            remote.press(.down); sleep(2)
+            let entered = focusInfo(app)
+            snap(app, "ml-line\(line)-entered")
+            let count = cards.count
+            report.append("line \(line): fromCards.up=\(onChip) chip=\(chip) afterDown=\(entered) cards=\(count)")
+            XCTAssertTrue(chip.contains("#0"), "Line \(line): the chip was not focused: \(chip)")
+            XCTAssertTrue(entered.contains("id=discover.sources.episode"), "Line \(line): Down from the chip did not enter the cards: \(entered)")
+            // Left to the first card, then back Right across all of them.
+            var lefts = [String]()
+            for _ in 0..<(count + 1) { remote.press(.left); sleep(1); lefts.append(focusInfo(app)) }
+            let first = focusInfo(app)
+            var rights = [String]()
+            for _ in 0..<(count - 1) { remote.press(.right); sleep(1); rights.append(focusInfo(app)) }
+            report.append("line \(line): lefts=\(lefts) rights=\(rights)")
+            XCTAssertTrue(first.contains("id=discover.sources.episode"), "Line \(line): Left left the cards: \(first)")
+            if count > 1 {
+                XCTAssertEqual(lefts[lefts.count - 1], lefts[lefts.count - 2], "Line \(line): Left did not stop on the first card: \(lefts)")
+                XCTAssertEqual(Set(rights).count, rights.count, "Line \(line): Right repeated a card: \(rights)")
+            }
+            for _ in 0..<(count - 1) { remote.press(.left); sleep(1) }
+            if line == 0 || line == 3 {
+                let before = serverCounts()["/clip.mp4"] ?? 0
+                remote.press(.select); sleep(12)
+                let after = serverCounts()["/clip.mp4"] ?? 0
+                snap(app, "ml-line\(line)-played")
+                report.append("line \(line): select on the first card, clip requests \(before) -> \(after)")
+                XCTAssertGreaterThan(after, before, "Line \(line): select on the first card did not start playback")
+                remote.press(.menu); sleep(4)
+                let back = focusInfo(app)
+                report.append("line \(line): after Back from the player: \(back)")
+                XCTAssertTrue(back.contains("id=discover.sources.episode"), "Line \(line): Back from the player lost the card: \(back)")
+            }
+        }
+        note(report.joined(separator: "\n"))
+    }
+
     /// Discover's embedded source: two files for one episode show as two cards; from the line chips Down enters them,
     /// Right chooses the other one, and select plays it.
     func testDiscoverVersionCardsAreFocusable() throws {
