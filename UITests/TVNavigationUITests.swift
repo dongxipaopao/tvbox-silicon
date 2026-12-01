@@ -556,8 +556,8 @@ final class TVNavigationUITests: XCTestCase {
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
         let remote = XCUIRemote.shared
-        let add = app.buttons["Add Subscription"].firstMatch
-        XCTAssertTrue(add.waitForExistence(timeout: 60), "Settings did not appear")
+        let addSub = app.buttons["Add Subscription"].firstMatch
+        XCTAssertTrue(addSub.waitForExistence(timeout: 60), "Settings did not appear")
         sleep(3)
         if app.buttons["OK"].exists { remote.press(.select); sleep(2) }
         remote.press(.right); sleep(1)
