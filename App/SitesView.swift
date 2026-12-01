@@ -3116,6 +3116,7 @@ struct VideoDetailView: View {
                 HStack(spacing: 8) {
                     ForEach(flags, id: \.self) { flag in
                         Chip(title: flag.isEmpty ? L10n.text("Play") : flag, selected: flag == activeFlag) { selectedFlag = flag }
+                            .accessibilityIdentifier("discover.sources.flag.\(flag.isEmpty ? "play" : flag)")
                     }
                 }
             }.tvFocusSection()
