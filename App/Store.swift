@@ -135,12 +135,12 @@ import TVCore
     func stepBilibili(_ delta: Int) {
         guard let feed = bilibiliFeed, !feed.busy else { return }
         feed.busy = true
-        Task {
+        Task { @MainActor in
             defer { feed.busy = false }
             let target = feed.index + delta
             func toast(_ text: String) {
                 liveToast = text
-                Task { try? await Task.sleep(for: .seconds(4)); if liveToast == text { liveToast = nil } }
+                Task { @MainActor in try? await Task.sleep(for: .seconds(4)); if liveToast == text { liveToast = nil } }
             }
             if target < 0 { toast(L10n.text("This is the first video")); return }
             if target >= feed.videos.count { await feed.extend() }
