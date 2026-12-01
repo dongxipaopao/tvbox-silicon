@@ -297,6 +297,9 @@ struct LiveRail: View {
     @Environment(Store.self) private var store
     let close: () -> Void
     @FocusState private var focus: String?
+    @State private var channelProxy: ScrollViewProxy?
+    /// A channel id a focusChannel call is still trying to land: the nil-focus recovery must not pre-empt it.
+    @State private var pendingChannelFocus: String?
     @State private var lastTouch = Date()
     @State private var lastFocus: String?
     @State private var deleting: LiveDelete?
@@ -320,7 +323,30 @@ struct LiveRail: View {
         touch()
         pinned = nil
         store.liveGroup = name
-        DispatchQueue.main.async { if let target = channelTarget { focus = target } }
+        DispatchQueue.main.async { if let target = channelTarget { focusChannel(target) } }
+    }
+    /// Focuses a channel row by id. A lazy list does not render an off-screen row, and focusing an unrendered row
+    /// fails silently; the nil-focus recovery then put the focus back on the group column, so Left could not return
+    /// to the channels (the user's report). Try at once; when the row is not rendered, scroll it on screen and retry.
+    private func focusChannel(_ target: String, attempts: Int = 3) {
+        touch()
+        pendingChannelFocus = target
+        focus = target
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard pendingChannelFocus == target else { return }
+            if focus == target { pendingChannelFocus = nil; return }
+            guard focus == nil else { pendingChannelFocus = nil; return }
+            withAnimation { channelProxy?.scrollTo(String(target.dropFirst(2)), anchor: .center) }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard pendingChannelFocus == target, focus == nil || focus == target else { return }
+            pendingChannelFocus = nil
+            focus = target
+            if attempts > 1 {
+                try? await Task.sleep(for: .milliseconds(150))
+                if focus != target, pendingChannelFocus == nil { focusChannel(target, attempts: attempts - 1) }
+            }
+        }
     }
 
     var body: some View {
@@ -348,7 +374,7 @@ struct LiveRail: View {
                                     }
                                 }
                             }
-                            .onAppear { if let id = store.playing?.id { proxy.scrollTo(id, anchor: .center) } }
+                            .onAppear { channelProxy = proxy; if let id = store.playing?.id { proxy.scrollTo(id, anchor: .center) } }
                         }.contentMargins(.horizontal, 12, for: .scrollContent).scrollClipDisabled()
                         .frame(width: channelColumn).frame(maxHeight: .infinity, alignment: .top).tvFocusSection()
                         ScrollView {
@@ -404,8 +430,8 @@ struct LiveRail: View {
                 // Focus read nothing (a list that was replaced under it): put it back on a name, so Menu stays with the lists.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(200))
-                    guard focus == nil else { return }
-                    if let last = lastFocus, last.hasPrefix("g:") { focus = last } else if let target = channelTarget { focus = target }
+                    guard focus == nil, pendingChannelFocus == nil else { return }
+                    if let last = lastFocus, last.hasPrefix("g:") { focus = last } else if let target = channelTarget { focusChannel(target) }
                 }
             }
             #if DEBUG
@@ -423,7 +449,7 @@ struct LiveRail: View {
             switch direction {
             // Right drops focus off the buttons (focus reads nil): set it by name whatever it was, unless already on a category.
             case .right: if focus?.hasPrefix("g:") != true { focus = "g:" + (store.liveGroup ?? "") }
-            case .left: if focus?.hasPrefix("c:") != true, let target = channelTarget { focus = target }
+            case .left: if focus?.hasPrefix("c:") != true, let target = channelTarget { focusChannel(target) }
             default: break
             }
         }
