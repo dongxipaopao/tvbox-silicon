@@ -1,0 +1,99 @@
+diff --git a/Scripts/qa-server.py b/Scripts/qa-server.py
+index fb25066e..eb6abac3 100644
+--- a/Scripts/qa-server.py
++++ b/Scripts/qa-server.py
+@@ -93,6 +93,20 @@ class Spider(Spider):
+             if 'ids' in q:
+                 return self.send({'list':[{'vod_id':'cand1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png','vod_play_from':'夸克原画#0101$$$夸克智#0101','vod_play_url':files+'$$$'+files}]})
+             return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'cand1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png'}]})
++        # Discover candidate cards shaped like a real title page: nine lines (more than one screen of chips), each with its own
++        # number of files for episode 4, so the card row differs from line to line and is rebuilt when the line changes.
++        if path == '/ml-config.json': return self.send({'sites': [{'key':'qa-ml','name':'多线路 / Many lines','type':4,'api':base+'/ml'}], 'lives': []})
++        if path == '/ml':
++            if 'play' in q: return self.send({'parse':0,'url':base+'/clip.mp4?f='+q['play']})
++            names = ['夸克原画#0103','夸克智#0103','夸克无限#0103','百度原画#0104','百度原画#0105','百度原画#0106','百度无限#0104','百度智#0105','天翼原画#0106']
++            counts_per_line = [2, 4, 1, 4, 4, 3, 2, 4, 1]
++            sizes = ['3.5G', '6.1G', '6.7G', '6.7G', '2.2G']
++            lines = []
++            for i, n in enumerate(counts_per_line):
++                lines.append('#'.join('第04集 Other.Mommy.2026.%s.%s.mp4$l%df%d' % (['1080p','4K','SDR','HDR','DV'][j % 5], ['高码','中字','官方中字','中英字幕','国语'][j % 5], i, j) for j in range(n)))
++            if 'ids' in q:
++                return self.send({'list':[{'vod_id':'ml1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png','vod_play_from':'$$$'.join(names),'vod_play_url':'$$$'.join(lines)}]})
++            return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'ml1','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png'}]})
+         # Cross-source failover: two sources both have QA Title One episode 4; the source the page picks first (the later one
+         # in the list, observed in run 46355807845) has a 404 file, the other plays. xs2: the other source answers its play request only after 10 s (too late to matter
+         # once the viewer left).
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 8af212f7..05c05571 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -2036,6 +2036,69 @@ final class TVNavigationUITests: XCTestCase {
+         }
+         return focusInfo(app).contains("id=\(id)")
+     }
++    /// A title page shaped like the user's: nine lines (more chips than fit on screen), each with its own number of files for
++    /// episode 4. The remote must enter the cards from the chips, go Left to the first card, and select must play it, on every
++    /// line after the line is chosen (the cards are rebuilt). Every step records the focused element.
++    func testManyLinesCardsAreReachableOnEveryLine() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "discover", "-qaDiscoverOpen", "fixture", "-autoPlayNextEpisode", "NO",
++                          "-qaSubscription", "http://127.0.0.1:8776/ml-config.json"])
++        let cards = app.descendants(matching: .any).matching(identifier: "discover.sources.episode")
++        XCTAssertTrue(cards.firstMatch.waitForExistence(timeout: 90), "The cards never showed")
++        sleep(3); snap(app, "ml-0-page")
++        enterContent(app)
++        var report = [String]()
++        let expected = [2, 4, 1, 4, 4, 3, 2, 4, 1]
++        let remote = XCUIRemote.shared
++        // Reach the line chips: Down from the top until a card, then Up once.
++        var seen = [String]()
++        for _ in 0..<16 where !focusInfo(app).contains("id=discover.sources.episode") { seen.append(focusInfo(app)); remote.press(.down); sleep(1) }
++        report.append("first card reached via \(seen)")
++        XCTAssertTrue(focusInfo(app).contains("id=discover.sources.episode"), "Down never entered the cards: \(focusInfo(app))")
++        for line in 0..<expected.count {
++            // The chips: Up from the cards, then Left to the first chip, Right to this line's chip, select.
++            remote.press(.up); sleep(1)
++            let onChip = focusInfo(app)
++            for _ in 0..<12 { remote.press(.left); sleep(1) }
++            for _ in 0..<line { remote.press(.right); sleep(1) }
++            let chip = focusInfo(app)
++            remote.press(.select); sleep(2)
++            remote.press(.down); sleep(2)
++            let entered = focusInfo(app)
++            snap(app, "ml-line\(line)-entered")
++            let count = cards.count
++            report.append("line \(line): fromCards.up=\(onChip) chip=\(chip) afterDown=\(entered) cards=\(count)")
++            XCTAssertTrue(chip.contains("#0"), "Line \(line): the chip was not focused: \(chip)")
++            XCTAssertTrue(entered.contains("id=discover.sources.episode"), "Line \(line): Down from the chip did not enter the cards: \(entered)")
++            // Left to the first card, then back Right across all of them.
++            var lefts = [String]()
++            for _ in 0..<(count + 1) { remote.press(.left); sleep(1); lefts.append(focusInfo(app)) }
++            let first = focusInfo(app)
++            var rights = [String]()
++            for _ in 0..<(count - 1) { remote.press(.right); sleep(1); rights.append(focusInfo(app)) }
++            report.append("line \(line): lefts=\(lefts) rights=\(rights)")
++            XCTAssertTrue(first.contains("id=discover.sources.episode"), "Line \(line): Left left the cards: \(first)")
++            if count > 1 {
++                XCTAssertEqual(lefts[lefts.count - 1], lefts[lefts.count - 2], "Line \(line): Left did not stop on the first card: \(lefts)")
++                XCTAssertEqual(Set(rights).count, rights.count, "Line \(line): Right repeated a card: \(rights)")
++            }
++            for _ in 0..<(count - 1) { remote.press(.left); sleep(1) }
++            if line == 0 || line == 3 {
++                let before = serverCounts()["/clip.mp4"] ?? 0
++                remote.press(.select); sleep(12)
++                let after = serverCounts()["/clip.mp4"] ?? 0
++                snap(app, "ml-line\(line)-played")
++                report.append("line \(line): select on the first card, clip requests \(before) -> \(after)")
++                XCTAssertGreaterThan(after, before, "Line \(line): select on the first card did not start playback")
++                remote.press(.menu); sleep(4)
++                let back = focusInfo(app)
++                report.append("line \(line): after Back from the player: \(back)")
++                XCTAssertTrue(back.contains("id=discover.sources.episode"), "Line \(line): Back from the player lost the card: \(back)")
++            }
++        }
++        note(report.joined(separator: "\n"))
++    }
++
+     /// Discover's embedded source: two files for one episode show as two cards; from the line chips Down enters them,
+     /// Right chooses the other one, and select plays it.
+     func testDiscoverVersionCardsAreFocusable() throws {
