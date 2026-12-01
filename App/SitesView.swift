@@ -1329,8 +1329,10 @@ struct SiteBrowseView: View {
             } else if showsBilibiliTVSpace {
                 bilibiliTVSpace
             } else {
+                ScrollViewReader { scroller in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 20) {
+                        Color.clear.frame(height: 0).id("site.top")
                         #if os(tvOS)
                         // The remote's keyboard has no return key, so typing only edits the query; as in
                         // the Search tab, a focusable button below the keyboard runs the search.
@@ -1425,7 +1427,18 @@ struct SiteBrowseView: View {
                     if let focus = tvFocus, focus == "site.firstPoster" || focus.hasPrefix("site.poster") {
                         let hasChip = !browser.categories.isEmpty && browser.query.isEmpty
                         let target: String? = hasChip ? "site.chip.selected" : (tvOpensOnSwitcher ? "site.switcher" : nil)
-                        if let target { tvFocus = target; return }
+                        if let target {
+                            // The category row is above the covers and may be scrolled out of the lazy list: bring the top
+                            // back first, then focus it. A focus that did not land leaves the page rather than doing nothing.
+                            withAnimation { scroller.scrollTo("site.top", anchor: .top) }
+                            Task { @MainActor in
+                                try? await Task.sleep(for: .milliseconds(350))
+                                tvFocus = target
+                                try? await Task.sleep(for: .milliseconds(450))
+                                if let now = tvFocus, now == "site.firstPoster" || now.hasPrefix("site.poster") { dismiss() }
+                            }
+                            return
+                        }
                     }
                     dismiss()
                 }
@@ -1441,6 +1454,7 @@ struct SiteBrowseView: View {
                 }), prompt: L10n.text("Search videos"), endsWhenIdle: true)
                 .onSubmit(of: .search) { startRequest { await search() } }
                 #endif
+                }
             }
         }
         .onDisappear { requestTask?.cancel(); browser.cancel() }
