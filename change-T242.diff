@@ -1,0 +1,28 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 24ab9d7a..69e30de1 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -330,12 +330,19 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertTrue(card.waitForExistence(timeout: 60), "The source list did not show the no-category source")
+         snap(app, "nocat-list")
+         enterContent(app)
+-        // Walk Right across the grid: Right wraps to the next row, and at the grid's end a stall
+-        // means "press Down once for the last row". Never press Left here: at the grid's left edge
+-        // Left opens the system sidebar and the walk never comes back.
++        // Walk the grid: the card sits in the first column (Discover / Empty / No categories), so
++        // try Down first; if the column ends early, fall back to Right with a Down on each stall.
++        // Never press Left here: at the grid's left edge Left opens the system sidebar and the
++        // walk never comes back.
+         var steps = [String]()
+         var presses = 0
+-        while !focusInfo(app).contains("No categories"), presses < 30 {
++        while !focusInfo(app).contains("No categories"), presses < 6 {
++            let before = focusInfo(app)
++            steps.append(before)
++            XCUIRemote.shared.press(.down); sleep(1); presses += 1
++            if focusInfo(app) == before { break }
++        }
++        while !focusInfo(app).contains("No categories"), presses < 24 {
+             let before = focusInfo(app)
+             steps.append(before)
+             XCUIRemote.shared.press(.right); sleep(1); presses += 1
