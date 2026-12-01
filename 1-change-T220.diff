@@ -1,0 +1,69 @@
+diff --git a/Scripts/qa-server.py b/Scripts/qa-server.py
+index b259d337..fb25066e 100644
+--- a/Scripts/qa-server.py
++++ b/Scripts/qa-server.py
+@@ -50,7 +50,8 @@ class Handler(BaseHTTPRequestHandler):
+                 {'key':'qa-empty','name':'空结果 / Empty','type':4,'api':base+'/empty'},
+                 {'key':'qa-error','name':'失败重试 / Unavailable','type':4,'api':base+'/failure'},
+                 {'key':'qa-unsupported','name':'不支持的格式 / Unsupported','type':0,'api':base+'/unsupported'},
+-                {'key':'qa-long','name':'长标题 / Long title','type':4,'api':base+'/api?long=1'}
++                {'key':'qa-long','name':'长标题 / Long title','type':4,'api':base+'/api?long=1'},
++                {'key':'qa-nocat','name':'无分类 / No categories','type':4,'api':base+'/nocat'}
+             ],'lives':[
+                 {'name':'测试频道 / Channels','url':base+'/live.m3u'},
+                 {'name':'空播放列表 / Empty','url':base+'/empty.m3u'},
+@@ -305,9 +306,10 @@ async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
+             return self.send({'comments':[{'p':f'{time},1,16777215,qa','m':'Next episode QA fixture'} for time in [2,20,80]]})
+         if path == '/counts': return self.send(counts)
+         if path == '/failure': return self.send('Service unavailable',503,'text/plain')
+-        if path in ['/api','/slow','/empty','/index']:
++        if path in ['/api','/slow','/empty','/index','/nocat']:
+             if path=='/slow':time.sleep(2)
+             categories=[{'type_id':'movies','type_name':'电影'},{'type_id':'series','type_name':'电视剧'},{'type_id':'empty','type_name':'空分类'}]
++            if path=='/nocat': categories=[]
+             # qa-stream-stall: episodes whose stream never answers, so the player opens with episode buttons and no picture.
+             if 'play' in q:
+                 if q['play'] == 'qa-portrait': return self.send({'parse':0,'url':base+'/portrait.mp4'})
+@@ -348,7 +350,7 @@ async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
+             filters={'movies':[{'key':'area','name':'地区','value':option(['全部','中国大陆','中国香港','中国台湾','美国','日本','韩国','泰国','印度','其他'])},
+                 {'key':'year','name':'年份','value':option(['全部']+[str(y) for y in range(2026,1999,-1)]+['更早'])},
+                 {'key':'by','name':'排序','value':[{'n':'最新','v':'time'},{'n':'最热','v':'hits'},{'n':'评分','v':'score'}]}]}
+-            return self.send({'class':categories,'filters':filters,'list':videos,'pagecount':3 if path!='/index' and not few else 1})
++            return self.send({'class':categories,'filters':filters,'list':videos,'pagecount':3 if path not in ('/index','/nocat') and not few else 1})
+         return self.send('Not found',404,'text/plain')
+ 
+ print(f'QA subscription: {base}/config.json',flush=True)
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 6aeda825..7bb033fb 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -236,6 +236,29 @@ final class TVNavigationUITests: XCTestCase {
+         snap(app, "source-page-search-open")
+         XCTAssertTrue(app.keyboards.count > 0 || app.searchFields.count > 0, "Select on the magnifier did not open the search")
+     }
++    /// A source whose home has no category row (like the cloud-drive source): Down from the top row, and a fresh open, must
++    /// still put real focus on a cover, not leave it on the source name or the magnifier.
++    func testSourceWithoutCategoriesReachesCoversWithRemote() throws {
++        continueAfterFailure = true
++        let app = launch(["-qaSection", "sites", "-qaPage", "site:qa-nocat", "-qaSubscription", "http://127.0.0.1:8776/config.json"])
++        XCTAssertTrue(shown("测试影片 01", in: app).waitForExistence(timeout: 60), "The source page did not load")
++        sleep(3)
++        enterContent(app)
++        let first = focusInfo(app)
++        note("no-category page initial focus: \(first)")
++        snap(app, "nocat-initial")
++        let remote = XCUIRemote.shared
++        var reached = first.contains("site.firstPoster") || first.contains("site.poster")
++        for _ in 0..<3 where !reached { remote.press(.down); sleep(2); let f = focusInfo(app); reached = f.contains("site.firstPoster") || f.contains("site.poster") }
++        snap(app, "nocat-after-down")
++        XCTAssertTrue(reached, "Down on a page without categories never reached a cover: \(focusInfo(app))")
++        // From the covers, Up goes back to the top row and Down returns to a cover.
++        for _ in 0..<3 { remote.press(.up); sleep(1) }
++        note("no-category after up: \(focusInfo(app))")
++        remote.press(.down); sleep(2)
++        let again = focusInfo(app)
++        XCTAssertTrue(again.contains("site.firstPoster") || again.contains("site.poster"), "Down from the top row did not return to a cover: \(again)")
++    }
+     /// A video with several sources and one file each: the rail ends above Play, so Right from the
+     /// Play row once found nothing and the source chips were unreachable with the remote.
+     func testRemoteReachesTheSourceChips() throws {
