@@ -1,0 +1,32 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index a4564b2a..91a1e494 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -548,6 +548,27 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertTrue(add.waitForExistence(timeout: 10), "Back did not return to Settings")
+         XCTAssertEqual(app.state, .runningForeground)
+     }
++
++    /// Settings lists Subtitle Sources, and its page shows the sources, the time limit and the add rows (#576 restore).
++    func testSettingsOpensSubtitleSources() throws {
++        let app = XCUIApplication()
++        app.launchArguments = ["-qaSection", "settings", "-qaIsolatedData", "1",
++                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
++        app.launch()
++        let remote = XCUIRemote.shared
++        let add = app.buttons["Add Subscription"].firstMatch
++        XCTAssertTrue(add.waitForExistence(timeout: 60), "Settings did not appear")
++        sleep(3)
++        if app.buttons["OK"].exists { remote.press(.select); sleep(2) }
++        remote.press(.right); sleep(1)
++        let sources = app.buttons["Subtitle Sources"].firstMatch
++        for _ in 0..<40 where !sources.hasFocus { remote.press(.down); usleep(600_000) }
++        XCTAssertTrue(sources.hasFocus, "Subtitle Sources did not take focus")
++        remote.press(.select)
++        XCTAssertTrue(app.buttons["Search Time Limit"].firstMatch.waitForExistence(timeout: 20), "The sources page did not open")
++        XCTAssertTrue(app.staticTexts["Add a Source"].firstMatch.waitForExistence(timeout: 10), "No Add a Source section")
++        let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "subtitle-sources"; shot.lifetime = .keepAlways; add(shot)
++    }
+     /// A typed address stays when the alert closes by anything but Cancel. tvOS 18 also shows the alert's text field
+     /// as a button under it, the first one Down reaches; selecting it closed the alert and dropped the address (#291).
+     func testAddSubscriptionKeepsTheTypedAddress() throws {
