@@ -1419,6 +1419,16 @@ struct SiteBrowseView: View {
                 }
                 #if os(tvOS)
                 .defaultFocus($tvFocus, tvOpensOnSwitcher ? "site.switcher" : "site.firstPoster")
+                // Back from the covers goes up first: to the current category, or to the source name when there is no
+                // category row. Back from there leaves the page.
+                .onExitCommand {
+                    if let focus = tvFocus, focus == "site.firstPoster" || focus.hasPrefix("site.poster") {
+                        let hasChip = !browser.categories.isEmpty && browser.query.isEmpty
+                        let target: String? = hasChip ? "site.chip.selected" : (tvOpensOnSwitcher ? "site.switcher" : nil)
+                        if let target { tvFocus = target; return }
+                    }
+                    dismiss()
+                }
                 // Opens on the first cover; only the magnifier brings up the keyboard.
                 .tvSearchEntry(text: Binding(get: { query }, set: { value in
                     query = value
@@ -1522,17 +1532,28 @@ struct SiteBrowseView: View {
         ChipRow {
             GlassGroup(spacing: 8) {
                 HStack(spacing: 8) {
-                    Chip(title: L10n.text("Recommendations"), selected: browser.query.isEmpty && browser.category.isEmpty) { query = ""; startRequest { await home() } }
+                    let homeSelected = browser.query.isEmpty && browser.category.isEmpty
+                    chipFocus(Chip(title: L10n.text("Recommendations"), selected: homeSelected) { query = ""; startRequest { await home() } },
+                              homeSelected ? "site.chip.selected" : "site.chip.home")
                     ForEach(browser.categories) { item in
-                        Chip(title: item.name, selected: browser.query.isEmpty && browser.category == item.id) {
+                        let isSelected = browser.query.isEmpty && browser.category == item.id
+                        chipFocus(Chip(title: item.name, selected: isSelected) {
                             query = ""
                             let filters = CategoryFilter.initialChoices(item.filters)
                             startRequest { await browser.load(.list(category: item.id, query: "", page: 1, filters: filters), client: client) }
-                        }
+                        }, isSelected ? "site.chip.selected" : "site.chip.\(item.id)")
                     }
                 }
             }.padding(.vertical, 4)
         }
+    }
+    /// Apple TV: lets Back find the current category chip.
+    @ViewBuilder private func chipFocus<V: View>(_ chip: V, _ id: String) -> some View {
+        #if os(tvOS)
+        chip.focused($tvFocus, equals: id)
+        #else
+        chip
+        #endif
     }
     @ViewBuilder private var loadMoreFooter: some View {
         if let message = browser.moreError {

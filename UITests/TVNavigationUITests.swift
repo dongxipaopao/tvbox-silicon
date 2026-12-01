@@ -259,6 +259,29 @@ final class TVNavigationUITests: XCTestCase {
         let again = focusInfo(app)
         XCTAssertTrue(again.contains("site.firstPoster") || again.contains("site.poster"), "Down from the top row did not return to a cover: \(again)")
     }
+    /// Back inside a source page is two-level: from the covers it goes up to the current category (the source name when
+    /// there is no category row), and Back from there leaves the page.
+    func testSourcePageBackIsTwoLevel() throws {
+        continueAfterFailure = true
+        let app = launch(["-qaSection", "sites", "-qaPage", "site:qa-standard", "-qaSubscription", "http://127.0.0.1:8776/config.json"])
+        XCTAssertTrue(shown("测试影片 01", in: app).waitForExistence(timeout: 60), "The source page did not load")
+        sleep(3)
+        enterContent(app)
+        let remote = XCUIRemote.shared
+        var onCover = false
+        for _ in 0..<4 where !onCover { remote.press(.down); sleep(2); let f = focusInfo(app); onCover = f.contains("site.firstPoster") || f.contains("site.poster") }
+        XCTAssertTrue(onCover, "The remote never reached a cover: \(focusInfo(app))")
+        remote.press(.down); sleep(2)
+        note("on a cover, row 2: \(focusInfo(app))")
+        remote.press(.menu); sleep(2)
+        let first = focusInfo(app)
+        snap(app, "back-first")
+        XCTAssertTrue(first.contains("Recommendations"), "The first Back did not focus the current category: \(first)")
+        XCTAssertTrue(app.buttons["site.switcher"].exists, "The first Back left the source page")
+        remote.press(.menu); sleep(3)
+        snap(app, "back-second")
+        XCTAssertFalse(app.buttons["site.switcher"].exists, "The second Back did not leave the source page")
+    }
     /// A video with several sources and one file each: the rail ends above Play, so Right from the
     /// Play row once found nothing and the source chips were unreachable with the remote.
     func testRemoteReachesTheSourceChips() throws {
