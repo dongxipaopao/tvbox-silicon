@@ -28,8 +28,10 @@ struct MusicMacBar: View {
             }
             song(music)
             HStack(spacing: 0) {
-                // The heart beside the menu, one click away; the menu keeps the rest.
+                // The heart, cache and playlist beside the menu, one click away; the menu keeps the rest.
                 MusicMacHeart()
+                MusicMacCache()
+                MusicMacPlaylist()
                 MusicMacMenu(showsChannels: $showsChannels, showsSkip: $showsSkip)
                 MusicMacButton(symbol: "quote.bubble", label: "Lyrics", size: 13) { open(.lyrics) }
                 MusicMacButton(symbol: "list.bullet", label: "Up Next", size: 13) { open(.queue) }
@@ -273,10 +275,6 @@ private struct MusicMacMenu: View {
         Menu {
             if let quality = MusicMacNowPlaying.quality(music) { Text(quality) }
             if let credit = MusicMacNowPlaying.credit(music) { Text(credit) }
-            if let track = music.track {
-                MusicPlaylistMenu(tracks: [track])
-                Divider()
-            }
             if music.sourceStream != nil {
                 Button { music.openInVideoPlayer() } label: { Label(L10n.text("Open in Video Player"), systemImage: "play.rectangle") }
             } else {
@@ -284,7 +282,6 @@ private struct MusicMacMenu: View {
             }
             // A book's intro and outro, for all its chapters (#1486); never a song's.
             if music.canSkip { SkipTimesMenuButton(session: music) { showsSkip = true } }
-            if let track = music.track { MusicDownloadMenuItems(tracks: [track]) }
             if music.lyrics?.synced == true {
                 Divider()
                 Button(L10n.text("Lyrics Earlier")) { music.adjustLyrics(by: 0.5) }
@@ -329,6 +326,50 @@ private struct MusicMacHeart: View {
         .disabled(track == nil)
         .help(L10n.text(on ? "Unlike" : "Like"))
         .accessibilityLabel(on ? L10n.text("Remove %@ from favorites", track?.title ?? "") : L10n.text("Add %@ to favorites", track?.title ?? ""))
+    }
+}
+
+/// The cache button beside the heart: one click saves the song for listening without a connection,
+/// and a saved song's click removes it, as the menu's item did.
+private struct MusicMacCache: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        let track = store.music.track
+        let library = MusicDownloadLibrary.shared
+        let item = track.flatMap { library.item(for: $0) }
+        let done = item?.status == .completed
+        // A source's episode (#289) downloads from its video page.
+        if track?.source == nil {
+            MusicMacButton(symbol: done ? "checkmark.circle" : item != nil ? "arrow.down.circle.dotted" : "arrow.down.circle",
+                           label: done ? "Remove from Cache" : item != nil ? "Cancel Caching" : "Cache", size: 13, on: done) {
+                if let item { library.remove([item.id]) } else if let track { library.download([track]) }
+            }
+            .disabled(track == nil)
+        }
+    }
+}
+
+/// The playlist button beside the cache: one click lists the playlists, New Playlist first.
+private struct MusicMacPlaylist: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        let track = store.music.track
+        Menu {
+            Button { store.playlists.create(name: "", fallback: L10n.text("Untitled Playlist"), tracks: track.map { [$0] } ?? []) } label: {
+                Label(L10n.text("New Playlist"), systemImage: "plus")
+            }
+            ForEach(store.playlists.playlists) { playlist in
+                Button { if let track { store.playlists.add([track], to: playlist.id) } } label: { Label(playlist.name, systemImage: "music.note.list") }
+            }
+        } label: {
+            Image(systemName: "text.badge.plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+                .frame(width: 30, height: 30).contentShape(Circle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(track == nil)
+        .help(L10n.text("Add to Playlist"))
+        .accessibilityLabel(L10n.text("Add to Playlist"))
     }
 }
 

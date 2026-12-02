@@ -169,6 +169,26 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
             items.append(UIAction(title: L10n.text(on ? "Unlike" : "Like"), image: UIImage(systemName: on ? "heart.fill" : "heart"),
                                   state: on ? .on : .off) { _ in store.favorites.toggle(item) })
         }
+        // Cache and the playlists beside the heart, as on the phone.
+        if let track = music.track, track.source == nil {
+            let library = MusicDownloadLibrary.shared
+            let item = library.item(for: track)
+            let done = item?.status == .completed
+            items.append(UIAction(title: L10n.text(done ? "Remove from Cache" : item != nil ? "Cancel Caching" : "Cache"),
+                                  image: UIImage(systemName: done ? "checkmark.circle.fill" : item != nil ? "arrow.down.circle.dotted" : "arrow.down.circle"),
+                                  state: done ? .on : .off) { _ in
+                if let item { library.remove([item.id]) } else { library.download([track]) }
+            })
+        }
+        if let track = music.track {
+            var lists: [UIMenuElement] = [UIAction(title: L10n.text("New Playlist"), image: UIImage(systemName: "plus")) { _ in
+                store.playlists.create(name: "", fallback: L10n.text("Untitled Playlist"), tracks: [track])
+            }]
+            for playlist in store.playlists.playlists {
+                lists.append(UIAction(title: playlist.name, image: UIImage(systemName: "music.note.list")) { _ in store.playlists.add([track], to: playlist.id) })
+            }
+            items.append(UIMenu(title: L10n.text("Add to Playlist"), image: UIImage(systemName: "text.badge.plus"), children: lists))
+        }
         // The song's artist and album: each opens its page over the player.
         if let track = music.track {
             for artist in track.artists where !artist.isEmpty {

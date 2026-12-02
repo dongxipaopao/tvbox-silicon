@@ -125,11 +125,14 @@ struct MusicNowPlayingScreen: View {
                 artistName(music.track, compact: compact)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            // The heart beside the menu, one tap away; the menu keeps the rest.
-            if let track = music.track { MusicNowPlayingHeart(track: track) }
+            // The heart, cache and playlist beside the menu, one tap away; the menu keeps the rest.
+            if let track = music.track {
+                MusicNowPlayingHeart(track: track)
+                MusicNowPlayingCache(track: track)
+                MusicNowPlayingPlaylist(track: track)
+            }
             Menu {
                 if let track = music.track {
-                    MusicPlaylistMenu(tracks: [track])
                     // The song's artist and album, each opening its page (the artist's songs and albums; the album's songs).
                     ForEach(track.artists.filter { !$0.isEmpty }, id: \.self) { artist in
                         Button { page = .artist(artist) } label: { Label(artist, systemImage: "music.mic") }
@@ -146,7 +149,6 @@ struct MusicNowPlayingScreen: View {
                 }
                 // A book's intro and outro, for all its chapters (#1486); never a song's.
                 if music.canSkip { SkipTimesMenuButton(session: music) { showsSkip = true } }
-                if let track = music.track { MusicDownloadMenuItems(tracks: [track]) }
                 SleepTimerMenu(item: music.sleepItem)
                 Button(role: .destructive) { music.stop() } label: { Label(L10n.text("Stop"), systemImage: "xmark") }
             } label: {
@@ -381,6 +383,52 @@ private struct MusicNowPlayingHeart: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(on ? L10n.text("Remove %@ from favorites", track.title) : L10n.text("Add %@ to favorites", track.title))
+    }
+}
+
+/// The cache button beside the heart: one tap saves the song for listening without a connection,
+/// and a saved song's tap removes it, as the menu's item did.
+private struct MusicNowPlayingCache: View {
+    let track: MusicTrack
+    var body: some View {
+        let library = MusicDownloadLibrary.shared
+        let item = library.item(for: track)
+        let done = item?.status == .completed
+        // A source's episode (#289) downloads from its video page.
+        if track.source == nil {
+            Button {
+                if let item { library.remove([item.id]) } else { library.download([track]) }
+            } label: {
+                Image(systemName: done ? "checkmark.circle.fill" : item != nil ? "arrow.down.circle.dotted" : "arrow.down.circle")
+                    .font(.body.weight(.bold))
+                    .foregroundStyle(done ? Brand.accent : .primary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .frame(width: 32, height: 32).background(.white.opacity(0.16), in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.text(done ? "Remove from Cache" : item != nil ? "Cancel Caching" : "Cache"))
+        }
+    }
+}
+
+/// The playlist button beside the cache: one tap lists the playlists, New Playlist first.
+private struct MusicNowPlayingPlaylist: View {
+    @Environment(Store.self) private var store
+    let track: MusicTrack
+    var body: some View {
+        Menu {
+            Button { store.playlists.create(name: "", fallback: L10n.text("Untitled Playlist"), tracks: [track]) } label: {
+                Label(L10n.text("New Playlist"), systemImage: "plus")
+            }
+            ForEach(store.playlists.playlists) { playlist in
+                Button { store.playlists.add([track], to: playlist.id) } label: { Label(playlist.name, systemImage: "music.note.list") }
+            }
+        } label: {
+            Image(systemName: "text.badge.plus")
+                .font(.body.weight(.bold))
+                .frame(width: 32, height: 32).background(.white.opacity(0.16), in: Circle())
+        }
+        .accessibilityLabel(L10n.text("Add to Playlist"))
     }
 }
 
