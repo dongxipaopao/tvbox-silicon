@@ -1,0 +1,379 @@
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index 5b81443b..df6d081e 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -245,6 +245,17 @@ struct MusicView: View {
+             ErrorState(title: L10n.text("Unable to Search Music"), message: L10n.text("Check your network connection and try again."),
+                            details: failureDetails(search), retry: { search.search(query, immediately: true) }, busy: search.busy)
+                 .padding(.vertical, 24).tvFocusSection()
++        } else if search.kind == .artists {
++            // The Artists kind lists people, not their songs; a song's filters don't narrow it.
++            ForEach(search.failures.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { platform in
++                StatusNotice(text: L10n.text("%@ didn't answer, so these results are from the other catalog.", platform.name))
++                    .padding(.bottom, 10)
++            }
++            if search.artistHits.isEmpty {
++                if !search.busy { EmptyResults(symbol: "music.mic", title: L10n.text("No Matching Artists"), message: L10n.text("Try the artist's full name.")) }
++            } else {
++                ForEach(search.artistHits) { hit in MusicArtistHitRow(hit: hit) }
++            }
+         } else if search.filteredOut {
+             EmptyResults(symbol: "line.3.horizontal.decrease", title: L10n.text("No Matches"),
+                          message: L10n.text("No results match these filters. Only songs QQ Music lists have a year, genre and language."),
+@@ -260,9 +271,9 @@ struct MusicView: View {
+                 #if os(macOS) || os(tvOS)
+                 MusicTopResults(search: search) { playResults(from: $0) }
+                 #endif
+-            } else if search.kind == .songs || search.kind == .artists {
++            } else if search.kind == .songs {
+                 ForEach(search.results) { track in MusicTrackRow(track: track) { playResults(from: track) } }
+-            } else {
++            } else if search.kind != .artists {
+                 ForEach(search.collections) { collection in MusicCollectionRow(collection: collection) }
+             }
+         }
+@@ -370,6 +381,8 @@ private struct MusicHome: View {
+         if likedCollections > 0 { MusicLikedCollectionsLink(count: likedCollections).padding(.bottom, 20) }
+         let playlists = store.playlists.playlists.count
+         if playlists > 0 { MusicPlaylistsLink(count: playlists).padding(.bottom, 20) }
++        let likedArtists = store.favorites.favoriteArtists.count
++        if likedArtists > 0 { MusicLikedArtistsLink(count: likedArtists).padding(.bottom, 20) }
+         if downloads { MusicDownloadsLink().padding(.bottom, 20) }
+         if !browse.sections.isEmpty {
+             MusicBrowseShelves(sections: browse.sections, focusScope: focusScope, pageFocus: pageFocus).padding(.bottom, 28)
+@@ -673,6 +686,131 @@ struct MusicLikedCollectionsView: View {
+     }
+ }
+ 
++/// Likes the artist, or unlikes them: Liked Artists on the Music page keeps them.
++private struct MusicArtistLikeButton: View {
++    @Environment(Store.self) private var store
++    let name: String
++    var artwork: URL?
++    var body: some View {
++        let on = store.favorites.contains(artist: name)
++        Button {
++            // A like without a picture keeps one an earlier like saved.
++            let artwork = artwork ?? store.favorites.favoriteArtists.first { $0.name == name }?.artwork
++            store.favorites.toggle(artist: FavoriteArtist(name: name, artwork: artwork))
++        } label: {
++            Label(L10n.text(on ? "Unlike" : "Like"), systemImage: on ? "heart.fill" : "heart")
++        }
++        .controlButton()
++    }
++}
++
++/// An artist the search found: picture and name; opens their page of songs and albums.
++private struct MusicArtistHitRow: View {
++    let hit: MusicArtistHit
++    var body: some View {
++        RouteLink {
++            MusicArtistView(name: hit.name)
++        } label: {
++            HStack(spacing: MusicLayout.gap) {
++                MusicArtwork(url: hit.artwork, size: MusicLayout.art, symbol: "music.mic", cornerRadius: MusicLayout.art / 2)
++                Text(hit.name).font(.headline).lineLimit(1).foregroundStyle(.primary)
++                Spacer(minLength: 8)
++                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
++            }
++            .padding(.vertical, 6)
++            .contentShape(Rectangle())
++        }
++        .glassRow()
++    }
++}
++
++/// The way to liked artists, under the playlists on the Music page.
++private struct MusicLikedArtistsLink: View {
++    let count: Int
++
++    var body: some View {
++        RouteLink { MusicLikedArtistsView() } label: {
++            HStack(spacing: MusicLayout.gap) {
++                Image(systemName: "music.mic")
++                    .font(.system(size: MusicLayout.art * 0.42, weight: .semibold)).foregroundStyle(.white)
++                    .frame(width: MusicLayout.art, height: MusicLayout.art)
++                    .background(Brand.rose.gradient, in: RoundedRectangle(cornerRadius: MusicLayout.art * 0.3, style: .continuous))
++                    .accessibilityHidden(true)
++                VStack(alignment: .leading, spacing: 3) {
++                    Text(MusicLikedArtistsView.title).font(.headline).lineLimit(1).foregroundStyle(.primary)
++                    Text(L10n.text("%lld artists", count)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
++                }
++                Spacer(minLength: 8)
++                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
++            }
++            .padding(.vertical, 6)
++            .contentShape(Rectangle())
++        }
++        .glassRow()
++    }
++}
++
++/// Artists liked from their pages, newest first. Unlike one from its row's menu.
++struct MusicLikedArtistsView: View {
++    @Environment(Store.self) private var store
++
++    static var title: String { L10n.text("Liked Artists") }
++
++    var body: some View {
++        let artists = store.favorites.favoriteArtists
++        ScrollView {
++            LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
++                #if os(tvOS)
++                MusicNowPlayingButton()
++                #endif
++                #if os(macOS)
++                Text(Self.title).font(.largeTitle.weight(.bold)).padding(.bottom, 20)
++                #endif
++                if artists.isEmpty {
++                    EmptyResults(symbol: "heart", title: L10n.text("No Liked Artists"),
++                                 message: L10n.text("Like an artist on their page, and they wait here."))
++                }
++                ForEach(artists) { artist in MusicLikedArtistRow(artist: artist) }
++            }
++            .glassRowInsets()
++            .pageContainer()
++        }
++        .screenBackdrop()
++        .screenTitle(Self.title)
++        #if os(macOS)
++        .toolbar(removing: .title)
++        #endif
++        .musicPlayerInset()
++        #if os(tvOS)
++        .onPlayPauseCommand { store.music.toggle() }
++        #endif
++    }
++}
++
++/// A liked artist's row: picture and name; opens their page. On Apple TV, a long press unlikes.
++private struct MusicLikedArtistRow: View {
++    @Environment(Store.self) private var store
++    let artist: FavoriteArtist
++    var body: some View {
++        RouteLink {
++            MusicArtistView(name: artist.name)
++        } label: {
++            HStack(spacing: MusicLayout.gap) {
++                MusicArtwork(url: artist.artwork, size: MusicLayout.art, symbol: "music.mic", cornerRadius: MusicLayout.art / 2)
++                Text(artist.name).font(.headline).lineLimit(1).foregroundStyle(.primary)
++                Spacer(minLength: 8)
++                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
++            }
++            .padding(.vertical, 6)
++            .contentShape(Rectangle())
++        }
++        .glassRow()
++        .contextMenu {
++            Button(L10n.text("Unlike"), systemImage: "heart.slash") { store.favorites.toggle(artist: artist) }
++        }
++    }
++}
++
+ /// An artist's songs (#1755): what searching the catalogs by the artist's name finds, the best known first.
+ struct MusicArtistView: View {
+     let name: String
+@@ -772,6 +910,7 @@ struct MusicArtistView: View {
+                     .controlButton()
+                 }
+                 .disabled(tracks.isEmpty)
++                MusicArtistLikeButton(name: name, artwork: AppleMusicCatalog.artwork(apple?.artwork, side: 256))
+             }
+             .fixedSize()
+             .tvFocusSection()
+diff --git a/Sources/TVCore/Favorites.swift b/Sources/TVCore/Favorites.swift
+index d646ee39..29284103 100644
+--- a/Sources/TVCore/Favorites.swift
++++ b/Sources/TVCore/Favorites.swift
+@@ -148,6 +148,14 @@ public enum FavoriteItem: Codable, Hashable, Sendable, Identifiable {
+     }
+ }
+ 
++/// An artist liked on their page: Liked Artists on the Music page keeps them, newest first.
++public struct FavoriteArtist: Codable, Hashable, Sendable, Identifiable {
++    public var name: String
++    public var artwork: URL?
++    public init(name: String, artwork: URL? = nil) { self.name = name; self.artwork = artwork }
++    public var id: String { name }
++}
++
+ struct FavoriteDocument: Codable {
+     var version: Int
+     var items: [FavoriteItem]
+@@ -166,6 +174,9 @@ struct FavoriteDocument: Codable {
+     /// reason: they have no source video, and a new `FavoriteItem` case would stop an older build reading the list.
+     public private(set) var discoverTitles: [TMDBCatalog.Item] = []
+     private static let discoverKey = "favoriteDiscoverTitles"
++    /// Artists liked on their pages, newest first. Kept apart from `items` like `musicCollections`.
++    public private(set) var favoriteArtists: [FavoriteArtist] = []
++    private static let artistsKey = "favoriteArtists"
+     /// Called after the viewer changes the list (not after `adopt`), for iCloud sync.
+     @ObservationIgnored public var onChange: (@MainActor () -> Void)?
+ 
+@@ -177,6 +188,9 @@ struct FavoriteDocument: Codable {
+         if let data = defaults.data(forKey: Self.discoverKey), let saved = try? JSONDecoder().decode([TMDBCatalog.Item].self, from: data) {
+             discoverTitles = saved
+         }
++        if let data = defaults.data(forKey: Self.artistsKey), let saved = try? JSONDecoder().decode([FavoriteArtist].self, from: data) {
++            favoriteArtists = saved
++        }
+         var migrated = false
+         if let data = defaults.data(forKey: Self.storageKey) {
+             if let document = try? JSONDecoder().decode(FavoriteDocument.self, from: data), document.version == 2 {
+@@ -279,6 +293,15 @@ struct FavoriteDocument: Codable {
+         if let data = try? JSONEncoder().encode(musicCollections) { defaults.set(data, forKey: Self.collectionsKey) }
+     }
+ 
++    public func contains(artist name: String) -> Bool { favoriteArtists.contains { $0.name == name } }
++
++    /// Likes the artist, to the top, or unlikes them.
++    public func toggle(artist: FavoriteArtist) {
++        if let index = favoriteArtists.firstIndex(where: { $0.name == artist.name }) { favoriteArtists.remove(at: index) }
++        else { favoriteArtists.insert(artist, at: 0) }
++        if let data = try? JSONEncoder().encode(favoriteArtists) { defaults.set(data, forKey: Self.artistsKey) }
++    }
++
+     public func contains(_ title: TMDBCatalog.Item) -> Bool { discoverTitles.contains { $0.key == title.key } }
+ 
+     /// Saves a Discover title, to the top, or removes it.
+diff --git a/Sources/TVCore/MusicSearchFilter.swift b/Sources/TVCore/MusicSearchFilter.swift
+index 94529ea8..f3aa8f3c 100644
+--- a/Sources/TVCore/MusicSearchFilter.swift
++++ b/Sources/TVCore/MusicSearchFilter.swift
+@@ -32,9 +32,10 @@ public struct MusicSearchFilter: Hashable, Codable, Sendable {
+     /// The filters a kind's results can be narrowed by: none for playlists, the year for albums.
+     public static func facets(for kind: MusicSearchKind) -> [Facet] {
+         switch kind {
+-        case .playlists: []
++        // Artists list people, not songs: the song facets cannot narrow them.
++        case .playlists, .artists: []
+         case .albums: [.decade]
+-        case .songs, .artists, .top: Facet.allCases
++        case .songs, .top: Facet.allCases
+         }
+     }
+ 
+diff --git a/Sources/TVCore/MusicSearchModel.swift b/Sources/TVCore/MusicSearchModel.swift
+index 9639c7f1..7445f077 100644
+--- a/Sources/TVCore/MusicSearchModel.swift
++++ b/Sources/TVCore/MusicSearchModel.swift
+@@ -1,6 +1,14 @@
+ import Foundation
+ import Observation
+ 
++/// An artist the song results name, for the Artists kind's list: picture and name.
++public struct MusicArtistHit: Identifiable, Hashable, Sendable {
++    public var name: String
++    public var artwork: URL?
++    public var id: String { name }
++    public init(name: String, artwork: URL?) { self.name = name; self.artwork = artwork }
++}
++
+ /// Music search across the catalogs, for songs, albums or playlists. Typing waits 350 ms before
+ /// searching; each catalog answers on its own, and results show as they arrive, merged and
+ /// ranked. A newer query cancels the older one, and a late answer never replaces newer results.
+@@ -12,8 +20,15 @@ import Observation
+     /// What shows: the catalogs' answers that pass the filter.
+     public private(set) var results: [MusicTrack] = []
+     public private(set) var collections: [MusicCollection] = []
++    /// The artists the song results name, for the Artists kind's list.
++    public private(set) var artistHits: [MusicArtistHit] = []
+     /// Everything the catalogs answered, before the filter.
+-    @ObservationIgnored private var allResults: [MusicTrack] = [] { didSet { results = allResults.filter(filter.admits) } }
++    @ObservationIgnored private var allResults: [MusicTrack] = [] {
++        didSet {
++            results = allResults.filter(filter.admits)
++            artistHits = kind == .artists ? Self.artistHits(from: allResults, query: query) : []
++        }
++    }
+     @ObservationIgnored private var allCollections: [MusicCollection] = [] { didSet { collections = allCollections.filter(filter.admits) } }
+     public private(set) var busy = false
+     /// Why a catalog failed this time, by catalog. One failing catalog is not a failed search.
+@@ -120,6 +135,31 @@ import Observation
+ 
+     public func clear() { search("") }
+ 
++    /// The artists the songs found, best first: the one the query names, then the ones with the most songs.
++    /// Only artists the query means are listed, not every singer the results happen to mention.
++    nonisolated static func artistHits(from tracks: [MusicTrack], query: String) -> [MusicArtistHit] {
++        let core = MusicMatching.coreQuery(query)
++        var order: [String] = [], names: [String: String] = [:], artworks: [String: URL] = [:], counts: [String: Int] = [:]
++        for track in tracks {
++            for artist in track.artists where !artist.isEmpty {
++                let key = MusicMatching.normalize(artist)
++                guard !key.isEmpty else { continue }
++                if names[key] == nil { order.append(key); names[key] = artist }
++                if artworks[key] == nil { artworks[key] = track.artwork }
++                counts[key, default: 0] += 1
++            }
++        }
++        let position = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
++        let matched = order.filter { key in
++            MusicMatching.names(core, artist: names[key] ?? "", whole: true) || (!core.isEmpty && (key.contains(core) || core.contains(key)))
++        }
++        return matched.sorted { lhs, rhs in
++            if (lhs == core) != (rhs == core) { return lhs == core }
++            if counts[lhs] != counts[rhs] { return (counts[lhs] ?? 0) > (counts[rhs] ?? 0) }
++            return (position[lhs] ?? 0) < (position[rhs] ?? 0)
++        }.map { MusicArtistHit(name: names[$0] ?? $0, artwork: artworks[$0]) }
++    }
++
+     /// Shows the answers that pass `newFilter` at once. The first filter on songs also searches again for a
+     /// second page from each catalog, since a filter keeps only part of one.
+     public func setFilter(_ newFilter: MusicSearchFilter) {
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 8d479e19..e07c9cb3 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2308,3 +2308,9 @@
+ "The player found no subtitle tracks inside this video." = "The player found no subtitle tracks inside this video.";
+ "No Matching Albums" = "No Matching Albums";
+ "Play Top Songs" = "Play Top Songs";
++"No Matching Artists" = "No Matching Artists";
++"Try the artist's full name." = "Try the artist's full name.";
++"Liked Artists" = "Liked Artists";
++"%lld artists" = "%lld artists";
++"No Liked Artists" = "No Liked Artists";
++"Like an artist on their page, and they wait here." = "Like an artist on their page, and they wait here.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 32395914..61eae1a6 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2308,3 +2308,9 @@
+ "The player found no subtitle tracks inside this video." = "このビデオに字幕トラックは見つかりませんでした。";
+ "No Matching Albums" = "一致するアルバムがありません";
+ "Play Top Songs" = "人気曲を再生";
++"No Matching Artists" = "一致するアーティストがいません";
++"Try the artist's full name." = "アーティスト名を正確に入力してください。";
++"Liked Artists" = "お気に入りのアーティスト";
++"%lld artists" = "%lld組のアーティスト";
++"No Liked Artists" = "お気に入りのアーティストはまだいません";
++"Like an artist on their page, and they wait here." = "アーティストのページで「いいね」すると、ここに残ります。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index f1f0d0e6..c6831b23 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2308,3 +2308,9 @@
+ "The player found no subtitle tracks inside this video." = "播放器没有在这个视频里找到内封字幕轨。";
+ "No Matching Albums" = "没有匹配的专辑";
+ "Play Top Songs" = "播放热门歌曲";
++"No Matching Artists" = "没有匹配的歌手";
++"Try the artist's full name." = "试试完整的歌手名。";
++"Liked Artists" = "喜欢的歌手";
++"%lld artists" = "%lld 位歌手";
++"No Liked Artists" = "还没有喜欢的歌手";
++"Like an artist on their page, and they wait here." = "在歌手页面点喜欢，歌手就会留在这里。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 1a5a4639..5af6a782 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2308,3 +2308,9 @@
+ "The player found no subtitle tracks inside this video." = "播放器沒有在這個影片裡找到內封字幕軌。";
+ "No Matching Albums" = "沒有符合的專輯";
+ "Play Top Songs" = "播放熱門歌曲";
++"No Matching Artists" = "沒有符合的歌手";
++"Try the artist's full name." = "試試完整的歌手名。";
++"Liked Artists" = "喜歡的歌手";
++"%lld artists" = "%lld 位歌手";
++"No Liked Artists" = "還沒有喜歡的歌手";
++"Like an artist on their page, and they wait here." = "在歌手頁面點喜歡，歌手就會留在這裡。";
