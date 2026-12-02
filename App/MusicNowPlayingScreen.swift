@@ -125,10 +125,11 @@ struct MusicNowPlayingScreen: View {
                 artistName(music.track, compact: compact)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            // The heart beside the menu, one tap away; the menu keeps the rest.
+            if let track = music.track { MusicNowPlayingHeart(track: track) }
             Menu {
                 if let track = music.track {
-                    FavoriteMenuButton(item: .music(track), name: track.title)
-                MusicPlaylistMenu(tracks: [track])
+                    MusicPlaylistMenu(tracks: [track])
                     // The song's artist and album, each opening its page (the artist's songs and albums; the album's songs).
                     ForEach(track.artists.filter { !$0.isEmpty }, id: \.self) { artist in
                         Button { page = .artist(artist) } label: { Label(artist, systemImage: "music.mic") }
@@ -361,6 +362,25 @@ extension View {
         } else {
             sheet(isPresented: isPresented) { MusicNowPlayingScreen() }
         }
+    }
+}
+
+/// The heart beside the menu, so one tap saves the song.
+private struct MusicNowPlayingHeart: View {
+    @Environment(Store.self) private var store
+    let track: MusicTrack
+    var body: some View {
+        let item = FavoriteItem.music(track)
+        let on = store.favorites.contains(item)
+        Button { store.favorites.toggle(item) } label: {
+            Image(systemName: on ? "heart.fill" : "heart")
+                .font(.body.weight(.bold))
+                .foregroundStyle(on ? Brand.rose : .primary)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 32, height: 32).background(.white.opacity(0.16), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(on ? L10n.text("Remove %@ from favorites", track.title) : L10n.text("Add %@ to favorites", track.title))
     }
 }
 

@@ -162,6 +162,13 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         if controller.player !== music.player { controller.player = music.player }
         context.coordinator.host?.rootView = overlay
         var items: [UIMenuElement] = []
+        // The heart first, one press saves the song; on the phone it sits beside the menu.
+        if let track = music.track {
+            let item = FavoriteItem.music(track)
+            let on = store.favorites.contains(item)
+            items.append(UIAction(title: L10n.text(on ? "Unlike" : "Like"), image: UIImage(systemName: on ? "heart.fill" : "heart"),
+                                  state: on ? .on : .off) { _ in store.favorites.toggle(item) })
+        }
         // The song's artist and album: each opens its page over the player.
         if let track = music.track {
             for artist in track.artists where !artist.isEmpty {

@@ -28,6 +28,8 @@ struct MusicMacBar: View {
             }
             song(music)
             HStack(spacing: 0) {
+                // The heart beside the menu, one click away; the menu keeps the rest.
+                MusicMacHeart()
                 MusicMacMenu(showsChannels: $showsChannels, showsSkip: $showsSkip)
                 MusicMacButton(symbol: "quote.bubble", label: "Lyrics", size: 13) { open(.lyrics) }
                 MusicMacButton(symbol: "list.bullet", label: "Up Next", size: 13) { open(.queue) }
@@ -272,7 +274,6 @@ private struct MusicMacMenu: View {
             if let quality = MusicMacNowPlaying.quality(music) { Text(quality) }
             if let credit = MusicMacNowPlaying.credit(music) { Text(credit) }
             if let track = music.track {
-                FavoriteMenuButton(item: .music(track), name: track.title)
                 MusicPlaylistMenu(tracks: [track])
                 Divider()
             }
@@ -301,6 +302,33 @@ private struct MusicMacMenu: View {
         .fixedSize()
         .help(L10n.text("More"))
         .accessibilityLabel(L10n.text("More"))
+    }
+}
+
+/// The heart beside the menu, so one click saves the song.
+private struct MusicMacHeart: View {
+    @Environment(Store.self) private var store
+    @State private var hovering = false
+    var body: some View {
+        let track = store.music.track
+        let item = track.map { FavoriteItem.music($0) }
+        let on = item.map { store.favorites.contains($0) } ?? false
+        Button {
+            if let item { store.favorites.toggle(item) }
+        } label: {
+            Image(systemName: on ? "heart.fill" : "heart")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(on ? AnyShapeStyle(Brand.rose) : AnyShapeStyle(.secondary))
+                .frame(width: 30, height: 30)
+                .background(Color.primary.opacity(hovering ? 0.07 : 0), in: Circle())
+                .contentShape(Circle())
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .disabled(track == nil)
+        .help(L10n.text(on ? "Unlike" : "Like"))
+        .accessibilityLabel(on ? L10n.text("Remove %@ from favorites", track?.title ?? "") : L10n.text("Add %@ to favorites", track?.title ?? ""))
     }
 }
 
