@@ -1,0 +1,415 @@
+diff --git a/App/DiscoverDetailView.swift b/App/DiscoverDetailView.swift
+index b71ebd8d..7a2be4b4 100644
+--- a/App/DiscoverDetailView.swift
++++ b/App/DiscoverDetailView.swift
+@@ -114,18 +114,18 @@ struct DiscoverDetailView: View {
+         #if os(tvOS)
+         // The system player, full screen: the iPhone's sheet with SwiftUI's VideoPlayer froze the TV app.
+         .fullScreenCover(isPresented: $trailerShown) {
+-            if let trailer = details?.trailer { DiscoverTVTrailerScreen(trailer: trailer) }
++            if let trailer = model.trailer { DiscoverTVTrailerScreen(trailer: trailer) }
+         }
+         .fullScreenCover(isPresented: $tvOverviewShown) { tvOverviewScreen }
+         #elseif os(iOS)
+         // The movie player, full screen: SwiftUI's VideoPlayer in a sheet had no full screen, Fill or speed (#300).
+         .fullScreenCover(isPresented: $trailerShown) {
+             // Store handed in, as for every full-screen cover: the iPad app on a Mac leaves environment objects behind.
+-            if let trailer = details?.trailer { DiscoverMobileTrailerScreen(trailer: trailer, title: details?.name ?? item.name).environment(store) }
++            if let trailer = model.trailer { DiscoverMobileTrailerScreen(trailer: trailer, title: details?.name ?? item.name).environment(store) }
+         }
+         #else
+         .sheet(isPresented: $trailerShown) {
+-            if let trailer = details?.trailer { DiscoverTrailerScreen(trailer: trailer, title: item.name).discoverSheetSize(width: 960, height: 600) }
++            if let trailer = model.trailer { DiscoverTrailerScreen(trailer: trailer, title: item.name).discoverSheetSize(width: 960, height: 600) }
+         }
+         #endif
+     }
+@@ -154,7 +154,7 @@ struct DiscoverDetailView: View {
+                             if let studios = details.studios, !studios.isEmpty { studioRail(studios) }
+                             if !details.genres.isEmpty { genreRail(details) }
+                             if let images = details.stills, !images.isEmpty { stillRail(images) }
+-                            if details.trailer != nil { trailerCard }
++                            if model.trailer != nil { trailerCard }
+                             facts(details)
+                             if let recommendations = details.recommendations, !recommendations.isEmpty { related(recommendations) }
+                             Link(destination: details.link) { Label(L10n.text("View on TMDB"), systemImage: "arrow.up.right.square") }
+@@ -217,7 +217,7 @@ struct DiscoverDetailView: View {
+             Text(metadata).font(.system(size: 13)).multilineTextAlignment(.center).opacity(0.88)
+             HStack(spacing: 12) {
+                 playButton
+-                if let trailer = details?.trailer, trailer.site == "IMDb" {
++                if model.trailer != nil {
+                     Button { trailerShown = true } label: {
+                         Image(systemName: "play.rectangle").font(.system(size: 21)).frame(width: 54, height: 54)
+                             .glassSurface(.regular, in: Circle())
+@@ -642,6 +642,8 @@ struct DiscoverDetailView: View {
+ 
+ @MainActor @Observable private final class DiscoverDetailModel {
+     var details: TMDBMatch.Details?
++    /// The trailer the page offers: Douban's when Douban has one, else the catalog's (IMDb's).
++    var trailer: TMDBMatch.Trailer?
+     var paint: DiscoverPaint?
+     var loading = true
+     var failed = false
+@@ -660,7 +662,10 @@ struct DiscoverDetailView: View {
+             }
+             guard !Task.isCancelled else { return }
+             details = value
++            trailer = nil
+             if let poster = value.heroPoster ?? item.poster { paint = await DiscoverPainter.shared.paint(poster) }
++            let preferred = await DiscoverTrailerResolver.shared.preferredTrailer(for: value)
++            if details?.id == value.id { trailer = preferred }
+         } catch { if !Task.isCancelled { failed = true } }
+     }
+ }
+@@ -1163,7 +1168,7 @@ private struct DiscoverDetailBackground: View {
+     let active: Bool
+     var body: some View {
+         DiscoverBackdrop(paint: model.paint, width: width, heroHeight: height, scrollY: model.scrollY,
+-                         trailer: model.details?.trailer, playsTrailer: active && model.scrollY < height * 0.35)
++                         trailer: model.trailer, playsTrailer: active && model.scrollY < height * 0.35)
+     }
+ }
+ private struct DiscoverDetailScroll: ViewModifier {
+@@ -1345,7 +1350,7 @@ extension DiscoverDetailView {
+             Color.black
+             if let url = details?.backdrop ?? item.backdrop { TMDBArtwork(url: url, maxPixels: 2400) }
+             // The trailer plays behind the title, as in Rex, until the page scrolls or something covers it.
+-            if let trailer = details?.trailer, tvPlaysTrailer { DiscoverTrailer(trailer: trailer) }
++            if let trailer = model.trailer, tvPlaysTrailer { DiscoverTrailer(trailer: trailer) }
+             LinearGradient(colors: [.black.opacity(0.85), .black.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing)
+             LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.85), location: 1)], startPoint: .top, endPoint: .bottom)
+             Rectangle().fill(.regularMaterial).opacity(tvScrolled ? 1 : 0)
+@@ -1371,7 +1376,7 @@ extension DiscoverDetailView {
+                     // Entering the page lands on Play, not on the synopsis column beside it.
+                     tvPlayButton.prefersDefaultFocus(true, in: heroFocus)
+                     HStack(spacing: 7) {
+-                        if details?.trailer != nil {
++                        if model.trailer != nil {
+                             tvIconButton("play.rectangle", "Trailer", "discover.detail.playTrailer") { trailerShown = true }
+                         }
+                         let saved = store.favorites.contains(followItem)
+diff --git a/App/DiscoverTVLayout.swift b/App/DiscoverTVLayout.swift
+index 788c610c..f86ac619 100644
+--- a/App/DiscoverTVLayout.swift
++++ b/App/DiscoverTVLayout.swift
+@@ -245,6 +245,29 @@ struct DiscoverTVNativeShelf: UIViewControllerRepresentable {
+             let changed = source.entries != value.entries || source.landscape != value.landscape
+             source = value
+             if changed, isViewLoaded { collection.reloadData() }
++            loadBadges()
++        }
++
++        /// Douban/IMDb badge lines per entry key: an empty value marks asked, so each title is asked once.
++        private var badges: [String: String] = [:]
++
++        /// The badges for the row's titles: a line arrives when the title's scores do, and a card
++        /// on screen grows it then; a card prepared later picks it up in cellForItemAt.
++        private func loadBadges() {
++            for entry in source.entries where badges[entry.key] == nil {
++                badges[entry.key] = ""
++                let parts = entry.key.split(separator: ":")
++                guard parts.count == 2, let id = Int(parts[1]), let type = TMDBMatch.MediaType(rawValue: String(parts[0])) else { continue }
++                Task { @MainActor [weak self] in
++                    let line = await RatingBadges.scores(tmdbID: id, mediaType: type).map { RatingBadges.line($0) } ?? ""
++                    guard let self, source.entries.contains(where: { $0.key == entry.key }) else { return }
++                    badges[entry.key] = line
++                    guard !line.isEmpty else { return }
++                    for case let cell as Cell in collection.visibleCells where cell.entryKey == entry.key {
++                        cell.applyBadges(line)
++                    }
++                }
++            }
+         }
+ 
+         // Item 0 is See All. Until the first Left past the first title it is a 1-point sliver in the margin, invisible
+@@ -268,6 +291,7 @@ struct DiscoverTVNativeShelf: UIViewControllerRepresentable {
+             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "title", for: indexPath) as! Cell
+             let entry = source.entries[indexPath.item - 1]
+             cell.show(entry, size: poster, identifier: "discover.title.\(source.identifier).\(entry.key)")
++            if let line = badges[entry.key], !line.isEmpty { cell.applyBadges(line) }
+             return cell
+         }
+         func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+@@ -342,9 +366,22 @@ struct DiscoverTVNativeShelf: UIViewControllerRepresentable {
+             coordinator.addCoordinatedAnimations { [title, detail] in title.transform = shift; detail.transform = shift }
+         }
+ 
++        /// The entry shown, so a late-arriving badges line lands only on its own card.
++        private(set) var entryKey: String?
++        /// The caption without the badges line.
++        private var baseDetail = ""
++
++        /// The Douban/IMDb line, appended to the caption when the scores arrive after the card showed.
++        func applyBadges(_ line: String) {
++            detail.text = baseDetail.isEmpty ? line : baseDetail + "  " + line
++            accessibilityLabel = [title.text ?? "", detail.text ?? ""].filter { !$0.isEmpty }.joined(separator: "、")
++        }
++
+         func show(_ entry: Entry, size: CGSize, identifier: String) {
+             accessibilityIdentifier = identifier
+             accessibilityLabel = [entry.title, entry.detail].filter { !$0.isEmpty }.joined(separator: "、")
++            entryKey = entry.key
++            baseDetail = entry.detail
+             title.text = entry.title
+             detail.text = entry.detail
+             detail.textColor = entry.highlight ? UIColor(Brand.accent) : UIColor(white: 1, alpha: 0.55)
+diff --git a/App/DiscoverTrailer.swift b/App/DiscoverTrailer.swift
+index c06d7126..870cd3c6 100644
+--- a/App/DiscoverTrailer.swift
++++ b/App/DiscoverTrailer.swift
+@@ -22,8 +22,38 @@ actor DiscoverTrailerResolver {
+         return value
+     }
+ 
++    /// The trailer a page offers: Douban's when Douban has one for the work, else the catalog's
++    /// (IMDb's). The Douban address is read here and cached, so the button only shows when a
++    /// trailer really plays, and pressing it starts from the warm cache.
++    func preferredTrailer(for details: TMDBMatch.Details) async -> TMDBMatch.Trailer? {
++        if let id = await DoubanRating.trailerID(tmdbID: details.id, mediaType: details.mediaType) {
++            let trailer = TMDBMatch.Trailer(site: "Douban", key: "\(details.mediaType.rawValue)/\(id)")
++            if await resolve(trailer) != nil { return trailer }
++        }
++        return details.trailer
++    }
++
+     private func load(_ trailer: TMDBMatch.Trailer) async -> Stream? {
+         if trailer.site == "IMDb" { return await imdb(trailer.key) }
++        if trailer.site == "Douban" { return await douban(trailer.key) }
++        return nil
++    }
++
++    /// A Douban trailer's MP4: the mobile detail API lists them with expiring addresses, read
++    /// when the trailer plays. Keyed "movie/<id>" or "tv/<id>".
++    private func douban(_ key: String) async -> Stream? {
++        let parts = key.split(separator: "/")
++        guard parts.count == 2, let url = URL(string: "https://m.douban.com/rexxar/api/v2/\(parts[0])/\(parts[1])") else { return nil }
++        var request = URLRequest(url: url, timeoutInterval: 15)
++        request.setValue(DoubanCatalog.referer, forHTTPHeaderField: "Referer")
++        guard let (data, response) = try? await URLSession.shared.data(for: request),
++              (response as? HTTPURLResponse)?.statusCode == 200,
++              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
++              let trailers = root["trailers"] as? [[String: Any]] else { return nil }
++        for trailer in trailers {
++            guard let address = trailer["video_url"] as? String, let url = URL(string: address), url.scheme == "https" else { continue }
++            return Stream(url: url, headers: ["Referer": DoubanCatalog.referer])
++        }
+         return nil
+     }
+ 
+diff --git a/App/DiscoverView.swift b/App/DiscoverView.swift
+index 6210a0d9..2e2291ad 100644
+--- a/App/DiscoverView.swift
++++ b/App/DiscoverView.swift
+@@ -1197,6 +1197,7 @@ struct DiscoverTile: View {
+                 Text(item.name).font(.system(size: DiscoverLayout.caption)).lineLimit(1)
+                 HStack(spacing: 5) {
+                     if let year = item.year { Text(String(year)) }
++                    DiscoverTileRatings(item: item)
+                     if landscape, !item.genreNames.isEmpty { Text(item.genreNames).lineLimit(1) }
+                     if showsRating, let rating = item.rating {
+                         Text("★ " + rating.formatted(.number.precision(.fractionLength(1))))
+@@ -1208,6 +1209,30 @@ struct DiscoverTile: View {
+     }
+ }
+ 
++/// A tile's Douban and IMDb badges beside its year, in the detail page's badge style: each only
++/// when that source knows the title, neither falling back to TMDB's score. Both ids come from one
++/// Wikidata lookup and the scores are cached on the device, so a shelf asks once per title.
++private struct DiscoverTileRatings: View {
++    let item: TMDBCatalog.Item
++    @State private var scores: RatingBadges.Scores?
++
++    var body: some View {
++        Group {
++            if let douban = scores?.douban {
++                Text(L10n.text("Douban")).foregroundStyle(Color(red: 0.16, green: 0.69, blue: 0.42))
++                    + Text(" " + douban.value.formatted(.number.precision(.fractionLength(1)))).foregroundStyle(.primary.opacity(0.56))
++            }
++            if let imdb = scores?.imdb {
++                Text("IMDb").foregroundStyle(Color(red: 0.96, green: 0.77, blue: 0.19))
++                    + Text(" " + imdb.value.formatted(.number.precision(.fractionLength(1)))).foregroundStyle(.primary.opacity(0.56))
++            }
++        }
++        .task(id: item.key) {
++            scores = await RatingBadges.scores(tmdbID: item.id, mediaType: item.mediaType)
++        }
++    }
++}
++
+ /// Scale the 450-point editorial composition as a unit to preserve its proportions across phones.
+ private struct DiscoverCollection: View {
+     let feed: TMDBCatalog.Feed
+diff --git a/Sources/TVCore/DoubanRating.swift b/Sources/TVCore/DoubanRating.swift
+index e5388da3..5513319f 100644
+--- a/Sources/TVCore/DoubanRating.swift
++++ b/Sources/TVCore/DoubanRating.swift
+@@ -31,6 +31,12 @@ public enum DoubanRating {
+         }
+     }
+ 
++    /// The Douban id for a TMDB title, or nil when Wikidata doesn't link one. Used by the
++    /// trailer lookup, which then asks Douban's mobile API whether it lists a trailer.
++    public static func trailerID(tmdbID: Int, mediaType: TMDBMatch.MediaType, session: URLSession = .shared) async -> String? {
++        try? await doubanID(tmdbID: tmdbID, mediaType: mediaType, session: session)
++    }
++
+     static func doubanID(tmdbID: Int, mediaType: TMDBMatch.MediaType, session: URLSession) async throws -> String? {
+         let property = mediaType == .movie ? "P4947" : "P4983"
+         let query = "SELECT ?d WHERE { ?s wdt:\(property) \"\(tmdbID)\"; wdt:P4529 ?d } LIMIT 1"
+diff --git a/Sources/TVCore/RatingBadges.swift b/Sources/TVCore/RatingBadges.swift
+new file mode 100644
+index 00000000..5c793070
+--- /dev/null
++++ b/Sources/TVCore/RatingBadges.swift
+@@ -0,0 +1,138 @@
++import Foundation
++
++/// Douban's and IMDb's scores for one TMDB title, for the badges on Discover's poster cards.
++/// Neither source has a public search that answers without a login, so both ids come from
++/// Wikidata, which stores TMDB's id beside Douban's (P4529) and IMDb's (P345): one query for
++/// both. A title a source doesn't know shows no badge for it; nothing falls back to TMDB's.
++public enum RatingBadges {
++    public struct Score: Codable, Hashable, Sendable {
++        public let value: Double
++        public let count: Int
++    }
++    public struct Scores: Codable, Hashable, Sendable {
++        public let douban: Score?
++        public let imdb: Score?
++    }
++
++    /// Fewer ratings than this say nothing.
++    static let fewestRatings = 10
++    private static let userAgent = "Yingxia/1 (https://yingxia.getmegaportal.com)"
++
++    /// Both scores for a TMDB title, from the cache or the network; a source that doesn't know
++    /// the title comes back nil. Nil itself on network failure, so the card just stays plain.
++    public static func scores(tmdbID: Int, mediaType: TMDBMatch.MediaType, session: URLSession = .shared) async -> Scores? {
++        let key = "\(mediaType.rawValue)-\(tmdbID)"
++        if let cached = Cache.read(key) { return cached.scores }
++        do {
++            let ids = try await externalIDs(tmdbID: tmdbID, mediaType: mediaType, session: session)
++            async let douban = doubanScore(id: ids.douban, mediaType: mediaType, session: session)
++            async let imdb = imdbScore(id: ids.imdb, session: session)
++            let scores = await Scores(douban: douban, imdb: imdb)
++            let found = scores.douban != nil || scores.imdb != nil
++            Cache.write(key, Entry(scores: scores, date: Date(), lasts: found ? 2 * 86_400 : 7 * 86_400))
++            return scores
++        } catch {
++            return nil   // offline, or a source is limiting this address: ask again next time
++        }
++    }
++
++    /// The Douban and IMDb ids Wikidata keeps beside the TMDB id (P4947 films, P4983 series).
++    static func externalIDs(tmdbID: Int, mediaType: TMDBMatch.MediaType, session: URLSession) async throws -> (douban: String?, imdb: String?) {
++        let property = mediaType == .movie ? "P4947" : "P4983"
++        let query = "SELECT ?d ?i WHERE { ?s wdt:\(property) \"\(tmdbID)\" . OPTIONAL { ?s wdt:P4529 ?d } OPTIONAL { ?s wdt:P345 ?i } } LIMIT 1"
++        var parts = URLComponents(string: "https://query.wikidata.org/sparql")!
++        parts.queryItems = [URLQueryItem(name: "query", value: query), URLQueryItem(name: "format", value: "json")]
++        var request = URLRequest(url: parts.url!, timeoutInterval: 15)
++        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
++        request.setValue("application/sparql-results+json", forHTTPHeaderField: "Accept")
++        let (data, response) = try await session.data(for: request)
++        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw TVError.http((response as? HTTPURLResponse)?.statusCode ?? 0) }
++        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
++              let rows = (root["results"] as? [String: Any])?["bindings"] as? [[String: Any]] else { return (nil, nil) }
++        let row = rows.first ?? [:]
++        let douban = ((row["d"] as? [String: Any])?["value"] as? String).flatMap { !$0.isEmpty && $0.allSatisfy(\.isNumber) ? $0 : nil }
++        let imdb = ((row["i"] as? [String: Any])?["value"] as? String).flatMap {
++            $0.range(of: #"^tt[0-9]{5,12}$"#, options: .regularExpression) != nil ? $0 : nil
++        }
++        return (douban, imdb)
++    }
++
++    /// Douban's score, from the API its mobile site uses, with its Referer, on the device.
++    static func doubanScore(id: String?, mediaType: TMDBMatch.MediaType, session: URLSession) async -> Score? {
++        guard let id else { return nil }
++        let path = mediaType == .movie ? "movie" : "tv"
++        var request = URLRequest(url: URL(string: "https://m.douban.com/rexxar/api/v2/\(path)/\(id)")!, timeoutInterval: 15)
++        request.setValue(DoubanCatalog.referer, forHTTPHeaderField: "Referer")
++        guard let (data, response) = try? await session.data(for: request),
++              (response as? HTTPURLResponse)?.statusCode == 200,
++              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
++              let rating = root["rating"] as? [String: Any],
++              let value = (rating["value"] as? NSNumber)?.doubleValue, value > 0,
++              let count = (rating["count"] as? NSNumber)?.intValue, count >= fewestRatings else { return nil }
++        return Score(value: value, count: count)
++    }
++
++    /// IMDb's score, from the GraphQL its own site uses, without a key.
++    static func imdbScore(id: String?, session: URLSession) async -> Score? {
++        guard let id else { return nil }
++        let query = "query { title(id: \"\(id)\") { ratingsSummary { aggregateRating voteCount } } }"
++        var request = URLRequest(url: URL(string: "https://api.graphql.imdb.com/")!, timeoutInterval: 15)
++        request.httpMethod = "POST"
++        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
++        request.setValue("https://www.imdb.com", forHTTPHeaderField: "Origin")
++        request.setValue("https://www.imdb.com/", forHTTPHeaderField: "Referer")
++        request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
++        request.httpBody = try? JSONSerialization.data(withJSONObject: ["query": query])
++        guard let (data, response) = try? await session.data(for: request),
++              (response as? HTTPURLResponse)?.statusCode == 200,
++              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
++              let summary = ((root["data"] as? [String: Any])?["title"] as? [String: Any])?["ratingsSummary"] as? [String: Any],
++              let value = (summary["aggregateRating"] as? NSNumber)?.doubleValue, value > 0,
++              let count = (summary["voteCount"] as? NSNumber)?.intValue, count >= fewestRatings else { return nil }
++        return Score(value: value, count: count)
++    }
++
++    /// "豆瓣 8.7  IMDb 7.9" for a caption line; empty when neither source knows the title.
++    public static func line(_ scores: Scores) -> String {
++        var parts: [String] = []
++        if let douban = scores.douban { parts.append(L10n.text("Douban") + " " + String(format: "%.1f", douban.value)) }
++        if let imdb = scores.imdb { parts.append("IMDb " + String(format: "%.1f", imdb.value)) }
++        return parts.joined(separator: "  ")
++    }
++
++    // MARK: Cache
++
++    struct Entry: Codable {
++        let scores: Scores?
++        let date: Date
++        let lasts: TimeInterval
++    }
++
++    /// Scores move slowly: kept on the device for a couple of days. A title no source knows is
++    /// remembered longer, so a shelf doesn't ask Wikidata again each time it shows.
++    enum Cache {
++        private static let defaultsKey = "rating.badges.v1"
++        private static let lock = NSLock()
++
++        static func read(_ key: String) -> Entry? {
++            lock.withLock {
++                guard let entry = load()[key], entry.date.addingTimeInterval(entry.lasts) > Date() else { return nil }
++                return entry
++            }
++        }
++
++        static func write(_ key: String, _ entry: Entry) {
++            lock.withLock {
++                var all = load().filter { $0.value.date.addingTimeInterval($0.value.lasts) > Date() }
++                all[key] = entry
++                if all.count > 400 { all = Dictionary(uniqueKeysWithValues: all.sorted { $0.value.date > $1.value.date }.prefix(400).map { ($0.key, $0.value) }) }
++                if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: defaultsKey) }
++            }
++        }
++
++        private static func load() -> [String: Entry] {
++            guard let data = UserDefaults.standard.data(forKey: defaultsKey) else { return [:] }
++            return (try? JSONDecoder().decode([String: Entry].self, from: data)) ?? [:]
++        }
++    }
++}
+diff --git a/Sources/TVCore/TMDBMatch.swift b/Sources/TVCore/TMDBMatch.swift
+index c7ca0cb5..40585b93 100644
+--- a/Sources/TVCore/TMDBMatch.swift
++++ b/Sources/TVCore/TMDBMatch.swift
+@@ -176,6 +176,7 @@ public enum TMDBMatch {
+     public struct Trailer: Codable, Hashable, Sendable {
+         public let site: String
+         public let key: String
++        public init(site: String, key: String) { self.site = site; self.key = key }
+     }
+ 
+     public struct Studio: Codable, Hashable, Sendable {
