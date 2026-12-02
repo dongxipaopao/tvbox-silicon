@@ -1,0 +1,559 @@
+diff --git a/App/DiscoverDetailView.swift b/App/DiscoverDetailView.swift
+index 7a2be4b4..5cb801b4 100644
+--- a/App/DiscoverDetailView.swift
++++ b/App/DiscoverDetailView.swift
+@@ -911,12 +911,11 @@ private struct DiscoverSourceEpisodes<CatalogEpisodes: View>: View {
+                                                    changeSource: { changing = true }, appColorScheme: appColorScheme,
+                                                    nextSource: { sources.advance() },
+                                                    alternatives: {
+-                                                       sources.alternatives(to: chosen, limit: 2).map {
++                                                       sources.alternatives(to: chosen, limit: 8).map {
+                                                            AlternateSource(id: $0.id, video: $0.video,
+                                                                            client: CatalogClient(site: $0.site, origin: config.origin, jarURL: config.spiderURL))
+                                                        }
+                                                    },
+-                                                   failCurrent: { sources.markFailed(chosen) },
+                                                    resetFailed: { sources.resetFailed() },
+                                                    markFailed: { sources.markFailed(id: $0) },
+                                                    adopt: { sources.adopt(id: $0) },
+diff --git a/App/PlaybackView.swift b/App/PlaybackView.swift
+index fec33993..ab68fc38 100644
+--- a/App/PlaybackView.swift
++++ b/App/PlaybackView.swift
+@@ -586,6 +586,12 @@ import IOKit.pwr_mgt
+         return true
+     }
+ 
++    /// Where playback is now: a source switch picks up here, not where the dead source started. Nil under a second in.
++    var livePosition: Double? {
++        let seconds = player.currentTime().seconds
++        return seconds.isFinite && seconds > 1 ? seconds : nil
++    }
++
+     /// The other line could not be resolved either: show why instead of loading forever.
+     func lineSwitchFailed(_ message: String) {
+         guard switchNotice != nil else { return }
+@@ -885,8 +891,10 @@ import IOKit.pwr_mgt
+         if let readyAt = lineReadyAt, readyAt.duration(to: .now) > .seconds(60) { triedLines = [line] }
+         guard lines.count > 1,
+               let next = (1..<lines.count).map({ (line + $0) % lines.count }).first(where: { !triedLines.contains($0) }) else {
+-            // No line left: the title's other sources, one after another until one plays or they run out.
+-            guard !sourceSwitched, lineReadyAt == nil, let switchSource = onSourceExhausted else { return false }
++            // No line left: the title's other sources, one after another until one plays or they run out. A link
++            // that became ready and then died (expired signed segments) fails over the same way; a mid-watch drop
++            // already had its reopenings (`resumeAfterDrop`).
++            guard !sourceSwitched, let switchSource = onSourceExhausted else { return false }
+             sourceSwitched = true
+             guard switchSource() else { return false }
+             Diagnostics.shared.record(.warning, "player", "no line played; trying another source")
+@@ -1326,7 +1334,7 @@ import IOKit.pwr_mgt
+                     if self.retryHDR(after: failure, channel: channel, url: url, generation: activeGeneration) { return }
+                     if self.retryConvertingAudio(after: failure, channel: channel, url: url, generation: activeGeneration) { return }
+                     if self.recoverLoopback(Self.urlErrorCode(failure), channel: channel, url: url, generation: activeGeneration) { return }
+-                    if self.reopenedAfterDrop, self.resumeAfterDrop(failure, channel: channel, url: url, generation: activeGeneration) { return }
++                    if self.resumeAfterDrop(failure, channel: channel, url: url, generation: activeGeneration) { return }
+                     Diagnostics.shared.record(.error, "player", "failed host=\(self.transfer.host ?? channel.url.host() ?? "-") \(self.transfer.failure.map { "upstream=\($0) " } ?? "")\(detail) \(self.failureContext(channel, url: url, item: item))")
+                     if self.tryNextLine(after: failure) { return }
+                     // A refused link is usually an expired one: say so in plain words rather than the system's.
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index 1197bdea..331de5e0 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -470,6 +470,7 @@ struct PlaybackView: View {
+             #if os(tvOS)
+             TVPlaybackFailureView(channelName: channel.name, details: error, symbol: session.errorSymbol, backdrop: waitContent,
+                                   retry: { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) },
++                                  search: channel.historyContext?.videoName.map { title in { store.searchVideos(title); dismiss() } },
+                                   next: store.step(back: false, from: channel, session: session), goBack: { dismiss() })
+             #elseif os(iOS)
+             if playerLayout == .inline {
+@@ -478,10 +479,19 @@ struct PlaybackView: View {
+                     Label(L10n.text("Can't play this right now"), systemImage: session.errorSymbol).font(.headline)
+                     Text(error).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
+                         .multilineTextAlignment(.center)
+-                    Button { startCatalogPlayback(session, channel: channel, store: store) } label: {
+-                        Label(L10n.text("Try Again"), systemImage: "arrow.clockwise")
++                    if let title = channel.historyContext?.videoName {
++                        // A catalog title: search every source for it (the viewer asked for the magnifier here).
++                        Button { store.searchVideos(title) } label: {
++                            Label(L10n.text("Search"), systemImage: "magnifyingglass")
++                        }
++                        .controlButton(prominent: true).tint(Brand.accent).appControlSize(.small).padding(.top, 2)
++                        .accessibilityIdentifier("player.failure.search")
++                    } else {
++                        Button { startCatalogPlayback(session, channel: channel, store: store) } label: {
++                            Label(L10n.text("Try Again"), systemImage: "arrow.clockwise")
++                        }
++                        .controlButton(prominent: true).tint(Brand.accent).appControlSize(.small).padding(.top, 2)
+                     }
+-                    .controlButton(prominent: true).tint(Brand.accent).appControlSize(.small).padding(.top, 2)
+                 }
+                 .foregroundStyle(.white).padding(.horizontal, 24).padding(.top, 36)
+                 .environment(\.colorScheme, .dark)
+@@ -501,10 +511,18 @@ struct PlaybackView: View {
+                         .multilineTextAlignment(.center).frame(maxWidth: 330).padding(.top, 10)
+                     GlassGroup(spacing: 12) {
+                         HStack(spacing: 12) {
+-                            Button { startCatalogPlayback(session, channel: channel, store: store) } label: {
+-                                Label(L10n.text("Try Again"), systemImage: "arrow.clockwise")
++                            if let title = channel.historyContext?.videoName {
++                                Button { store.searchVideos(title); exit() } label: {
++                                    Label(L10n.text("Search"), systemImage: "magnifyingglass")
++                                }
++                                .controlButton(prominent: true).tint(Brand.accent)
++                                .accessibilityIdentifier("player.failure.search")
++                            } else {
++                                Button { startCatalogPlayback(session, channel: channel, store: store) } label: {
++                                    Label(L10n.text("Try Again"), systemImage: "arrow.clockwise")
++                                }
++                                .controlButton(prominent: true).tint(Brand.accent)
+                             }
+-                            .controlButton(prominent: true).tint(Brand.accent)
+                             // A room or episode that won't connect needn't end the run through the list (#3687).
+                             if let next = store.step(back: false, from: channel, session: session) {
+                                 Button { next.go() } label: { Label(next.title(back: false), systemImage: "forward.end.fill") }
+@@ -521,7 +539,10 @@ struct PlaybackView: View {
+             }
+             #else
+             ErrorState(title: L10n.text("Can't play this right now"), message: error, details: "", symbol: session.errorSymbol,
+-                       retry: { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) },
++                       retry: channel.historyContext?.videoName.map { title in { store.searchVideos(title); dismiss() } }
++                           ?? { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) },
++                       retryTitle: channel.historyContext != nil ? L10n.text("Search") : L10n.text("Retry"),
++                       retrySymbol: channel.historyContext != nil ? "magnifyingglass" : "arrow.clockwise",
+                        next: nextAction, goBack: { dismiss() }, backTitle: L10n.text("Close"))
+                 .padding(30).frame(maxWidth: 480)
+                 .glassSurface(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous)).padding(30)
+@@ -632,6 +653,9 @@ private struct TVPlaybackFailureView: View {
+     /// The episode's colours behind the message, as on iPhone; the plain background when there is no artwork.
+     var backdrop: PlaybackWaitContent? = nil
+     let retry: () -> Void
++    /// A catalog title's way on: search every source for it (the centre button, in place of Try Again). Nil for live
++    /// TV and files, which keep Try Again.
++    var search: (() -> Void)? = nil
+     let goBack: () -> Void
+     @State private var showsDetails = false
+     @FocusState private var retryFocused: Bool
+@@ -657,13 +681,18 @@ private struct TVPlaybackFailureView: View {
+                     .font(.system(size: 28, weight: .medium))
+                     .foregroundStyle(Color(white: 0.85)).lineLimit(2)
+                     .padding(.bottom, 16)
+-                Text(L10n.text("Try again, or go back and choose another video."))
++                Text(L10n.text(search != nil ? "Search for this title, or go back and choose another video." : "Try again, or go back and choose another video."))
+                     .font(.system(size: 27)).foregroundStyle(Color(white: 0.65))
+                     .fixedSize(horizontal: false, vertical: true)
+                 // Liquid Glass, as every other control on Apple TV: clear at rest, white on focus.
+                 GlassGroup(spacing: 20) {
+                     HStack(spacing: 20) {
+-                        Button(action: retry) { Label(L10n.text("Try Again"), systemImage: "arrow.clockwise") }.focused($retryFocused)
++                        if let search {
++                            Button(action: search) { Label(L10n.text("Search"), systemImage: "magnifyingglass") }
++                                .focused($retryFocused).accessibilityIdentifier("player.failure.search")
++                        } else {
++                            Button(action: retry) { Label(L10n.text("Try Again"), systemImage: "arrow.clockwise") }.focused($retryFocused)
++                        }
+                         Button(action: goBack) { Label(L10n.text("Go back"), systemImage: "chevron.backward") }
+                         Button { showsDetails.toggle() } label: { Label(L10n.text(showsDetails ? "Hide details" : "Show details"), systemImage: "info.circle") }
+                     }
+diff --git a/App/SitesView.swift b/App/SitesView.swift
+index 2fef9624..056b24ea 100644
+--- a/App/SitesView.swift
++++ b/App/SitesView.swift
+@@ -3305,7 +3305,7 @@ struct VideoDetailView: View {
+     /// stream that resolved but never plays is retried on them, as an episode that never resolved is in `playFailed`.
+     private func installAlternateHooks() {
+         guard let embed, embed.alternatives != nil else { return }
+-        store.alternateHooks = AlternateHooks(videoID: currentVideo().id, alternatives: embed.alternatives, failCurrent: embed.failCurrent,
++        store.alternateHooks = AlternateHooks(videoID: currentVideo().id, alternatives: embed.alternatives,
+                                               markFailed: embed.markFailed, adopt: embed.adopt, resetFailed: embed.resetFailed)
+     }
+ 
+@@ -3318,12 +3318,14 @@ struct VideoDetailView: View {
+         let needsSignIn = error is CloudDriveLoginRequired
+             || (client.site.isCatPawOpen && CatPawSignIn.provider(for: error.localizedDescription) != nil)
+         if !needsSignIn, let embed, embed.alternatives != nil {
+-            let hooks = AlternateHooks(videoID: currentVideo().id, alternatives: embed.alternatives, failCurrent: embed.failCurrent, markFailed: embed.markFailed, adopt: embed.adopt, resetFailed: embed.resetFailed)
++            let hooks = AlternateHooks(videoID: currentVideo().id, alternatives: embed.alternatives, markFailed: embed.markFailed, adopt: embed.adopt, resetFailed: embed.resetFailed)
+             store.alternateHooks = hooks
+             let list = activeEpisodes
+             let token = store.failoverToken
+             loadingEpisode = episode.id
+-            if let found = await SourceFailoverRunner.run(hooks: hooks, current: episode, currentCount: list.count, token: token, store: store) {
++            if let found = await SourceFailoverRunner.run(hooks: hooks, current: episode,
++                                                          currentID: SourceTitleMatch.candidateID(site: client.site, videoID: currentVideo().id),
++                                                          currentCount: list.filter { !SourceFailover.isExtra($0.name) }.count, token: token, store: store) {
+                 guard store.failoverToken == token, !Task.isCancelled else { return }
+                 store.playing = store.catalogChannel(found.channel, video: found.detail, episode: found.episode, client: found.client,
+                                                      resumePosition: resume)
+@@ -4232,10 +4234,8 @@ struct DetailEmbed {
+     let appColorScheme: ColorScheme
+     /// Switches the page to the title's next-best source; false when there is none (custom quick source switch).
+     var nextSource: (() -> Bool)? = nil
+-    /// Other sources of the same title, in the order to try them when this one can't play an episode, at most two.
++    /// Other sources of the same title, in the order to try them when this one can't play an episode.
+     var alternatives: (() -> [AlternateSource])? = nil
+-    /// This source failed to play: it is not tried again for the title.
+-    var failCurrent: (() -> Void)? = nil
+     /// The viewer asked to try everything again: no source stays marked failed.
+     var resetFailed: (() -> Void)? = nil
+     /// This other source (`AlternateSource.id`) couldn't play the episode either.
+diff --git a/App/SourceFailoverRunner.swift b/App/SourceFailoverRunner.swift
+index 6fcb4b57..ea424915 100644
+--- a/App/SourceFailoverRunner.swift
++++ b/App/SourceFailoverRunner.swift
+@@ -6,11 +6,14 @@ import TVCore
+ struct AlternateHooks {
+     let videoID: String
+     var alternatives: (() -> [AlternateSource])?
+-    var failCurrent: (() -> Void)?
+     var markFailed: ((String) -> Void)?
+     var adopt: ((String) -> Void)?
+     /// The viewer asked to try everything again: clear every failed mark.
+     var resetFailed: (() -> Void)?
++    /// The same hooks after a switch: the playing video is now the stand-in's, so its failures fail over again.
++    func with(videoID: String) -> AlternateHooks {
++        AlternateHooks(videoID: videoID, alternatives: alternatives, markFailed: markFailed, adopt: adopt, resetFailed: resetFailed)
++    }
+ }
+ 
+ /// What a stand-in source resolved for an episode.
+@@ -25,14 +28,14 @@ struct AlternateResolution: Sendable {
+ enum SourceFailoverRunner {
+     /// Seconds each other source gets, and how many are tried at most: a switch that takes a minute is no switch.
+     static let attemptSeconds = 20
+-    static let maxSources = 2
++    static let maxSources = 8
+ 
+     /// Tries the title's other sources for the same episode, in `SourceFailover.order`. Stops when `token` is no longer
+     /// the store's (the viewer started something else), so an old attempt never takes over the player. Every source
+-    /// tried is marked failed, so it is not tried again.
++    /// tried is marked failed, so it is not tried again; `currentID` marks the source that just failed.
+     @MainActor
+-    static func run(hooks: AlternateHooks, current: Episode, currentCount: Int, token: UUID, store: Store) async -> AlternateResolution? {
+-        hooks.failCurrent?()
++    static func run(hooks: AlternateHooks, current: Episode, currentID: String, currentCount: Int, token: UUID, store: Store) async -> AlternateResolution? {
++        hooks.markFailed?(currentID)
+         guard let alternatives = hooks.alternatives?() else { return nil }
+         for alternate in alternatives.prefix(maxSources) {
+             guard store.failoverToken == token, !Task.isCancelled else { return nil }
+diff --git a/App/StateViews.swift b/App/StateViews.swift
+index 277f2616..c52c377d 100644
+--- a/App/StateViews.swift
++++ b/App/StateViews.swift
+@@ -213,6 +213,8 @@ struct ErrorState: View {
+     let details: String
+     var symbol = "exclamationmark.triangle.fill"
+     var retry: (() -> Void)?
++    var retryTitle = L10n.text("Retry")
++    var retrySymbol = "arrow.clockwise"
+     /// A second way on, after retry: the player's next episode or channel (#3687).
+     var next: (title: String, symbol: String, perform: () -> Void)? = nil
+     var goBack: (() -> Void)?
+@@ -222,7 +224,7 @@ struct ErrorState: View {
+     var body: some View {
+         StateMessage(symbol: symbol, title: title, message: message, tone: .problem, details: details, hasActions: retry != nil || next != nil || goBack != nil) {
+             if let retry {
+-                Button(action: retry) { Label(L10n.text("Retry"), systemImage: "arrow.clockwise").padding(.horizontal, 12) }
++                Button(action: retry) { Label(retryTitle, systemImage: retrySymbol).padding(.horizontal, 12) }
+                     .controlButton(prominent: true).disabled(busy)
+             }
+             if let next {
+diff --git a/App/Store.swift b/App/Store.swift
+index 640b0aea..eab062e5 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -179,8 +179,8 @@ import TVCore
+     /// chain stops only when every source for the episode has been tried (SourceFailoverRunner marks each failed).
+     @ObservationIgnored private var playerFailoverActive = false
+ 
+-    /// The stream of `channel` never played on any of its lines: the same episode of the title's other sources, two at
+-    /// a time, when its number is found there for sure. A switched-to source that also fails to play starts the search
++    /// The stream of `channel` never played on any of its lines: the same episode of the title's other sources, one
++    /// after another, when its number is found there for sure. A switched-to source that also fails to play starts the search
+     /// again, so one bad source after another is tried until one plays or none is left. False when nothing is tried
+     /// (no other source, no hooks for this video); `failed` then gets the reason when the attempt finds nothing.
+     func failoverFromPlayer(_ channel: Channel, failed: @escaping (String) -> Void) -> Bool {
+@@ -201,16 +201,25 @@ import TVCore
+         if playerFailoverActive { return true }
+         playerFailoverActive = true
+         let list = catalog.video.episodes.filter { $0.flag == episode.flag }
++        // The source that failed is marked by its own candidate id: after a switch that is the stand-in, not the
++        // source the page first chose (a stale mark would let the runner pick the dead stand-in again and loop).
++        let currentID = SourceTitleMatch.candidateID(site: catalog.client.site, videoID: catalog.video.id)
++        // Where the switch picks up: the failure's own position, not where the dead source started.
++        PlaybackSession.current?.saveHistory()
++        let position = PlaybackSession.current?.livePosition ?? channel.resumePosition
+         let token = failoverToken
+         Task { @MainActor [weak self] in
+             guard let self else { return }
+             defer { self.playerFailoverActive = false }
+-            let found = await SourceFailoverRunner.run(hooks: hooks, current: episode, currentCount: list.count, token: token, store: self)
++            let found = await SourceFailoverRunner.run(hooks: hooks, current: episode, currentID: currentID,
++                                                       currentCount: list.filter { !SourceFailover.isExtra($0.name) }.count, token: token, store: self)
+             guard self.failoverToken == token, self.playing == channel else { return }
+             guard let found else { return failed(L10n.text("No other source could play this episode. Choose a source to try.")) }
+             self.playing = self.catalogChannel(found.channel, video: found.detail, episode: found.episode, client: found.client,
+-                                               resumePosition: channel.resumePosition)
++                                               resumePosition: position)
+             hooks.adopt?(found.sourceID)
++            // The chain goes on from the stand-in: its own failure fails over too (the video id guard above).
++            self.alternateHooks = hooks.with(videoID: found.detail.id)
+         }
+         return true
+     }
+@@ -226,7 +235,8 @@ import TVCore
+         for step in 1..<flags.count {
+             let flag = flags[(at + step) % flags.count]
+             let list = catalog.video.episodes.filter { $0.flag == flag }
+-            guard let place = SourceFailover.place(current: episode.name, currentCount: current.count, other: list.map(\.name)) else { continue }
++            guard let place = SourceFailover.place(current: episode.name, currentCount: current.filter { !SourceFailover.isExtra($0.name) }.count,
++                                                   other: list.map(\.name)) else { continue }
+             Diagnostics.shared.record(.info, "catalog", "line by remote: \(episode.flag) -> \(flag)")
+             selectEpisode(list[place], from: channel)
+             return true
+@@ -250,7 +260,8 @@ import TVCore
+         for other in video.episodes where !flags.contains(other.flag) { flags.append(other.flag) }
+         for flag in flags where !tried.contains(flag) {
+             let list = video.episodes.filter { $0.flag == flag }
+-            guard let place = SourceFailover.place(current: episode.name, currentCount: current.count, other: list.map(\.name)) else { continue }
++            guard let place = SourceFailover.place(current: episode.name, currentCount: current.filter { !SourceFailover.isExtra($0.name) }.count,
++                                                   other: list.map(\.name)) else { continue }
+             tried.insert(flag)
+             triedLines[key] = (tried, flag, Date())
+             return list[place]
+diff --git a/Scripts/qa-server.py b/Scripts/qa-server.py
+index becbdfd2..8c3116f5 100644
+--- a/Scripts/qa-server.py
++++ b/Scripts/qa-server.py
+@@ -179,6 +179,24 @@ class Spider(Spider):
+                 return self.send({'list':[{'vod_id':q['ids'],'vod_name':'遥控测试影片','vod_pic':base+'/poster.png','vod_play_from':'线路甲$$$线路乙',
+                     'vod_play_url':'#'.join(f'第{i}集$l1-{i}' for i in (1,2,3))+'$$$'+'#'.join(f'第{i}集$l2-{i}' for i in (1,2,3))}]})
+             return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'rc1','vod_name':'遥控测试影片','vod_pic':base+'/poster.png'},{'vod_id':'rc2','vod_name':'单集影片','vod_pic':base+'/poster.png'},{'vod_id':'rc3','vod_name':'遥控测试影片 B','vod_pic':base+'/poster.png'}]})
++        # Ready-then-dead first line: its playlist loads (the player becomes ready) but the segment 404s, as an
++        # expired signed link does; line two plays. The failure must move on, not stop at the error screen.
++        if path == '/fo3-config.json': return self.send({'sites': [{'key':'qa-fo3','name':'过期线路 / Stale','type':4,'api':base+'/fo3'}], 'lives': []})
++        if path == '/fo3':
++            if 'play' in q: return self.send({'parse':0,'url':base+('/stale.m3u8' if q['play'] == 'stale-1' else '/clip.mp4')})
++            if 'ids' in q:
++                return self.send({'list':[{'vod_id':q['ids'],'vod_name':'过期线路影片','vod_pic':base+'/poster.png',
++                    'vod_play_from':'过期线路$$$好线路','vod_play_url':'正片$stale-1$$$正片$episode-1'}]})
++            return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'fo3','vod_name':'过期线路影片','vod_pic':base+'/poster.png'}]})
++        # Cross-source chain: the picked source's file 404s; the second source resolves, its playlist loads, but its
++        # segment 404s (ready, then dead); only the third plays. The switch must continue past the second source.
++        if path == '/xs3-config.json': return self.send({'sites': [{'key':'qa-xse','name':'链甲 / A','type':4,'api':base+'/xse'},{'key':'qa-xsd','name':'链乙 / B','type':4,'api':base+'/xsd'},{'key':'qa-xsc','name':'链丙 / C','type':4,'api':base+'/xsc'}], 'lives': []})
++        if path in ['/xsc','/xsd','/xse']:
++            if 'play' in q:
++                return self.send({'parse':0,'url':base+('/missing.mp4' if path == '/xsc' else '/stale.m3u8' if path == '/xsd' else '/clip.mp4')})
++            if 'ids' in q:
++                return self.send({'list':[{'vod_id':'xs3','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png','vod_play_from':'唯一线路','vod_play_url':'第04集$xs3-ep4'}]})
++            return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'xs3','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png'}]})
+         # Same-source line failover: line one's only episode points at a dead address, line two's plays.
+         # Answers once, then fails: a refresh that fails must keep the copy the first answer gave.
+         if path == '/refresh-once-config.json':
+@@ -361,6 +379,11 @@ async function getSongInfo(ext) { return jsonify({ urls: ['BASE/tone.wav'] }) }
+                 except (BrokenPipeError,ConnectionResetError):pass
+             return
+         if path == '/missing.mp4': return self.send('Not found',404,'text/plain')
++        if path == '/missing-segment.ts': return self.send('Not found',404,'text/plain')
++        # A VOD playlist that loads fine; its one segment is a 404 (an expired signed link's shape).
++        if path == '/stale.m3u8':
++            body = '#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:2.0,\n' + base + '/missing-segment.ts\n#EXT-X-ENDLIST\n'
++            return self.send(body, 200, 'application/vnd.apple.mpegurl')
+         if path == '/api/v2/search/anime':
+             return self.send({'animes':[{'bangumiId':90001,'animeTitle':'测试影片 1','typeDescription':'QA fixture'}]})
+         if path == '/api/v2/bangumi/90001':
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index c1d82e07..cdec26e5 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -180,6 +180,7 @@
+ "Unable to load video details" = "Unable to load video details";
+ "Unable to start playback" = "Unable to start playback";
+ "Try again, or go back and choose another video." = "Try again, or go back and choose another video.";
++"Search for this title, or go back and choose another video." = "Search for this title, or go back and choose another video.";
+ "Try another episode or playback source." = "Try another episode or playback source.";
+ "Go back" = "Go back";
+ 
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 94c7eb70..3c723144 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -179,6 +179,7 @@
+ "Unable to load video details" = "作品情報を読み込めません";
+ "Unable to start playback" = "再生を開始できません";
+ "Try again, or go back and choose another video." = "再試行するか、戻って別の作品を選んでください。";
++"Search for this title, or go back and choose another video." = "この作品を検索するか、戻って別の作品を選んでください。";
+ "Try another episode or playback source." = "別のエピソードや再生ソースをお試しください。";
+ "Go back" = "前に戻る";
+ 
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 8dcd6f5f..e3e0ed08 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -179,6 +179,7 @@
+ "Unable to load video details" = "暂时无法加载影片详情";
+ "Unable to start playback" = "暂时无法播放";
+ "Try again, or go back and choose another video." = "可以重新尝试，或返回选择其他影片。";
++"Search for this title, or go back and choose another video." = "搜索这个影片，或返回选择其他影片。";
+ "Try another episode or playback source." = "请尝试其他剧集或播放线路。";
+ "Go back" = "返回上一页";
+ 
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 41ee4a8a..7aa205b6 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -179,6 +179,7 @@
+ "Unable to load video details" = "暫時無法載入影片詳情";
+ "Unable to start playback" = "暫時無法播放";
+ "Try again, or go back and choose another video." = "可以重新嘗試，或返回選擇其他影片。";
++"Search for this title, or go back and choose another video." = "搜尋這個影片，或返回選擇其他影片。";
+ "Try another episode or playback source." = "請嘗試其他劇集或播放線路。";
+ "Go back" = "返回上一頁";
+ 
+diff --git a/Sources/TVCore/SourceFailover.swift b/Sources/TVCore/SourceFailover.swift
+index 0b72bb77..58452964 100644
+--- a/Sources/TVCore/SourceFailover.swift
++++ b/Sources/TVCore/SourceFailover.swift
+@@ -83,10 +83,12 @@ public enum SourceFailover {
+         return nil
+     }
+ 
+-    /// The film case: both sides have exactly one entry and neither is an extra.
++    /// The film case: the current line is the film alone, and `other` has exactly one non-extra entry — the film,
++    /// however many trailers or specials sit beside it.
+     public static func matchesSingle(current: String, other: [String], currentCount: Int) -> Int? {
+-        guard currentCount == 1, other.count == 1, !isExtra(current), !isExtra(other[0]) else { return nil }
+-        return 0
++        guard currentCount == 1, !isExtra(current) else { return nil }
++        let hits = other.indices.filter { !isExtra(other[$0]) }
++        return hits.count == 1 ? hits[0] : nil
+     }
+ 
+     public static func place(current: String, currentCount: Int, other: [String]) -> Int? {
+diff --git a/Sources/TVCore/SourceTitleMatch.swift b/Sources/TVCore/SourceTitleMatch.swift
+index da758511..69fa371d 100644
+--- a/Sources/TVCore/SourceTitleMatch.swift
++++ b/Sources/TVCore/SourceTitleMatch.swift
+@@ -3,6 +3,9 @@ import Foundation
+ /// A Discover title among the answers to a search of every source: the results that are that work, best first.
+ /// Discover's title page shows the best one's episodes and lists the rest under Change Source.
+ public enum SourceTitleMatch {
++    /// The candidate id of a video playing from a site: how source failover marks the source that failed.
++    public static func candidateID(site: Site, videoID: String) -> String { site.key + "\u{1F}" + videoID }
++
+     /// How a result's year sits with the work's. A year a year off counts as the same: a release in one country and a
+     /// source's listing of it often differ by one.
+     public enum Year: Int, Comparable, Sendable {
+@@ -20,7 +23,7 @@ public enum SourceTitleMatch {
+         public let year: Year
+         /// Its place among its source's results.
+         public let position: Int
+-        public var id: String { site.key + "\u{1F}" + video.id }
++        public var id: String { SourceTitleMatch.candidateID(site: site, videoID: video.id) }
+         public static func == (lhs: Candidate, rhs: Candidate) -> Bool { lhs.id == rhs.id }
+ 
+         /// The work itself in the year it came out: nothing better can turn up, so it can show at once.
+diff --git a/Tests/TVCoreTests/SourceFailoverTests.swift b/Tests/TVCoreTests/SourceFailoverTests.swift
+index 331944d5..a18a1676 100644
+--- a/Tests/TVCoreTests/SourceFailoverTests.swift
++++ b/Tests/TVCoreTests/SourceFailoverTests.swift
+@@ -57,6 +57,13 @@ private func entry(_ id: String, _ site: String, season: Int = 1) -> SourceFailo
+ 
+ @Test func filmMatchesOnlyAFilm() {
+     #expect(SourceFailover.place(current: "正片", currentCount: 1, other: ["HD"]) == 0)
+-    #expect(SourceFailover.place(current: "正片", currentCount: 1, other: ["HD", "预告"]) == nil)
++    #expect(SourceFailover.place(current: "正片", currentCount: 1, other: ["HD", "BD"]) == nil)
++}
++
++@Test func filmIgnoresExtrasOnTheOtherLine() {
++    // A film line that also lists a trailer still matches the other line's one film, wherever the trailer sits.
++    #expect(SourceFailover.place(current: "正片", currentCount: 1, other: ["HD", "预告"]) == 0)
++    #expect(SourceFailover.place(current: "正片", currentCount: 1, other: ["预告", "HD"]) == 1)
++    #expect(SourceFailover.place(current: "预告", currentCount: 1, other: ["HD"]) == nil)
+     #expect(SourceFailover.place(current: "正片", currentCount: 1, other: ["预告"]) == nil)
+ }
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 7267d99d..64b7a6e1 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1062,6 +1062,44 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertEqual(app.state, .runningForeground)
+     }
+ 
++    /// A first line whose playlist loads but whose segment is a 404 (an expired signed link's shape) becomes ready
++    /// and then fails: the switch to the next line must still happen instead of stopping at the error screen.
++    func testReadyThenDeadLineSwitchesToNextLine() throws {
++        let app = XCUIApplication()
++        app.launchArguments = ["-qaSection", "sites", "-qaPage", "play-source:qa-fo3", "-qaIsolatedData", "1",
++                               "-qaSubscription", "http://127.0.0.1:8776/fo3-config.json", "-autoPlayNextEpisode", "NO",
++                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
++        app.launch()
++        let waiting = app.descendants(matching: .any)["player.waiting"]
++        _ = waiting.waitForExistence(timeout: 15)
++        var seconds = 0
++        for _ in 0..<90 where waiting.exists || seconds == 0 { sleep(1); seconds += 1 }
++        snap(app, "after ready-then-dead line")
++        let counts = serverCounts()
++        note("waited \(seconds)s; counts stale=\(counts["/stale.m3u8"] ?? 0) segment=\(counts["/missing-segment.ts"] ?? 0) clip=\(counts["/clip.mp4"] ?? 0)")
++        XCTAssertGreaterThan(counts["/missing-segment.ts"] ?? 0, 0, "The dead segment was never tried: \(counts)")
++        XCTAssertGreaterThan(counts["/clip.mp4"] ?? 0, 0, "The second line was never asked for: \(counts)")
++        XCTAssertFalse(waiting.exists, "The wait screen is still up after \(seconds)s: no picture on the second line")
++        XCTAssertEqual(app.state, .runningForeground)
++    }
++
++    /// The failure screen's centre button is the aggregate search: it leaves the player and searches the title.
++    func testFailureScreenSearchOpensAggregateSearch() throws {
++        let app = XCUIApplication()
++        app.launchArguments = ["-qaSection", "sites", "-qaPage", "play-source:qa-fo2", "-qaIsolatedData", "1",
++                               "-qaSubscription", "http://127.0.0.1:8776/fo2-config.json", "-autoPlayNextEpisode", "NO",
++                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
++        app.launch()
++        let search = app.buttons["player.failure.search"]
++        XCTAssertTrue(search.waitForExistence(timeout: 40), "The error screen never showed")
++        for _ in 0..<8 where !search.hasFocus { XCUIRemote.shared.press(.down); sleep(1) }
++        XCTAssertTrue(search.hasFocus, "The search button never took focus")
++        XCUIRemote.shared.press(.select)
++        let page = app.descendants(matching: .any)["search.layout"]
++        XCTAssertTrue(page.waitForExistence(timeout: 20), "The magnifier did not open the search page")
++        XCTAssertFalse(search.exists, "The failure screen is still up after opening search")
++    }
++
+     /// When the other line has two entries that could be episode 1, nothing is switched to: the viewer sees the error and
+     /// chooses. The server must never be asked for the other line's clip.
+     func testAmbiguousSecondLineDoesNotSwitch() throws {
+@@ -1070,7 +1108,7 @@ final class TVNavigationUITests: XCTestCase {
+                                "-qaSubscription", "http://127.0.0.1:8776/fo2-config.json", "-autoPlayNextEpisode", "NO",
+                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+         app.launch()
+-        let retry = app.buttons["Try Again"]
++        let retry = app.buttons["player.failure.search"]
+         XCTAssertTrue(retry.waitForExistence(timeout: 40), "The error screen never showed")
+         sleep(15)
+         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "ambiguous second line"; shot.lifetime = .keepAlways; add(shot)
+@@ -1117,6 +1155,26 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertEqual(app.state, .runningForeground)
+     }
+ 
++    /// A three-source chain: the picked source's file is a 404; the next source's playlist loads but its segment
++    /// 404s (ready, then dead); only the third plays. The switch must continue past the second source on its own,
++    /// and the dead stand-in must never be asked for again.
++    func testFailoverChainPastReadyThenDeadSource() throws {
++        let app = playCrossSource("xs3-config.json")
++        let waiting = app.descendants(matching: .any)["player.waiting"]
++        _ = waiting.waitForExistence(timeout: 20)
++        var seconds = 0
++        for _ in 0..<120 where waiting.exists || seconds == 0 { sleep(1); seconds += 1 }
++        snap(app, "cross-source-chain-after")
++        let counts = serverCounts()
++        note("waited \(seconds)s; counts missing=\(counts["/missing.mp4"] ?? 0) stale=\(counts["/stale.m3u8"] ?? 0) segment=\(counts["/missing-segment.ts"] ?? 0) clip=\(counts["/clip.mp4"] ?? 0)")
++        XCTAssertEqual(counts["/missing.mp4"] ?? 0, 1, "The dead file should be asked for exactly once: \(counts)")
++        XCTAssertGreaterThan(counts["/missing-segment.ts"] ?? 0, 0, "The second source's dead segment was never tried: \(counts)")
++        XCTAssertLessThanOrEqual(counts["/stale.m3u8"] ?? 0, 3, "The ready-then-dead source was asked for in a loop: \(counts)")
++        XCTAssertGreaterThan(counts["/clip.mp4"] ?? 0, 0, "The third source's file was never asked for: \(counts)")
++        XCTAssertFalse(waiting.exists, "The wait screen is still up after \(seconds)s")
++        XCTAssertEqual(app.state, .runningForeground)
++    }
++
+     /// The second source answers too late; the viewer leaves the player first. The late answer must not take over.
+     func testLeavingPlayerCancelsSourceFailover() throws {
+         let app = playCrossSource("xs2-config.json")
