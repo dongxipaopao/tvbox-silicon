@@ -190,12 +190,18 @@ class Spider(Spider):
             return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'fo3','vod_name':'过期线路影片','vod_pic':base+'/poster.png'}]})
         # Cross-source chain: the picked source's file 404s; the second source resolves, its playlist loads, but its
         # segment 404s (ready, then dead); only the third plays. The switch must continue past the second source.
-        if path == '/xs3-config.json': return self.send({'sites': [{'key':'qa-xse','name':'链甲 / A','type':4,'api':base+'/xse'},{'key':'qa-xsd','name':'链乙 / B','type':4,'api':base+'/xsd'},{'key':'qa-xsc','name':'链丙 / C','type':4,'api':base+'/xsc'}], 'lives': []})
+        # Every candidate is decisive (same title and year), so the page picks the first site to ANSWER, not the
+        # first in the list (run 46942502792 picked qa-xsd and never asked C). C answers at once; B and A stall
+        # their search so C always wins. The sites are listed B, A, C so the failover order after C is B then A
+        # (SourceFailover.order keeps the viewer's source order).
+        if path == '/xs3-config.json': return self.send({'sites': [{'key':'qa-xsd','name':'链乙 / B','type':4,'api':base+'/xsd'},{'key':'qa-xse','name':'链甲 / A','type':4,'api':base+'/xse'},{'key':'qa-xsc','name':'链丙 / C','type':4,'api':base+'/xsc'}], 'lives': []})
         if path in ['/xsc','/xsd','/xse']:
             if 'play' in q:
                 return self.send({'parse':0,'url':base+('/missing.mp4' if path == '/xsc' else '/stale.m3u8' if path == '/xsd' else '/clip.mp4')})
             if 'ids' in q:
                 return self.send({'list':[{'vod_id':'xs3','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png','vod_play_from':'唯一线路','vod_play_url':'第04集$xs3-ep4'}]})
+            if path == '/xsd': time.sleep(1.5)
+            if path == '/xse': time.sleep(3)
             return self.send({'class':[{'type_id':'movies','type_name':'电影'}],'pagecount':1,'list':[{'vod_id':'xs3','vod_name':'QA Title One','vod_year':'2023','vod_pic':base+'/poster.png'}]})
         # Same-source line failover: line one's only episode points at a dead address, line two's plays.
         # Answers once, then fails: a refresh that fails must keep the copy the first answer gave.
