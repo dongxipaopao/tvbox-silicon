@@ -460,11 +460,17 @@ struct PlaybackView: View {
     private func showOnStart(opening: Bool = true) {}
     #endif
 
+    /// The next episode or channel of the list it plays from, on the failure screen (#3687).
+    private var nextAction: (title: String, symbol: String, perform: () -> Void)? {
+        store.step(back: false, from: channel, session: session).map { next in (next.title(back: false), "forward.end.fill", { next.go() }) }
+    }
+
     @ViewBuilder private var status: some View {
         if let error = session.error {
             #if os(tvOS)
             TVPlaybackFailureView(channelName: channel.name, details: error, symbol: session.errorSymbol, backdrop: waitContent,
-                                  retry: { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) }, goBack: { dismiss() })
+                                  retry: { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) },
+                                  next: store.step(back: false, from: channel, session: session), goBack: { dismiss() })
             #elseif os(iOS)
             if playerLayout == .inline {
                 // At the top of a watch page: the same words, small, and Try Again; the page has Back.
@@ -499,6 +505,11 @@ struct PlaybackView: View {
                                 Label(L10n.text("Try Again"), systemImage: "arrow.clockwise")
                             }
                             .controlButton(prominent: true).tint(Brand.accent)
+                            // A room or episode that won't connect needn't end the run through the list (#3687).
+                            if let next = store.step(back: false, from: channel, session: session) {
+                                Button { next.go() } label: { Label(next.title(back: false), systemImage: "forward.end.fill") }
+                                    .controlButton().disabled(next.busy)
+                            }
                             Button { exit() } label: { Label(L10n.text("Close"), systemImage: "xmark") }.controlButton()
                         }
                     }
@@ -510,7 +521,8 @@ struct PlaybackView: View {
             }
             #else
             ErrorState(title: L10n.text("Can't play this right now"), message: error, details: "", symbol: session.errorSymbol,
-                       retry: { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) }, goBack: { dismiss() }, backTitle: L10n.text("Close"))
+                       retry: { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) },
+                       next: nextAction, goBack: { dismiss() }, backTitle: L10n.text("Close"))
                 .padding(30).frame(maxWidth: 480)
                 .glassSurface(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous)).padding(30)
             #endif
@@ -1842,7 +1854,8 @@ private struct DesktopPlaybackView: View {
                 .animation(.easeOut(duration: 0.2), value: showsChrome)
                 if let error = session.error {
                     ErrorState(title: L10n.text("Can't play this right now"), message: error, details: "", symbol: session.errorSymbol,
-                               retry: { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) })
+                               retry: { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) },
+                               next: store.step(back: false, from: channel, session: session).map { next in (next.title(back: false), "forward.end.fill", { next.go() }) })
                         .padding(28).frame(maxWidth: 460)
                         .glassSurface(.regular, in: RoundedRectangle(cornerRadius: 28, style: .continuous)).padding()
                         .environment(\.colorScheme, .dark)

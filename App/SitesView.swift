@@ -1331,7 +1331,9 @@ struct SiteBrowseView: View {
             } else {
                 ScrollViewReader { scroller in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 20) {
+                    // A plain VStack: the grid below is the lazy part. A LazyVStack around one long LazyVGrid lost
+                    // its place on a fast scroll back up and left the page blank (#3747).
+                    VStack(alignment: .leading, spacing: 20) {
                         Color.clear.frame(height: 0).id("site.top")
                         #if os(tvOS)
                         // The remote's keyboard has no return key, so typing only edits the query; as in
@@ -3827,7 +3829,13 @@ extension VideoDetailView {
                 selectedFlag = flag; episodePage = nil
                 guard watchChannel != nil, let episodes = detail?.episodes else { return }
                 let playing = episodes.first { $0.id == currentEpisodeID }
-                let same = episodes.first { $0.flag == flag && $0.name == playing?.name } ?? episodes.first { $0.flag == flag }
+                // The same episode on the new line, by the same rules automatic line fallback uses (#2560):
+                // exact name, else episode number (drive files name episodes by file), else a single-episode
+                // film — so switching lines keeps the episode instead of restarting at the first one (#3651, #3517).
+                let same = (watchChannel?.historyContext ?? watchHistory?.context)
+                    .flatMap { EpisodePlaylist(episodes).alternates(for: $0).first { $0.flag == flag } }
+                    ?? episodes.first { $0.flag == flag && $0.name == playing?.name }
+                    ?? episodes.first { $0.flag == flag }
                 if let same, same.id != currentEpisodeID { startRequest { await play(same) } }
             }
             // Edge to edge and unclipped, like the episodes, so the strip doesn't cut the chips' glass shadow (#293).

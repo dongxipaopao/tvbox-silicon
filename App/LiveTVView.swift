@@ -112,6 +112,7 @@ struct LivePlaylistTile: View {
 struct LiveChannelsView: View {
     let source: LiveSource
     @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
     @State private var channels: [Channel] = []
     @State private var group: String?
     @State private var query = ""
@@ -119,6 +120,15 @@ struct LiveChannelsView: View {
     @State private var loaded = false
     @State private var error: String?
     @FocusState private var focusedChannel: String?
+
+    /// The subscription that is just this playlist (an M3U or TXT address added on its own); removing it removes the playlist.
+    /// A TVBox configuration's playlists are managed in Settings with the configuration.
+    private func ownSubscription(_ source: LiveSource) -> SubscriptionEntry? {
+        store.subscriptions.first { entry in
+            guard let document = store.documents[entry.address] else { return false }
+            return document.sites.isEmpty && document.lives.count == 1 && document.lives[0].url == source.url
+        }
+    }
 
     /// What a long press asked to delete, until it is confirmed.
     @State private var deleting: LiveDelete?
@@ -138,8 +148,19 @@ struct LiveChannelsView: View {
             VStack(alignment: .leading, spacing: Layout.headerSpacing) {
                 if loading && channels.isEmpty { ProgressView(L10n.text("Loading channels…")) }
                 if let error {
-                    EmptyResults(symbol: "exclamationmark.triangle", title: L10n.text("Unable to Load Channels"), message: error,
-                                 action: L10n.text("Refresh"), perform: { Task { await load() } })
+                    EmptyResults(symbol: "exclamationmark.triangle", title: L10n.text("Unable to Load Channels"), message: error) {
+                        AnyView(HStack(spacing: 12) {
+                            Button { Task { await load() } } label: { Label(L10n.text("Refresh"), systemImage: "arrow.clockwise").padding(.horizontal, 8) }
+                                .controlButton()
+                            // A dead playlist can be removed right here (#3120), but only when it was added as its own
+                            // subscription: a TVBox configuration's playlists are managed with the configuration.
+                            if let entry = ownSubscription(source) {
+                                Button(role: .destructive) { store.removeSubscription(entry); dismiss() } label: {
+                                    Label(L10n.text("Remove Playlist"), systemImage: "trash").padding(.horizontal, 8)
+                                }.controlButton()
+                            }
+                        })
+                    }
                 }
                 if !channels.isEmpty {
                     if groups.count > 1 {

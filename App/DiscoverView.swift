@@ -188,15 +188,14 @@ struct DiscoverView: View {
                     // Without the hero the first shelf would sit under the search button.
                     .padding(.top, heroShown ? 0 : 150)
                     #endif
-                    .background {
-                        GeometryReader { geometry in
-                            Color.clear.preference(key: DiscoverScrollKey.self, value: -geometry.frame(in: .named("discoverScroll")).minY)
-                        }
-                    }
+                    .modifier(DiscoverScrollReader(space: "discoverScroll"))
                 }
                 .coordinateSpace(name: "discoverScroll")
                 .modifier(DiscoverScrollObserver(offset: Binding(get: { heroState.scrollY }, set: { value in
-                    heroState.scrollY = value
+                    // Past the hero's foot the backdrop has faded out and nothing else follows the scroll: the offset
+                    // stops there, so scrolling the shelves no longer draws the backdrop again on every frame (#3412).
+                    let y = min(value, heroHeight)
+                    if heroState.scrollY != y { heroState.scrollY = y }
                     // Only crossing the hero's foot changes the toolbar, so scrolling doesn't evaluate the page again.
                     let past = value > heroHeight - 140
                     if pastHero != past { pastHero = past }
@@ -1111,6 +1110,24 @@ struct DiscoverButton<Label: View>: View {
 struct DiscoverScrollKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+/// The scroll offset as a preference, for `DiscoverScrollObserver` on iOS 17 and tvOS 17, which have no
+/// `onScrollGeometryChange`. Later systems leave it out: it changed on every frame of a scroll and went up through the
+/// whole page for nothing (#3412).
+struct DiscoverScrollReader: ViewModifier {
+    let space: String
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(iOS 18, macOS 15, tvOS 18, *) {
+            content
+        } else {
+            content.background {
+                GeometryReader { geometry in
+                    Color.clear.preference(key: DiscoverScrollKey.self, value: -geometry.frame(in: .named(space)).minY)
+                }
+            }
+        }
+    }
 }
 
 struct DiscoverScrollObserver: ViewModifier {
