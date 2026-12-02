@@ -213,6 +213,8 @@ struct ErrorState: View {
     let details: String
     var symbol = "exclamationmark.triangle.fill"
     var retry: (() -> Void)?
+    var retryTitle = L10n.text("Retry")
+    var retrySymbol = "arrow.clockwise"
     /// A second way on, after retry: the player's next episode or channel (#3687).
     var next: (title: String, symbol: String, perform: () -> Void)? = nil
     var goBack: (() -> Void)?
@@ -222,7 +224,7 @@ struct ErrorState: View {
     var body: some View {
         StateMessage(symbol: symbol, title: title, message: message, tone: .problem, details: details, hasActions: retry != nil || next != nil || goBack != nil) {
             if let retry {
-                Button(action: retry) { Label(L10n.text("Retry"), systemImage: "arrow.clockwise").padding(.horizontal, 12) }
+                Button(action: retry) { Label(retryTitle, systemImage: retrySymbol).padding(.horizontal, 12) }
                     .controlButton(prominent: true).disabled(busy)
             }
             if let next {

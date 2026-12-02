@@ -83,10 +83,12 @@ public enum SourceFailover {
         return nil
     }
 
-    /// The film case: both sides have exactly one entry and neither is an extra.
+    /// The film case: the current line is the film alone, and `other` has exactly one non-extra entry — the film,
+    /// however many trailers or specials sit beside it.
     public static func matchesSingle(current: String, other: [String], currentCount: Int) -> Int? {
-        guard currentCount == 1, other.count == 1, !isExtra(current), !isExtra(other[0]) else { return nil }
-        return 0
+        guard currentCount == 1, !isExtra(current) else { return nil }
+        let hits = other.indices.filter { !isExtra(other[$0]) }
+        return hits.count == 1 ? hits[0] : nil
     }
 
     public static func place(current: String, currentCount: Int, other: [String]) -> Int? {

@@ -3,6 +3,9 @@ import Foundation
 /// A Discover title among the answers to a search of every source: the results that are that work, best first.
 /// Discover's title page shows the best one's episodes and lists the rest under Change Source.
 public enum SourceTitleMatch {
+    /// The candidate id of a video playing from a site: how source failover marks the source that failed.
+    public static func candidateID(site: Site, videoID: String) -> String { site.key + "\u{1F}" + videoID }
+
     /// How a result's year sits with the work's. A year a year off counts as the same: a release in one country and a
     /// source's listing of it often differ by one.
     public enum Year: Int, Comparable, Sendable {
@@ -20,7 +23,7 @@ public enum SourceTitleMatch {
         public let year: Year
         /// Its place among its source's results.
         public let position: Int
-        public var id: String { site.key + "\u{1F}" + video.id }
+        public var id: String { SourceTitleMatch.candidateID(site: site, videoID: video.id) }
         public static func == (lhs: Candidate, rhs: Candidate) -> Bool { lhs.id == rhs.id }
 
         /// The work itself in the year it came out: nothing better can turn up, so it can show at once.

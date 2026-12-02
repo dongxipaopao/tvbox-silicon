@@ -1062,6 +1062,44 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertEqual(app.state, .runningForeground)
     }
 
+    /// A first line whose playlist loads but whose segment is a 404 (an expired signed link's shape) becomes ready
+    /// and then fails: the switch to the next line must still happen instead of stopping at the error screen.
+    func testReadyThenDeadLineSwitchesToNextLine() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-qaSection", "sites", "-qaPage", "play-source:qa-fo3", "-qaIsolatedData", "1",
+                               "-qaSubscription", "http://127.0.0.1:8776/fo3-config.json", "-autoPlayNextEpisode", "NO",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let waiting = app.descendants(matching: .any)["player.waiting"]
+        _ = waiting.waitForExistence(timeout: 15)
+        var seconds = 0
+        for _ in 0..<90 where waiting.exists || seconds == 0 { sleep(1); seconds += 1 }
+        snap(app, "after ready-then-dead line")
+        let counts = serverCounts()
+        note("waited \(seconds)s; counts stale=\(counts["/stale.m3u8"] ?? 0) segment=\(counts["/missing-segment.ts"] ?? 0) clip=\(counts["/clip.mp4"] ?? 0)")
+        XCTAssertGreaterThan(counts["/missing-segment.ts"] ?? 0, 0, "The dead segment was never tried: \(counts)")
+        XCTAssertGreaterThan(counts["/clip.mp4"] ?? 0, 0, "The second line was never asked for: \(counts)")
+        XCTAssertFalse(waiting.exists, "The wait screen is still up after \(seconds)s: no picture on the second line")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// The failure screen's centre button is the aggregate search: it leaves the player and searches the title.
+    func testFailureScreenSearchOpensAggregateSearch() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-qaSection", "sites", "-qaPage", "play-source:qa-fo2", "-qaIsolatedData", "1",
+                               "-qaSubscription", "http://127.0.0.1:8776/fo2-config.json", "-autoPlayNextEpisode", "NO",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let search = app.buttons["player.failure.search"]
+        XCTAssertTrue(search.waitForExistence(timeout: 40), "The error screen never showed")
+        for _ in 0..<8 where !search.hasFocus { XCUIRemote.shared.press(.down); sleep(1) }
+        XCTAssertTrue(search.hasFocus, "The search button never took focus")
+        XCUIRemote.shared.press(.select)
+        let page = app.descendants(matching: .any)["search.layout"]
+        XCTAssertTrue(page.waitForExistence(timeout: 20), "The magnifier did not open the search page")
+        XCTAssertFalse(search.exists, "The failure screen is still up after opening search")
+    }
+
     /// When the other line has two entries that could be episode 1, nothing is switched to: the viewer sees the error and
     /// chooses. The server must never be asked for the other line's clip.
     func testAmbiguousSecondLineDoesNotSwitch() throws {
@@ -1070,7 +1108,7 @@ final class TVNavigationUITests: XCTestCase {
                                "-qaSubscription", "http://127.0.0.1:8776/fo2-config.json", "-autoPlayNextEpisode", "NO",
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let retry = app.buttons["Try Again"]
+        let retry = app.buttons["player.failure.search"]
         XCTAssertTrue(retry.waitForExistence(timeout: 40), "The error screen never showed")
         sleep(15)
         let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = "ambiguous second line"; shot.lifetime = .keepAlways; add(shot)
@@ -1113,6 +1151,26 @@ final class TVNavigationUITests: XCTestCase {
         note("waited \(seconds)s; counts xsa=\(counts["/xsa"] ?? 0) xsb=\(counts["/xsb"] ?? 0) missing=\(counts["/missing.mp4"] ?? 0) clip=\(counts["/clip.mp4"] ?? 0)")
         XCTAssertEqual(counts["/missing.mp4"] ?? 0, 1, "The dead file should be asked for exactly once: \(counts)")
         XCTAssertGreaterThan(counts["/clip.mp4"] ?? 0, 0, "The other source's file was never asked for: \(counts)")
+        XCTAssertFalse(waiting.exists, "The wait screen is still up after \(seconds)s")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    /// A three-source chain: the picked source's file is a 404; the next source's playlist loads but its segment
+    /// 404s (ready, then dead); only the third plays. The switch must continue past the second source on its own,
+    /// and the dead stand-in must never be asked for again.
+    func testFailoverChainPastReadyThenDeadSource() throws {
+        let app = playCrossSource("xs3-config.json")
+        let waiting = app.descendants(matching: .any)["player.waiting"]
+        _ = waiting.waitForExistence(timeout: 20)
+        var seconds = 0
+        for _ in 0..<120 where waiting.exists || seconds == 0 { sleep(1); seconds += 1 }
+        snap(app, "cross-source-chain-after")
+        let counts = serverCounts()
+        note("waited \(seconds)s; counts missing=\(counts["/missing.mp4"] ?? 0) stale=\(counts["/stale.m3u8"] ?? 0) segment=\(counts["/missing-segment.ts"] ?? 0) clip=\(counts["/clip.mp4"] ?? 0)")
+        XCTAssertEqual(counts["/missing.mp4"] ?? 0, 1, "The dead file should be asked for exactly once: \(counts)")
+        XCTAssertGreaterThan(counts["/missing-segment.ts"] ?? 0, 0, "The second source's dead segment was never tried: \(counts)")
+        XCTAssertLessThanOrEqual(counts["/stale.m3u8"] ?? 0, 3, "The ready-then-dead source was asked for in a loop: \(counts)")
+        XCTAssertGreaterThan(counts["/clip.mp4"] ?? 0, 0, "The third source's file was never asked for: \(counts)")
         XCTAssertFalse(waiting.exists, "The wait screen is still up after \(seconds)s")
         XCTAssertEqual(app.state, .runningForeground)
     }

@@ -6,11 +6,14 @@ import TVCore
 struct AlternateHooks {
     let videoID: String
     var alternatives: (() -> [AlternateSource])?
-    var failCurrent: (() -> Void)?
     var markFailed: ((String) -> Void)?
     var adopt: ((String) -> Void)?
     /// The viewer asked to try everything again: clear every failed mark.
     var resetFailed: (() -> Void)?
+    /// The same hooks after a switch: the playing video is now the stand-in's, so its failures fail over again.
+    func with(videoID: String) -> AlternateHooks {
+        AlternateHooks(videoID: videoID, alternatives: alternatives, markFailed: markFailed, adopt: adopt, resetFailed: resetFailed)
+    }
 }
 
 /// What a stand-in source resolved for an episode.
@@ -25,14 +28,14 @@ struct AlternateResolution: Sendable {
 enum SourceFailoverRunner {
     /// Seconds each other source gets, and how many are tried at most: a switch that takes a minute is no switch.
     static let attemptSeconds = 20
-    static let maxSources = 2
+    static let maxSources = 8
 
     /// Tries the title's other sources for the same episode, in `SourceFailover.order`. Stops when `token` is no longer
     /// the store's (the viewer started something else), so an old attempt never takes over the player. Every source
-    /// tried is marked failed, so it is not tried again.
+    /// tried is marked failed, so it is not tried again; `currentID` marks the source that just failed.
     @MainActor
-    static func run(hooks: AlternateHooks, current: Episode, currentCount: Int, token: UUID, store: Store) async -> AlternateResolution? {
-        hooks.failCurrent?()
+    static func run(hooks: AlternateHooks, current: Episode, currentID: String, currentCount: Int, token: UUID, store: Store) async -> AlternateResolution? {
+        hooks.markFailed?(currentID)
         guard let alternatives = hooks.alternatives?() else { return nil }
         for alternate in alternatives.prefix(maxSources) {
             guard store.failoverToken == token, !Task.isCancelled else { return nil }

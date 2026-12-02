@@ -57,6 +57,13 @@ private func entry(_ id: String, _ site: String, season: Int = 1) -> SourceFailo
 
 @Test func filmMatchesOnlyAFilm() {
     #expect(SourceFailover.place(current: "正片", currentCount: 1, other: ["HD"]) == 0)
-    #expect(SourceFailover.place(current: "正片", currentCount: 1, other: ["HD", "预告"]) == nil)
+    #expect(SourceFailover.place(current: "正片", currentCount: 1, other: ["HD", "BD"]) == nil)
+}
+
+@Test func filmIgnoresExtrasOnTheOtherLine() {
+    // A film line that also lists a trailer still matches the other line's one film, wherever the trailer sits.
+    #expect(SourceFailover.place(current: "正片", currentCount: 1, other: ["HD", "预告"]) == 0)
+    #expect(SourceFailover.place(current: "正片", currentCount: 1, other: ["预告", "HD"]) == 1)
+    #expect(SourceFailover.place(current: "预告", currentCount: 1, other: ["HD"]) == nil)
     #expect(SourceFailover.place(current: "正片", currentCount: 1, other: ["预告"]) == nil)
 }

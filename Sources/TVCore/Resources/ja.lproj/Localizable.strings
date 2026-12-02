@@ -179,6 +179,7 @@
 "Unable to load video details" = "作品情報を読み込めません";
 "Unable to start playback" = "再生を開始できません";
 "Try again, or go back and choose another video." = "再試行するか、戻って別の作品を選んでください。";
+"Search for this title, or go back and choose another video." = "この作品を検索するか、戻って別の作品を選んでください。";
 "Try another episode or playback source." = "別のエピソードや再生ソースをお試しください。";
 "Go back" = "前に戻る";
 

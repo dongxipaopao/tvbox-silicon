@@ -911,12 +911,11 @@ private struct DiscoverSourceEpisodes<CatalogEpisodes: View>: View {
                                                    changeSource: { changing = true }, appColorScheme: appColorScheme,
                                                    nextSource: { sources.advance() },
                                                    alternatives: {
-                                                       sources.alternatives(to: chosen, limit: 2).map {
+                                                       sources.alternatives(to: chosen, limit: 8).map {
                                                            AlternateSource(id: $0.id, video: $0.video,
                                                                            client: CatalogClient(site: $0.site, origin: config.origin, jarURL: config.spiderURL))
                                                        }
                                                    },
-                                                   failCurrent: { sources.markFailed(chosen) },
                                                    resetFailed: { sources.resetFailed() },
                                                    markFailed: { sources.markFailed(id: $0) },
                                                    adopt: { sources.adopt(id: $0) },

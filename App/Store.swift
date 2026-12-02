@@ -179,8 +179,8 @@ import TVCore
     /// chain stops only when every source for the episode has been tried (SourceFailoverRunner marks each failed).
     @ObservationIgnored private var playerFailoverActive = false
 
-    /// The stream of `channel` never played on any of its lines: the same episode of the title's other sources, two at
-    /// a time, when its number is found there for sure. A switched-to source that also fails to play starts the search
+    /// The stream of `channel` never played on any of its lines: the same episode of the title's other sources, one
+    /// after another, when its number is found there for sure. A switched-to source that also fails to play starts the search
     /// again, so one bad source after another is tried until one plays or none is left. False when nothing is tried
     /// (no other source, no hooks for this video); `failed` then gets the reason when the attempt finds nothing.
     func failoverFromPlayer(_ channel: Channel, failed: @escaping (String) -> Void) -> Bool {
@@ -201,16 +201,25 @@ import TVCore
         if playerFailoverActive { return true }
         playerFailoverActive = true
         let list = catalog.video.episodes.filter { $0.flag == episode.flag }
+        // The source that failed is marked by its own candidate id: after a switch that is the stand-in, not the
+        // source the page first chose (a stale mark would let the runner pick the dead stand-in again and loop).
+        let currentID = SourceTitleMatch.candidateID(site: catalog.client.site, videoID: catalog.video.id)
+        // Where the switch picks up: the failure's own position, not where the dead source started.
+        PlaybackSession.current?.saveHistory()
+        let position = PlaybackSession.current?.livePosition ?? channel.resumePosition
         let token = failoverToken
         Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.playerFailoverActive = false }
-            let found = await SourceFailoverRunner.run(hooks: hooks, current: episode, currentCount: list.count, token: token, store: self)
+            let found = await SourceFailoverRunner.run(hooks: hooks, current: episode, currentID: currentID,
+                                                       currentCount: list.filter { !SourceFailover.isExtra($0.name) }.count, token: token, store: self)
             guard self.failoverToken == token, self.playing == channel else { return }
             guard let found else { return failed(L10n.text("No other source could play this episode. Choose a source to try.")) }
             self.playing = self.catalogChannel(found.channel, video: found.detail, episode: found.episode, client: found.client,
-                                               resumePosition: channel.resumePosition)
+                                               resumePosition: position)
             hooks.adopt?(found.sourceID)
+            // The chain goes on from the stand-in: its own failure fails over too (the video id guard above).
+            self.alternateHooks = hooks.with(videoID: found.detail.id)
         }
         return true
     }
@@ -226,7 +235,8 @@ import TVCore
         for step in 1..<flags.count {
             let flag = flags[(at + step) % flags.count]
             let list = catalog.video.episodes.filter { $0.flag == flag }
-            guard let place = SourceFailover.place(current: episode.name, currentCount: current.count, other: list.map(\.name)) else { continue }
+            guard let place = SourceFailover.place(current: episode.name, currentCount: current.filter { !SourceFailover.isExtra($0.name) }.count,
+                                                   other: list.map(\.name)) else { continue }
             Diagnostics.shared.record(.info, "catalog", "line by remote: \(episode.flag) -> \(flag)")
             selectEpisode(list[place], from: channel)
             return true
@@ -250,7 +260,8 @@ import TVCore
         for other in video.episodes where !flags.contains(other.flag) { flags.append(other.flag) }
         for flag in flags where !tried.contains(flag) {
             let list = video.episodes.filter { $0.flag == flag }
-            guard let place = SourceFailover.place(current: episode.name, currentCount: current.count, other: list.map(\.name)) else { continue }
+            guard let place = SourceFailover.place(current: episode.name, currentCount: current.filter { !SourceFailover.isExtra($0.name) }.count,
+                                                   other: list.map(\.name)) else { continue }
             tried.insert(flag)
             triedLines[key] = (tried, flag, Date())
             return list[place]

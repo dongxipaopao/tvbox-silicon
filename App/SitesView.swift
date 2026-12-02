@@ -3305,7 +3305,7 @@ struct VideoDetailView: View {
     /// stream that resolved but never plays is retried on them, as an episode that never resolved is in `playFailed`.
     private func installAlternateHooks() {
         guard let embed, embed.alternatives != nil else { return }
-        store.alternateHooks = AlternateHooks(videoID: currentVideo().id, alternatives: embed.alternatives, failCurrent: embed.failCurrent,
+        store.alternateHooks = AlternateHooks(videoID: currentVideo().id, alternatives: embed.alternatives,
                                               markFailed: embed.markFailed, adopt: embed.adopt, resetFailed: embed.resetFailed)
     }
 
@@ -3318,12 +3318,14 @@ struct VideoDetailView: View {
         let needsSignIn = error is CloudDriveLoginRequired
             || (client.site.isCatPawOpen && CatPawSignIn.provider(for: error.localizedDescription) != nil)
         if !needsSignIn, let embed, embed.alternatives != nil {
-            let hooks = AlternateHooks(videoID: currentVideo().id, alternatives: embed.alternatives, failCurrent: embed.failCurrent, markFailed: embed.markFailed, adopt: embed.adopt, resetFailed: embed.resetFailed)
+            let hooks = AlternateHooks(videoID: currentVideo().id, alternatives: embed.alternatives, markFailed: embed.markFailed, adopt: embed.adopt, resetFailed: embed.resetFailed)
             store.alternateHooks = hooks
             let list = activeEpisodes
             let token = store.failoverToken
             loadingEpisode = episode.id
-            if let found = await SourceFailoverRunner.run(hooks: hooks, current: episode, currentCount: list.count, token: token, store: store) {
+            if let found = await SourceFailoverRunner.run(hooks: hooks, current: episode,
+                                                          currentID: SourceTitleMatch.candidateID(site: client.site, videoID: currentVideo().id),
+                                                          currentCount: list.filter { !SourceFailover.isExtra($0.name) }.count, token: token, store: store) {
                 guard store.failoverToken == token, !Task.isCancelled else { return }
                 store.playing = store.catalogChannel(found.channel, video: found.detail, episode: found.episode, client: found.client,
                                                      resumePosition: resume)
@@ -4232,10 +4234,8 @@ struct DetailEmbed {
     let appColorScheme: ColorScheme
     /// Switches the page to the title's next-best source; false when there is none (custom quick source switch).
     var nextSource: (() -> Bool)? = nil
-    /// Other sources of the same title, in the order to try them when this one can't play an episode, at most two.
+    /// Other sources of the same title, in the order to try them when this one can't play an episode.
     var alternatives: (() -> [AlternateSource])? = nil
-    /// This source failed to play: it is not tried again for the title.
-    var failCurrent: (() -> Void)? = nil
     /// The viewer asked to try everything again: no source stays marked failed.
     var resetFailed: (() -> Void)? = nil
     /// This other source (`AlternateSource.id`) couldn't play the episode either.

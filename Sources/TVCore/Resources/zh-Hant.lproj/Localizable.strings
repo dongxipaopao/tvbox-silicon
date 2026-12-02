@@ -179,6 +179,7 @@
 "Unable to load video details" = "暫時無法載入影片詳情";
 "Unable to start playback" = "暫時無法播放";
 "Try again, or go back and choose another video." = "可以重新嘗試，或返回選擇其他影片。";
+"Search for this title, or go back and choose another video." = "搜尋這個影片，或返回選擇其他影片。";
 "Try another episode or playback source." = "請嘗試其他劇集或播放線路。";
 "Go back" = "返回上一頁";
 

@@ -470,6 +470,7 @@ struct PlaybackView: View {
             #if os(tvOS)
             TVPlaybackFailureView(channelName: channel.name, details: error, symbol: session.errorSymbol, backdrop: waitContent,
                                   retry: { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) },
+                                  search: channel.historyContext?.videoName.map { title in { store.searchVideos(title); dismiss() } },
                                   next: store.step(back: false, from: channel, session: session), goBack: { dismiss() })
             #elseif os(iOS)
             if playerLayout == .inline {
@@ -478,10 +479,19 @@ struct PlaybackView: View {
                     Label(L10n.text("Can't play this right now"), systemImage: session.errorSymbol).font(.headline)
                     Text(error).font(.caption).foregroundStyle(.white.opacity(0.7)).lineLimit(2)
                         .multilineTextAlignment(.center)
-                    Button { startCatalogPlayback(session, channel: channel, store: store) } label: {
-                        Label(L10n.text("Try Again"), systemImage: "arrow.clockwise")
+                    if let title = channel.historyContext?.videoName {
+                        // A catalog title: search every source for it (the viewer asked for the magnifier here).
+                        Button { store.searchVideos(title) } label: {
+                            Label(L10n.text("Search"), systemImage: "magnifyingglass")
+                        }
+                        .controlButton(prominent: true).tint(Brand.accent).appControlSize(.small).padding(.top, 2)
+                        .accessibilityIdentifier("player.failure.search")
+                    } else {
+                        Button { startCatalogPlayback(session, channel: channel, store: store) } label: {
+                            Label(L10n.text("Try Again"), systemImage: "arrow.clockwise")
+                        }
+                        .controlButton(prominent: true).tint(Brand.accent).appControlSize(.small).padding(.top, 2)
                     }
-                    .controlButton(prominent: true).tint(Brand.accent).appControlSize(.small).padding(.top, 2)
                 }
                 .foregroundStyle(.white).padding(.horizontal, 24).padding(.top, 36)
                 .environment(\.colorScheme, .dark)
@@ -501,10 +511,18 @@ struct PlaybackView: View {
                         .multilineTextAlignment(.center).frame(maxWidth: 330).padding(.top, 10)
                     GlassGroup(spacing: 12) {
                         HStack(spacing: 12) {
-                            Button { startCatalogPlayback(session, channel: channel, store: store) } label: {
-                                Label(L10n.text("Try Again"), systemImage: "arrow.clockwise")
+                            if let title = channel.historyContext?.videoName {
+                                Button { store.searchVideos(title); exit() } label: {
+                                    Label(L10n.text("Search"), systemImage: "magnifyingglass")
+                                }
+                                .controlButton(prominent: true).tint(Brand.accent)
+                                .accessibilityIdentifier("player.failure.search")
+                            } else {
+                                Button { startCatalogPlayback(session, channel: channel, store: store) } label: {
+                                    Label(L10n.text("Try Again"), systemImage: "arrow.clockwise")
+                                }
+                                .controlButton(prominent: true).tint(Brand.accent)
                             }
-                            .controlButton(prominent: true).tint(Brand.accent)
                             // A room or episode that won't connect needn't end the run through the list (#3687).
                             if let next = store.step(back: false, from: channel, session: session) {
                                 Button { next.go() } label: { Label(next.title(back: false), systemImage: "forward.end.fill") }
@@ -521,7 +539,10 @@ struct PlaybackView: View {
             }
             #else
             ErrorState(title: L10n.text("Can't play this right now"), message: error, details: "", symbol: session.errorSymbol,
-                       retry: { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) },
+                       retry: channel.historyContext?.videoName.map { title in { store.searchVideos(title); dismiss() } }
+                           ?? { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) },
+                       retryTitle: channel.historyContext != nil ? L10n.text("Search") : L10n.text("Retry"),
+                       retrySymbol: channel.historyContext != nil ? "magnifyingglass" : "arrow.clockwise",
                        next: nextAction, goBack: { dismiss() }, backTitle: L10n.text("Close"))
                 .padding(30).frame(maxWidth: 480)
                 .glassSurface(.regular, in: RoundedRectangle(cornerRadius: 30, style: .continuous)).padding(30)
@@ -632,6 +653,9 @@ private struct TVPlaybackFailureView: View {
     /// The episode's colours behind the message, as on iPhone; the plain background when there is no artwork.
     var backdrop: PlaybackWaitContent? = nil
     let retry: () -> Void
+    /// A catalog title's way on: search every source for it (the centre button, in place of Try Again). Nil for live
+    /// TV and files, which keep Try Again.
+    var search: (() -> Void)? = nil
     let goBack: () -> Void
     @State private var showsDetails = false
     @FocusState private var retryFocused: Bool
@@ -657,13 +681,18 @@ private struct TVPlaybackFailureView: View {
                     .font(.system(size: 28, weight: .medium))
                     .foregroundStyle(Color(white: 0.85)).lineLimit(2)
                     .padding(.bottom, 16)
-                Text(L10n.text("Try again, or go back and choose another video."))
+                Text(L10n.text(search != nil ? "Search for this title, or go back and choose another video." : "Try again, or go back and choose another video."))
                     .font(.system(size: 27)).foregroundStyle(Color(white: 0.65))
                     .fixedSize(horizontal: false, vertical: true)
                 // Liquid Glass, as every other control on Apple TV: clear at rest, white on focus.
                 GlassGroup(spacing: 20) {
                     HStack(spacing: 20) {
-                        Button(action: retry) { Label(L10n.text("Try Again"), systemImage: "arrow.clockwise") }.focused($retryFocused)
+                        if let search {
+                            Button(action: search) { Label(L10n.text("Search"), systemImage: "magnifyingglass") }
+                                .focused($retryFocused).accessibilityIdentifier("player.failure.search")
+                        } else {
+                            Button(action: retry) { Label(L10n.text("Try Again"), systemImage: "arrow.clockwise") }.focused($retryFocused)
+                        }
                         Button(action: goBack) { Label(L10n.text("Go back"), systemImage: "chevron.backward") }
                         Button { showsDetails.toggle() } label: { Label(L10n.text(showsDetails ? "Hide details" : "Show details"), systemImage: "info.circle") }
                     }

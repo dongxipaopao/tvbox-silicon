@@ -586,6 +586,12 @@ import IOKit.pwr_mgt
         return true
     }
 
+    /// Where playback is now: a source switch picks up here, not where the dead source started. Nil under a second in.
+    var livePosition: Double? {
+        let seconds = player.currentTime().seconds
+        return seconds.isFinite && seconds > 1 ? seconds : nil
+    }
+
     /// The other line could not be resolved either: show why instead of loading forever.
     func lineSwitchFailed(_ message: String) {
         guard switchNotice != nil else { return }
@@ -885,8 +891,10 @@ import IOKit.pwr_mgt
         if let readyAt = lineReadyAt, readyAt.duration(to: .now) > .seconds(60) { triedLines = [line] }
         guard lines.count > 1,
               let next = (1..<lines.count).map({ (line + $0) % lines.count }).first(where: { !triedLines.contains($0) }) else {
-            // No line left: the title's other sources, one after another until one plays or they run out.
-            guard !sourceSwitched, lineReadyAt == nil, let switchSource = onSourceExhausted else { return false }
+            // No line left: the title's other sources, one after another until one plays or they run out. A link
+            // that became ready and then died (expired signed segments) fails over the same way; a mid-watch drop
+            // already had its reopenings (`resumeAfterDrop`).
+            guard !sourceSwitched, let switchSource = onSourceExhausted else { return false }
             sourceSwitched = true
             guard switchSource() else { return false }
             Diagnostics.shared.record(.warning, "player", "no line played; trying another source")
@@ -1326,7 +1334,7 @@ import IOKit.pwr_mgt
                     if self.retryHDR(after: failure, channel: channel, url: url, generation: activeGeneration) { return }
                     if self.retryConvertingAudio(after: failure, channel: channel, url: url, generation: activeGeneration) { return }
                     if self.recoverLoopback(Self.urlErrorCode(failure), channel: channel, url: url, generation: activeGeneration) { return }
-                    if self.reopenedAfterDrop, self.resumeAfterDrop(failure, channel: channel, url: url, generation: activeGeneration) { return }
+                    if self.resumeAfterDrop(failure, channel: channel, url: url, generation: activeGeneration) { return }
                     Diagnostics.shared.record(.error, "player", "failed host=\(self.transfer.host ?? channel.url.host() ?? "-") \(self.transfer.failure.map { "upstream=\($0) " } ?? "")\(detail) \(self.failureContext(channel, url: url, item: item))")
                     if self.tryNextLine(after: failure) { return }
                     // A refused link is usually an expired one: say so in plain words rather than the system's.
