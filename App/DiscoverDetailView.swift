@@ -114,18 +114,18 @@ struct DiscoverDetailView: View {
         #if os(tvOS)
         // The system player, full screen: the iPhone's sheet with SwiftUI's VideoPlayer froze the TV app.
         .fullScreenCover(isPresented: $trailerShown) {
-            if let trailer = details?.trailer { DiscoverTVTrailerScreen(trailer: trailer) }
+            if let trailer = model.trailer { DiscoverTVTrailerScreen(trailer: trailer) }
         }
         .fullScreenCover(isPresented: $tvOverviewShown) { tvOverviewScreen }
         #elseif os(iOS)
         // The movie player, full screen: SwiftUI's VideoPlayer in a sheet had no full screen, Fill or speed (#300).
         .fullScreenCover(isPresented: $trailerShown) {
             // Store handed in, as for every full-screen cover: the iPad app on a Mac leaves environment objects behind.
-            if let trailer = details?.trailer { DiscoverMobileTrailerScreen(trailer: trailer, title: details?.name ?? item.name).environment(store) }
+            if let trailer = model.trailer { DiscoverMobileTrailerScreen(trailer: trailer, title: details?.name ?? item.name).environment(store) }
         }
         #else
         .sheet(isPresented: $trailerShown) {
-            if let trailer = details?.trailer { DiscoverTrailerScreen(trailer: trailer, title: item.name).discoverSheetSize(width: 960, height: 600) }
+            if let trailer = model.trailer { DiscoverTrailerScreen(trailer: trailer, title: item.name).discoverSheetSize(width: 960, height: 600) }
         }
         #endif
     }
@@ -154,7 +154,7 @@ struct DiscoverDetailView: View {
                             if let studios = details.studios, !studios.isEmpty { studioRail(studios) }
                             if !details.genres.isEmpty { genreRail(details) }
                             if let images = details.stills, !images.isEmpty { stillRail(images) }
-                            if details.trailer != nil { trailerCard }
+                            if model.trailer != nil { trailerCard }
                             facts(details)
                             if let recommendations = details.recommendations, !recommendations.isEmpty { related(recommendations) }
                             Link(destination: details.link) { Label(L10n.text("View on TMDB"), systemImage: "arrow.up.right.square") }
@@ -217,7 +217,7 @@ struct DiscoverDetailView: View {
             Text(metadata).font(.system(size: 13)).multilineTextAlignment(.center).opacity(0.88)
             HStack(spacing: 12) {
                 playButton
-                if let trailer = details?.trailer, trailer.site == "IMDb" {
+                if model.trailer != nil {
                     Button { trailerShown = true } label: {
                         Image(systemName: "play.rectangle").font(.system(size: 21)).frame(width: 54, height: 54)
                             .glassSurface(.regular, in: Circle())
@@ -642,6 +642,8 @@ struct DiscoverDetailView: View {
 
 @MainActor @Observable private final class DiscoverDetailModel {
     var details: TMDBMatch.Details?
+    /// The trailer the page offers: Douban's when Douban has one, else the catalog's (IMDb's).
+    var trailer: TMDBMatch.Trailer?
     var paint: DiscoverPaint?
     var loading = true
     var failed = false
@@ -660,7 +662,10 @@ struct DiscoverDetailView: View {
             }
             guard !Task.isCancelled else { return }
             details = value
+            trailer = nil
             if let poster = value.heroPoster ?? item.poster { paint = await DiscoverPainter.shared.paint(poster) }
+            let preferred = await DiscoverTrailerResolver.shared.preferredTrailer(for: value)
+            if details?.id == value.id { trailer = preferred }
         } catch { if !Task.isCancelled { failed = true } }
     }
 }
@@ -1163,7 +1168,7 @@ private struct DiscoverDetailBackground: View {
     let active: Bool
     var body: some View {
         DiscoverBackdrop(paint: model.paint, width: width, heroHeight: height, scrollY: model.scrollY,
-                         trailer: model.details?.trailer, playsTrailer: active && model.scrollY < height * 0.35)
+                         trailer: model.trailer, playsTrailer: active && model.scrollY < height * 0.35)
     }
 }
 private struct DiscoverDetailScroll: ViewModifier {
@@ -1345,7 +1350,7 @@ extension DiscoverDetailView {
             Color.black
             if let url = details?.backdrop ?? item.backdrop { TMDBArtwork(url: url, maxPixels: 2400) }
             // The trailer plays behind the title, as in Rex, until the page scrolls or something covers it.
-            if let trailer = details?.trailer, tvPlaysTrailer { DiscoverTrailer(trailer: trailer) }
+            if let trailer = model.trailer, tvPlaysTrailer { DiscoverTrailer(trailer: trailer) }
             LinearGradient(colors: [.black.opacity(0.85), .black.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing)
             LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.85), location: 1)], startPoint: .top, endPoint: .bottom)
             Rectangle().fill(.regularMaterial).opacity(tvScrolled ? 1 : 0)
@@ -1371,7 +1376,7 @@ extension DiscoverDetailView {
                     // Entering the page lands on Play, not on the synopsis column beside it.
                     tvPlayButton.prefersDefaultFocus(true, in: heroFocus)
                     HStack(spacing: 7) {
-                        if details?.trailer != nil {
+                        if model.trailer != nil {
                             tvIconButton("play.rectangle", "Trailer", "discover.detail.playTrailer") { trailerShown = true }
                         }
                         let saved = store.favorites.contains(followItem)

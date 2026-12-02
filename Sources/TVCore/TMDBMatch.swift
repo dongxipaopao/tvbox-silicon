@@ -176,6 +176,7 @@ public enum TMDBMatch {
     public struct Trailer: Codable, Hashable, Sendable {
         public let site: String
         public let key: String
+        public init(site: String, key: String) { self.site = site; self.key = key }
     }
 
     public struct Studio: Codable, Hashable, Sendable {

@@ -245,6 +245,29 @@ struct DiscoverTVNativeShelf: UIViewControllerRepresentable {
             let changed = source.entries != value.entries || source.landscape != value.landscape
             source = value
             if changed, isViewLoaded { collection.reloadData() }
+            loadBadges()
+        }
+
+        /// Douban/IMDb badge lines per entry key: an empty value marks asked, so each title is asked once.
+        private var badges: [String: String] = [:]
+
+        /// The badges for the row's titles: a line arrives when the title's scores do, and a card
+        /// on screen grows it then; a card prepared later picks it up in cellForItemAt.
+        private func loadBadges() {
+            for entry in source.entries where badges[entry.key] == nil {
+                badges[entry.key] = ""
+                let parts = entry.key.split(separator: ":")
+                guard parts.count == 2, let id = Int(parts[1]), let type = TMDBMatch.MediaType(rawValue: String(parts[0])) else { continue }
+                Task { @MainActor [weak self] in
+                    let line = await RatingBadges.scores(tmdbID: id, mediaType: type).map { RatingBadges.line($0) } ?? ""
+                    guard let self, source.entries.contains(where: { $0.key == entry.key }) else { return }
+                    badges[entry.key] = line
+                    guard !line.isEmpty else { return }
+                    for case let cell as Cell in collection.visibleCells where cell.entryKey == entry.key {
+                        cell.applyBadges(line)
+                    }
+                }
+            }
         }
 
         // Item 0 is See All. Until the first Left past the first title it is a 1-point sliver in the margin, invisible
@@ -268,6 +291,7 @@ struct DiscoverTVNativeShelf: UIViewControllerRepresentable {
             let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "title", for: indexPath) as! Cell
             let entry = source.entries[indexPath.item - 1]
             cell.show(entry, size: poster, identifier: "discover.title.\(source.identifier).\(entry.key)")
+            if let line = badges[entry.key], !line.isEmpty { cell.applyBadges(line) }
             return cell
         }
         func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
@@ -342,9 +366,22 @@ struct DiscoverTVNativeShelf: UIViewControllerRepresentable {
             coordinator.addCoordinatedAnimations { [title, detail] in title.transform = shift; detail.transform = shift }
         }
 
+        /// The entry shown, so a late-arriving badges line lands only on its own card.
+        private(set) var entryKey: String?
+        /// The caption without the badges line.
+        private var baseDetail = ""
+
+        /// The Douban/IMDb line, appended to the caption when the scores arrive after the card showed.
+        func applyBadges(_ line: String) {
+            detail.text = baseDetail.isEmpty ? line : baseDetail + "  " + line
+            accessibilityLabel = [title.text ?? "", detail.text ?? ""].filter { !$0.isEmpty }.joined(separator: "、")
+        }
+
         func show(_ entry: Entry, size: CGSize, identifier: String) {
             accessibilityIdentifier = identifier
             accessibilityLabel = [entry.title, entry.detail].filter { !$0.isEmpty }.joined(separator: "、")
+            entryKey = entry.key
+            baseDetail = entry.detail
             title.text = entry.title
             detail.text = entry.detail
             detail.textColor = entry.highlight ? UIColor(Brand.accent) : UIColor(white: 1, alpha: 0.55)

@@ -1197,6 +1197,7 @@ struct DiscoverTile: View {
                 Text(item.name).font(.system(size: DiscoverLayout.caption)).lineLimit(1)
                 HStack(spacing: 5) {
                     if let year = item.year { Text(String(year)) }
+                    DiscoverTileRatings(item: item)
                     if landscape, !item.genreNames.isEmpty { Text(item.genreNames).lineLimit(1) }
                     if showsRating, let rating = item.rating {
                         Text("★ " + rating.formatted(.number.precision(.fractionLength(1))))
@@ -1205,6 +1206,30 @@ struct DiscoverTile: View {
             }.frame(maxWidth: .infinity, alignment: .leading).frame(height: DiscoverLayout.captionHeight)
         }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// A tile's Douban and IMDb badges beside its year, in the detail page's badge style: each only
+/// when that source knows the title, neither falling back to TMDB's score. Both ids come from one
+/// Wikidata lookup and the scores are cached on the device, so a shelf asks once per title.
+private struct DiscoverTileRatings: View {
+    let item: TMDBCatalog.Item
+    @State private var scores: RatingBadges.Scores?
+
+    var body: some View {
+        Group {
+            if let douban = scores?.douban {
+                Text(L10n.text("Douban")).foregroundStyle(Color(red: 0.16, green: 0.69, blue: 0.42))
+                    + Text(" " + douban.value.formatted(.number.precision(.fractionLength(1)))).foregroundStyle(.primary.opacity(0.56))
+            }
+            if let imdb = scores?.imdb {
+                Text("IMDb").foregroundStyle(Color(red: 0.96, green: 0.77, blue: 0.19))
+                    + Text(" " + imdb.value.formatted(.number.precision(.fractionLength(1)))).foregroundStyle(.primary.opacity(0.56))
+            }
+        }
+        .task(id: item.key) {
+            scores = await RatingBadges.scores(tmdbID: item.id, mediaType: item.mediaType)
+        }
     }
 }
 

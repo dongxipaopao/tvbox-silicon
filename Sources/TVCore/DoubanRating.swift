@@ -31,6 +31,12 @@ public enum DoubanRating {
         }
     }
 
+    /// The Douban id for a TMDB title, or nil when Wikidata doesn't link one. Used by the
+    /// trailer lookup, which then asks Douban's mobile API whether it lists a trailer.
+    public static func trailerID(tmdbID: Int, mediaType: TMDBMatch.MediaType, session: URLSession = .shared) async -> String? {
+        try? await doubanID(tmdbID: tmdbID, mediaType: mediaType, session: session)
+    }
+
     static func doubanID(tmdbID: Int, mediaType: TMDBMatch.MediaType, session: URLSession) async throws -> String? {
         let property = mediaType == .movie ? "P4947" : "P4983"
         let query = "SELECT ?d WHERE { ?s wdt:\(property) \"\(tmdbID)\"; wdt:P4529 ?d } LIMIT 1"

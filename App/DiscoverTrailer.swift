@@ -22,8 +22,38 @@ actor DiscoverTrailerResolver {
         return value
     }
 
+    /// The trailer a page offers: Douban's when Douban has one for the work, else the catalog's
+    /// (IMDb's). The Douban address is read here and cached, so the button only shows when a
+    /// trailer really plays, and pressing it starts from the warm cache.
+    func preferredTrailer(for details: TMDBMatch.Details) async -> TMDBMatch.Trailer? {
+        if let id = await DoubanRating.trailerID(tmdbID: details.id, mediaType: details.mediaType) {
+            let trailer = TMDBMatch.Trailer(site: "Douban", key: "\(details.mediaType.rawValue)/\(id)")
+            if await resolve(trailer) != nil { return trailer }
+        }
+        return details.trailer
+    }
+
     private func load(_ trailer: TMDBMatch.Trailer) async -> Stream? {
         if trailer.site == "IMDb" { return await imdb(trailer.key) }
+        if trailer.site == "Douban" { return await douban(trailer.key) }
+        return nil
+    }
+
+    /// A Douban trailer's MP4: the mobile detail API lists them with expiring addresses, read
+    /// when the trailer plays. Keyed "movie/<id>" or "tv/<id>".
+    private func douban(_ key: String) async -> Stream? {
+        let parts = key.split(separator: "/")
+        guard parts.count == 2, let url = URL(string: "https://m.douban.com/rexxar/api/v2/\(parts[0])/\(parts[1])") else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.setValue(DoubanCatalog.referer, forHTTPHeaderField: "Referer")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let trailers = root["trailers"] as? [[String: Any]] else { return nil }
+        for trailer in trailers {
+            guard let address = trailer["video_url"] as? String, let url = URL(string: address), url.scheme == "https" else { continue }
+            return Stream(url: url, headers: ["Referer": DoubanCatalog.referer])
+        }
         return nil
     }
 
