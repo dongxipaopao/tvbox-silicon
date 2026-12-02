@@ -1,0 +1,17 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 64b7a6e1..7da7fe34 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1095,8 +1095,10 @@ final class TVNavigationUITests: XCTestCase {
+         for _ in 0..<8 where !search.hasFocus { XCUIRemote.shared.press(.down); sleep(1) }
+         XCTAssertTrue(search.hasFocus, "The search button never took focus")
+         XCUIRemote.shared.press(.select)
+-        let page = app.descendants(matching: .any)["search.layout"]
+-        XCTAssertTrue(page.waitForExistence(timeout: 20), "The magnifier did not open the search page")
++        // tvOS shows the aggregate search page's own field (search.layout is iOS-only); its value is the title.
++        let field = app.buttons["search.field"]
++        XCTAssertTrue(field.waitForExistence(timeout: 20), "The magnifier did not open the search page")
++        XCTAssertEqual(field.value as? String, "\u{7ebf}\u{8def}\u{4e0d}\u{660e}\u{5f71}\u{7247}", "The search page opened without the film's title")
+         XCTAssertFalse(search.exists, "The failure screen is still up after opening search")
+     }
+ 
