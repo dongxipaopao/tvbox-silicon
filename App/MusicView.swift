@@ -375,14 +375,10 @@ private struct MusicHome: View {
         if let point = resumable, let track = point.queue.current {
             MusicContinueCard(point: point, track: track).padding(.bottom, 20)
         }
-        let liked = store.favorites.musicTracks.count
+        let liked = store.favorites.musicTracks.count + store.favorites.favoriteArtists.count + store.favorites.musicCollections.count
         if liked > 0 { MusicLikedLink(count: liked).padding(.bottom, 20) }
-        let likedCollections = store.favorites.musicCollections.count
-        if likedCollections > 0 { MusicLikedCollectionsLink(count: likedCollections).padding(.bottom, 20) }
         let playlists = store.playlists.playlists.count
         if playlists > 0 { MusicPlaylistsLink(count: playlists).padding(.bottom, 20) }
-        let likedArtists = store.favorites.favoriteArtists.count
-        if likedArtists > 0 { MusicLikedArtistsLink(count: likedArtists).padding(.bottom, 20) }
         if downloads { MusicDownloadsLink().padding(.bottom, 20) }
         if !browse.sections.isEmpty {
             MusicBrowseShelves(sections: browse.sections, focusScope: focusScope, pageFocus: pageFocus).padding(.bottom, 28)
@@ -623,69 +619,6 @@ private struct MusicCollectionRow: View {
     }
 }
 
-/// The way to liked albums and playlists, under Liked Songs on the Music page.
-private struct MusicLikedCollectionsLink: View {
-    let count: Int
-
-    var body: some View {
-        RouteLink { MusicLikedCollectionsView() } label: {
-            HStack(spacing: MusicLayout.gap) {
-                Image(systemName: "square.stack.fill")
-                    .font(.system(size: MusicLayout.art * 0.42, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: MusicLayout.art, height: MusicLayout.art)
-                    .background(Brand.rose.gradient, in: RoundedRectangle(cornerRadius: MusicLayout.art * 0.3, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(MusicLikedCollectionsView.title).font(.headline).lineLimit(1).foregroundStyle(.primary)
-                    Text(L10n.text("%lld albums and playlists", count)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-        }
-        .glassRow()
-    }
-}
-
-/// Albums and playlists liked from their pages, newest first (#720). Unlike one from its menu, or on its page.
-struct MusicLikedCollectionsView: View {
-    @Environment(Store.self) private var store
-
-    static var title: String { L10n.text("Liked Albums & Playlists") }
-
-    var body: some View {
-        let collections = store.favorites.musicCollections
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
-                #if os(tvOS)
-                MusicNowPlayingButton()
-                #endif
-                #if os(macOS)
-                Text(Self.title).font(.largeTitle.weight(.bold)).padding(.bottom, 20)
-                #endif
-                if collections.isEmpty {
-                    EmptyResults(symbol: "heart", title: L10n.text("No Liked Albums or Playlists"),
-                                 message: L10n.text("Like an album or playlist on its page, and it waits here."))
-                }
-                ForEach(collections) { MusicCollectionRow(collection: $0) }
-            }
-            .glassRowInsets()
-            .pageContainer()
-        }
-        .screenBackdrop()
-        .screenTitle(Self.title)
-        #if os(macOS)
-        .toolbar(removing: .title)
-        #endif
-        .musicPlayerInset()
-        #if os(tvOS)
-        .onPlayPauseCommand { store.music.toggle() }
-        #endif
-    }
-}
-
 /// Likes the artist, or unlikes them: Liked Artists on the Music page keeps them.
 private struct MusicArtistLikeButton: View {
     @Environment(Store.self) private var store
@@ -721,69 +654,6 @@ private struct MusicArtistHitRow: View {
             .contentShape(Rectangle())
         }
         .glassRow()
-    }
-}
-
-/// The way to liked artists, under the playlists on the Music page.
-private struct MusicLikedArtistsLink: View {
-    let count: Int
-
-    var body: some View {
-        RouteLink { MusicLikedArtistsView() } label: {
-            HStack(spacing: MusicLayout.gap) {
-                Image(systemName: "music.mic")
-                    .font(.system(size: MusicLayout.art * 0.42, weight: .semibold)).foregroundStyle(.white)
-                    .frame(width: MusicLayout.art, height: MusicLayout.art)
-                    .background(Brand.rose.gradient, in: RoundedRectangle(cornerRadius: MusicLayout.art * 0.3, style: .continuous))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(MusicLikedArtistsView.title).font(.headline).lineLimit(1).foregroundStyle(.primary)
-                    Text(L10n.text("%lld artists", count)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
-            }
-            .padding(.vertical, 6)
-            .contentShape(Rectangle())
-        }
-        .glassRow()
-    }
-}
-
-/// Artists liked from their pages, newest first. Unlike one from its row's menu.
-struct MusicLikedArtistsView: View {
-    @Environment(Store.self) private var store
-
-    static var title: String { L10n.text("Liked Artists") }
-
-    var body: some View {
-        let artists = store.favorites.favoriteArtists
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
-                #if os(tvOS)
-                MusicNowPlayingButton()
-                #endif
-                #if os(macOS)
-                Text(Self.title).font(.largeTitle.weight(.bold)).padding(.bottom, 20)
-                #endif
-                if artists.isEmpty {
-                    EmptyResults(symbol: "heart", title: L10n.text("No Liked Artists"),
-                                 message: L10n.text("Like an artist on their page, and they wait here."))
-                }
-                ForEach(artists) { artist in MusicLikedArtistRow(artist: artist) }
-            }
-            .glassRowInsets()
-            .pageContainer()
-        }
-        .screenBackdrop()
-        .screenTitle(Self.title)
-        #if os(macOS)
-        .toolbar(removing: .title)
-        #endif
-        .musicPlayerInset()
-        #if os(tvOS)
-        .onPlayPauseCommand { store.music.toggle() }
-        #endif
     }
 }
 
@@ -1080,7 +950,7 @@ struct MusicLikedLink: View {
                 #endif
                 VStack(alignment: .leading, spacing: 3) {
                     Text(MusicLikedView.title).font(.headline).lineLimit(1).foregroundStyle(.primary)
-                    Text(L10n.text("%lld songs", count)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                    Text(L10n.text("%lld items", count)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
@@ -1092,39 +962,36 @@ struct MusicLikedLink: View {
     }
 }
 
-/// The songs saved with Like, newest first. Play, Shuffle and Add to Up Next treat them as one list,
-/// so liking songs is all it takes to build a playlist.
+/// Everything saved with Like, as one page: the songs first, and the chips under the search switch to
+/// the liked artists, albums and playlists. Play, Shuffle and Add to Up Next treat the songs as one
+/// list, so liking songs is all it takes to build a playlist.
 struct MusicLikedView: View {
     @Environment(Store.self) private var store
 
-    static var title: String { L10n.text("Liked Songs") }
-    /// Narrows the list by title, artist or album (#1854); Play and Shuffle then take what shows.
+    static var title: String { L10n.text("Liked") }
+    /// Narrows what the chosen kind shows; on Songs, Play and Shuffle then take what shows (#1854).
     @State private var filter = ""
+    /// The chip chosen: songs, artists, albums or playlists.
+    @State private var kind = MusicSearchKind.songs
+    /// The chips, Songs first.
+    private static let kinds: [MusicSearchKind] = [.songs, .artists, .albums, .playlists]
 
     var body: some View {
         let liked = store.favorites.musicTracks
         let tracks = filter.isEmpty ? liked : liked.filter { $0.matches(filter) }
+        let artists = store.favorites.favoriteArtists
+        let shownArtists = filter.isEmpty ? artists : artists.filter { $0.name.localizedCaseInsensitiveContains(filter) }
+        let collections = store.favorites.musicCollections.filter { $0.kind == (kind == .albums ? MusicCollection.Kind.album : .playlist) }
+        let shownCollections = filter.isEmpty ? collections : collections.filter {
+            $0.title.localizedCaseInsensitiveContains(filter) || ($0.subtitle ?? "").localizedCaseInsensitiveContains(filter)
+        }
         ScrollView {
             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
-                header(tracks).padding(.bottom, 20)
-                if liked.isEmpty {
-                    EmptyResults(symbol: "heart", title: L10n.text("No Liked Songs"),
-                                 message: L10n.text("Like a song from its menu, and it waits here, ready to play as one list."))
-                } else if tracks.isEmpty {
-                    EmptyResults(symbol: "magnifyingglass", title: L10n.text("No Matching Songs"))
-                }
-                ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                    HStack(spacing: 10) {
-                        MusicTrackRow(track: track, showsFavoriteMark: false) {
-                            store.music.play(MusicQueue(tracks: tracks, start: index, source: Self.title))
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        // The row's own menu has Unlike, which is how the remote removes it.
-                        #if !os(tvOS)
-                        FavoriteHeartButton(item: .music(track), name: track.title)
-                            .fixedSize()
-                        #endif
-                    }
+                chips.padding(.bottom, 12)
+                switch kind {
+                case .songs: songs(liked: liked, tracks: tracks)
+                case .artists: people(saved: artists, shown: shownArtists)
+                default: lists(saved: collections, shown: shownCollections)
                 }
             }
             .glassRowInsets()
@@ -1132,7 +999,7 @@ struct MusicLikedView: View {
         }
         // Not on Apple TV: the system search there takes the top of the page for its keyboard row.
         #if !os(tvOS)
-        .catalogSearchable(text: $filter, prompt: L10n.text("Search Liked Songs"), endsWhenIdle: true)
+        .catalogSearchable(text: $filter, prompt: L10n.text(kind == .songs ? "Search Liked Songs" : kind == .artists ? "Search Liked Artists" : kind == .albums ? "Search Liked Albums" : "Search Liked Playlists"), endsWhenIdle: true)
         #endif
         .screenBackdrop()
         .screenTitle(Self.title)
@@ -1144,6 +1011,66 @@ struct MusicLikedView: View {
         #if os(tvOS)
         .onPlayPauseCommand { store.music.toggle() }
         #endif
+    }
+
+    private var chips: some View {
+        ChipRow {
+            GlassGroup(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(Self.kinds, id: \.self) { item in
+                        Chip(title: item.name, selected: kind == item) { kind = item }
+                    }
+                }
+            }.padding(.vertical, 4)
+        }
+        .tvFocusSection()
+    }
+
+    @ViewBuilder private func songs(liked: [MusicTrack], tracks: [MusicTrack]) -> some View {
+        header(tracks).padding(.bottom, 20)
+        if liked.isEmpty {
+            EmptyResults(symbol: "heart", title: L10n.text("No Liked Songs"),
+                         message: L10n.text("Like a song from its menu, and it waits here, ready to play as one list."))
+        } else if tracks.isEmpty {
+            EmptyResults(symbol: "magnifyingglass", title: L10n.text("No Matching Songs"))
+        }
+        ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+            HStack(spacing: 10) {
+                MusicTrackRow(track: track, showsFavoriteMark: false) {
+                    store.music.play(MusicQueue(tracks: tracks, start: index, source: Self.title))
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                // The row's own menu has Unlike, which is how the remote removes it.
+                #if !os(tvOS)
+                FavoriteHeartButton(item: .music(track), name: track.title)
+                    .fixedSize()
+                #endif
+            }
+        }
+    }
+
+    @ViewBuilder private func people(saved: [FavoriteArtist], shown: [FavoriteArtist]) -> some View {
+        Text(L10n.text("%lld artists", shown.count))
+            .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+        if saved.isEmpty {
+            EmptyResults(symbol: "heart", title: L10n.text("No Liked Artists"),
+                         message: L10n.text("Like an artist on their page, and they wait here."))
+        } else if shown.isEmpty {
+            EmptyResults(symbol: "magnifyingglass", title: L10n.text("No Matches"))
+        }
+        ForEach(shown) { artist in MusicLikedArtistRow(artist: artist) }
+    }
+
+    @ViewBuilder private func lists(saved: [MusicCollection], shown: [MusicCollection]) -> some View {
+        Text(L10n.text(kind == .albums ? "%lld albums" : "%lld playlists", shown.count))
+            .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+        if saved.isEmpty {
+            EmptyResults(symbol: "heart", title: L10n.text(kind == .albums ? "No Liked Albums" : "No Liked Playlists"),
+                         message: L10n.text("Like an album or playlist on its page, and it waits here."))
+        } else if shown.isEmpty {
+            EmptyResults(symbol: "magnifyingglass", title: L10n.text("No Matches"))
+        }
+        ForEach(shown) { MusicCollectionRow(collection: $0) }
     }
 
     private func header(_ tracks: [MusicTrack]) -> some View {

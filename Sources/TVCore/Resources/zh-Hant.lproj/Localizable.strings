@@ -2239,6 +2239,9 @@
 "No Liked Albums or Playlists" = "還沒有喜歡的專輯或歌單";
 "Like an album or playlist on its page, and it waits here." = "在專輯或歌單頁面點喜歡，它就會留在這裡。";
 "Search Liked Songs" = "搜尋喜歡的歌曲";
+"Search Liked Artists" = "搜尋喜歡的歌手";
+"Search Liked Albums" = "搜尋喜歡的專輯";
+"Search Liked Playlists" = "搜尋喜歡的歌單";
 "Info from Apple Music" = "資料來自 Apple Music";
 "Open in Apple Music" = "在 Apple Music 中打開";
 "Released %@" = "發行於 %@";
@@ -2308,6 +2311,11 @@
 "The player found no subtitle tracks inside this video." = "播放器沒有在這個影片裡找到內封字幕軌。";
 "No Matching Albums" = "沒有符合的專輯";
 "Play Top Songs" = "播放熱門歌曲";
+"Liked" = "我喜歡";
+"%lld items" = "%lld 項";
+"%lld albums" = "%lld 張專輯";
+"No Liked Albums" = "還沒有喜歡的專輯";
+"No Liked Playlists" = "還沒有喜歡的歌單";
 "No Matching Artists" = "沒有符合的歌手";
 "Try the artist's full name." = "試試完整的歌手名。";
 "Liked Artists" = "喜歡的歌手";

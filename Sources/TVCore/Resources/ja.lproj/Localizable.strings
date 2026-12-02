@@ -2239,6 +2239,9 @@
 "No Liked Albums or Playlists" = "お気に入りのアルバムやプレイリストはまだありません";
 "Like an album or playlist on its page, and it waits here." = "アルバムやプレイリストのページで「いいね」すると、ここに残ります。";
 "Search Liked Songs" = "お気に入りの曲を検索";
+"Search Liked Artists" = "お気に入りのアーティストを検索";
+"Search Liked Albums" = "お気に入りのアルバムを検索";
+"Search Liked Playlists" = "お気に入りのプレイリストを検索";
 "Info from Apple Music" = "情報提供：Apple Music";
 "Open in Apple Music" = "Apple Musicで開く";
 "Released %@" = "%@ リリース";
@@ -2308,6 +2311,11 @@
 "The player found no subtitle tracks inside this video." = "このビデオに字幕トラックは見つかりませんでした。";
 "No Matching Albums" = "一致するアルバムがありません";
 "Play Top Songs" = "人気曲を再生";
+"Liked" = "お気に入り";
+"%lld items" = "%lld件";
+"%lld albums" = "%lld枚のアルバム";
+"No Liked Albums" = "お気に入りのアルバムはまだありません";
+"No Liked Playlists" = "お気に入りのプレイリストはまだありません";
 "No Matching Artists" = "一致するアーティストがいません";
 "Try the artist's full name." = "アーティスト名を正確に入力してください。";
 "Liked Artists" = "お気に入りのアーティスト";

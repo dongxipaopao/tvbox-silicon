@@ -2239,6 +2239,9 @@
 "No Liked Albums or Playlists" = "No Liked Albums or Playlists";
 "Like an album or playlist on its page, and it waits here." = "Like an album or playlist on its page, and it waits here.";
 "Search Liked Songs" = "Search Liked Songs";
+"Search Liked Artists" = "Search Liked Artists";
+"Search Liked Albums" = "Search Liked Albums";
+"Search Liked Playlists" = "Search Liked Playlists";
 "Info from Apple Music" = "Info from Apple Music";
 "Open in Apple Music" = "Open in Apple Music";
 "Released %@" = "Released %@";
@@ -2308,6 +2311,11 @@
 "The player found no subtitle tracks inside this video." = "The player found no subtitle tracks inside this video.";
 "No Matching Albums" = "No Matching Albums";
 "Play Top Songs" = "Play Top Songs";
+"Liked" = "Liked";
+"%lld items" = "%lld items";
+"%lld albums" = "%lld albums";
+"No Liked Albums" = "No Liked Albums";
+"No Liked Playlists" = "No Liked Playlists";
 "No Matching Artists" = "No Matching Artists";
 "Try the artist's full name." = "Try the artist's full name.";
 "Liked Artists" = "Liked Artists";

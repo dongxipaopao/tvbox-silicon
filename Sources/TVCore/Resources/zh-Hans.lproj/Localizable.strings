@@ -2239,6 +2239,9 @@
 "No Liked Albums or Playlists" = "还没有喜欢的专辑或歌单";
 "Like an album or playlist on its page, and it waits here." = "在专辑或歌单页面点喜欢，它就会留在这里。";
 "Search Liked Songs" = "搜索喜欢的歌曲";
+"Search Liked Artists" = "搜索喜欢的歌手";
+"Search Liked Albums" = "搜索喜欢的专辑";
+"Search Liked Playlists" = "搜索喜欢的歌单";
 "Info from Apple Music" = "资料来自 Apple Music";
 "Open in Apple Music" = "在 Apple Music 中打开";
 "Released %@" = "发行于 %@";
@@ -2308,6 +2311,11 @@
 "The player found no subtitle tracks inside this video." = "播放器没有在这个视频里找到内封字幕轨。";
 "No Matching Albums" = "没有匹配的专辑";
 "Play Top Songs" = "播放热门歌曲";
+"Liked" = "我喜欢";
+"%lld items" = "%lld 项";
+"%lld albums" = "%lld 张专辑";
+"No Liked Albums" = "还没有喜欢的专辑";
+"No Liked Playlists" = "还没有喜欢的歌单";
 "No Matching Artists" = "没有匹配的歌手";
 "Try the artist's full name." = "试试完整的歌手名。";
 "Liked Artists" = "喜欢的歌手";
