@@ -2308,3 +2308,9 @@
 "The player found no subtitle tracks inside this video." = "播放器没有在这个视频里找到内封字幕轨。";
 "No Matching Albums" = "没有匹配的专辑";
 "Play Top Songs" = "播放热门歌曲";
+"No Matching Artists" = "没有匹配的歌手";
+"Try the artist's full name." = "试试完整的歌手名。";
+"Liked Artists" = "喜欢的歌手";
+"%lld artists" = "%lld 位歌手";
+"No Liked Artists" = "还没有喜欢的歌手";
+"Like an artist on their page, and they wait here." = "在歌手页面点喜欢，歌手就会留在这里。";

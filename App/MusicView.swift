@@ -245,6 +245,17 @@ struct MusicView: View {
             ErrorState(title: L10n.text("Unable to Search Music"), message: L10n.text("Check your network connection and try again."),
                            details: failureDetails(search), retry: { search.search(query, immediately: true) }, busy: search.busy)
                 .padding(.vertical, 24).tvFocusSection()
+        } else if search.kind == .artists {
+            // The Artists kind lists people, not their songs; a song's filters don't narrow it.
+            ForEach(search.failures.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { platform in
+                StatusNotice(text: L10n.text("%@ didn't answer, so these results are from the other catalog.", platform.name))
+                    .padding(.bottom, 10)
+            }
+            if search.artistHits.isEmpty {
+                if !search.busy { EmptyResults(symbol: "music.mic", title: L10n.text("No Matching Artists"), message: L10n.text("Try the artist's full name.")) }
+            } else {
+                ForEach(search.artistHits) { hit in MusicArtistHitRow(hit: hit) }
+            }
         } else if search.filteredOut {
             EmptyResults(symbol: "line.3.horizontal.decrease", title: L10n.text("No Matches"),
                          message: L10n.text("No results match these filters. Only songs QQ Music lists have a year, genre and language."),
@@ -260,9 +271,9 @@ struct MusicView: View {
                 #if os(macOS) || os(tvOS)
                 MusicTopResults(search: search) { playResults(from: $0) }
                 #endif
-            } else if search.kind == .songs || search.kind == .artists {
+            } else if search.kind == .songs {
                 ForEach(search.results) { track in MusicTrackRow(track: track) { playResults(from: track) } }
-            } else {
+            } else if search.kind != .artists {
                 ForEach(search.collections) { collection in MusicCollectionRow(collection: collection) }
             }
         }
@@ -370,6 +381,8 @@ private struct MusicHome: View {
         if likedCollections > 0 { MusicLikedCollectionsLink(count: likedCollections).padding(.bottom, 20) }
         let playlists = store.playlists.playlists.count
         if playlists > 0 { MusicPlaylistsLink(count: playlists).padding(.bottom, 20) }
+        let likedArtists = store.favorites.favoriteArtists.count
+        if likedArtists > 0 { MusicLikedArtistsLink(count: likedArtists).padding(.bottom, 20) }
         if downloads { MusicDownloadsLink().padding(.bottom, 20) }
         if !browse.sections.isEmpty {
             MusicBrowseShelves(sections: browse.sections, focusScope: focusScope, pageFocus: pageFocus).padding(.bottom, 28)
@@ -673,6 +686,131 @@ struct MusicLikedCollectionsView: View {
     }
 }
 
+/// Likes the artist, or unlikes them: Liked Artists on the Music page keeps them.
+private struct MusicArtistLikeButton: View {
+    @Environment(Store.self) private var store
+    let name: String
+    var artwork: URL?
+    var body: some View {
+        let on = store.favorites.contains(artist: name)
+        Button {
+            // A like without a picture keeps one an earlier like saved.
+            let artwork = artwork ?? store.favorites.favoriteArtists.first { $0.name == name }?.artwork
+            store.favorites.toggle(artist: FavoriteArtist(name: name, artwork: artwork))
+        } label: {
+            Label(L10n.text(on ? "Unlike" : "Like"), systemImage: on ? "heart.fill" : "heart")
+        }
+        .controlButton()
+    }
+}
+
+/// An artist the search found: picture and name; opens their page of songs and albums.
+private struct MusicArtistHitRow: View {
+    let hit: MusicArtistHit
+    var body: some View {
+        RouteLink {
+            MusicArtistView(name: hit.name)
+        } label: {
+            HStack(spacing: MusicLayout.gap) {
+                MusicArtwork(url: hit.artwork, size: MusicLayout.art, symbol: "music.mic", cornerRadius: MusicLayout.art / 2)
+                Text(hit.name).font(.headline).lineLimit(1).foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .glassRow()
+    }
+}
+
+/// The way to liked artists, under the playlists on the Music page.
+private struct MusicLikedArtistsLink: View {
+    let count: Int
+
+    var body: some View {
+        RouteLink { MusicLikedArtistsView() } label: {
+            HStack(spacing: MusicLayout.gap) {
+                Image(systemName: "music.mic")
+                    .font(.system(size: MusicLayout.art * 0.42, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: MusicLayout.art, height: MusicLayout.art)
+                    .background(Brand.rose.gradient, in: RoundedRectangle(cornerRadius: MusicLayout.art * 0.3, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(MusicLikedArtistsView.title).font(.headline).lineLimit(1).foregroundStyle(.primary)
+                    Text(L10n.text("%lld artists", count)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .glassRow()
+    }
+}
+
+/// Artists liked from their pages, newest first. Unlike one from its row's menu.
+struct MusicLikedArtistsView: View {
+    @Environment(Store.self) private var store
+
+    static var title: String { L10n.text("Liked Artists") }
+
+    var body: some View {
+        let artists = store.favorites.favoriteArtists
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
+                #if os(tvOS)
+                MusicNowPlayingButton()
+                #endif
+                #if os(macOS)
+                Text(Self.title).font(.largeTitle.weight(.bold)).padding(.bottom, 20)
+                #endif
+                if artists.isEmpty {
+                    EmptyResults(symbol: "heart", title: L10n.text("No Liked Artists"),
+                                 message: L10n.text("Like an artist on their page, and they wait here."))
+                }
+                ForEach(artists) { artist in MusicLikedArtistRow(artist: artist) }
+            }
+            .glassRowInsets()
+            .pageContainer()
+        }
+        .screenBackdrop()
+        .screenTitle(Self.title)
+        #if os(macOS)
+        .toolbar(removing: .title)
+        #endif
+        .musicPlayerInset()
+        #if os(tvOS)
+        .onPlayPauseCommand { store.music.toggle() }
+        #endif
+    }
+}
+
+/// A liked artist's row: picture and name; opens their page. On Apple TV, a long press unlikes.
+private struct MusicLikedArtistRow: View {
+    @Environment(Store.self) private var store
+    let artist: FavoriteArtist
+    var body: some View {
+        RouteLink {
+            MusicArtistView(name: artist.name)
+        } label: {
+            HStack(spacing: MusicLayout.gap) {
+                MusicArtwork(url: artist.artwork, size: MusicLayout.art, symbol: "music.mic", cornerRadius: MusicLayout.art / 2)
+                Text(artist.name).font(.headline).lineLimit(1).foregroundStyle(.primary)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .glassRow()
+        .contextMenu {
+            Button(L10n.text("Unlike"), systemImage: "heart.slash") { store.favorites.toggle(artist: artist) }
+        }
+    }
+}
+
 /// An artist's songs (#1755): what searching the catalogs by the artist's name finds, the best known first.
 struct MusicArtistView: View {
     let name: String
@@ -772,6 +910,7 @@ struct MusicArtistView: View {
                     .controlButton()
                 }
                 .disabled(tracks.isEmpty)
+                MusicArtistLikeButton(name: name, artwork: AppleMusicCatalog.artwork(apple?.artwork, side: 256))
             }
             .fixedSize()
             .tvFocusSection()

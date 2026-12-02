@@ -148,6 +148,14 @@ public enum FavoriteItem: Codable, Hashable, Sendable, Identifiable {
     }
 }
 
+/// An artist liked on their page: Liked Artists on the Music page keeps them, newest first.
+public struct FavoriteArtist: Codable, Hashable, Sendable, Identifiable {
+    public var name: String
+    public var artwork: URL?
+    public init(name: String, artwork: URL? = nil) { self.name = name; self.artwork = artwork }
+    public var id: String { name }
+}
+
 struct FavoriteDocument: Codable {
     var version: Int
     var items: [FavoriteItem]
@@ -166,6 +174,9 @@ struct FavoriteDocument: Codable {
     /// reason: they have no source video, and a new `FavoriteItem` case would stop an older build reading the list.
     public private(set) var discoverTitles: [TMDBCatalog.Item] = []
     private static let discoverKey = "favoriteDiscoverTitles"
+    /// Artists liked on their pages, newest first. Kept apart from `items` like `musicCollections`.
+    public private(set) var favoriteArtists: [FavoriteArtist] = []
+    private static let artistsKey = "favoriteArtists"
     /// Called after the viewer changes the list (not after `adopt`), for iCloud sync.
     @ObservationIgnored public var onChange: (@MainActor () -> Void)?
 
@@ -176,6 +187,9 @@ struct FavoriteDocument: Codable {
         }
         if let data = defaults.data(forKey: Self.discoverKey), let saved = try? JSONDecoder().decode([TMDBCatalog.Item].self, from: data) {
             discoverTitles = saved
+        }
+        if let data = defaults.data(forKey: Self.artistsKey), let saved = try? JSONDecoder().decode([FavoriteArtist].self, from: data) {
+            favoriteArtists = saved
         }
         var migrated = false
         if let data = defaults.data(forKey: Self.storageKey) {
@@ -277,6 +291,15 @@ struct FavoriteDocument: Codable {
         if let index = musicCollections.firstIndex(where: { $0.id == collection.id }) { musicCollections.remove(at: index) }
         else { musicCollections.insert(collection, at: 0) }
         if let data = try? JSONEncoder().encode(musicCollections) { defaults.set(data, forKey: Self.collectionsKey) }
+    }
+
+    public func contains(artist name: String) -> Bool { favoriteArtists.contains { $0.name == name } }
+
+    /// Likes the artist, to the top, or unlikes them.
+    public func toggle(artist: FavoriteArtist) {
+        if let index = favoriteArtists.firstIndex(where: { $0.name == artist.name }) { favoriteArtists.remove(at: index) }
+        else { favoriteArtists.insert(artist, at: 0) }
+        if let data = try? JSONEncoder().encode(favoriteArtists) { defaults.set(data, forKey: Self.artistsKey) }
     }
 
     public func contains(_ title: TMDBCatalog.Item) -> Bool { discoverTitles.contains { $0.key == title.key } }

@@ -2308,3 +2308,9 @@
 "The player found no subtitle tracks inside this video." = "播放器沒有在這個影片裡找到內封字幕軌。";
 "No Matching Albums" = "沒有符合的專輯";
 "Play Top Songs" = "播放熱門歌曲";
+"No Matching Artists" = "沒有符合的歌手";
+"Try the artist's full name." = "試試完整的歌手名。";
+"Liked Artists" = "喜歡的歌手";
+"%lld artists" = "%lld 位歌手";
+"No Liked Artists" = "還沒有喜歡的歌手";
+"Like an artist on their page, and they wait here." = "在歌手頁面點喜歡，歌手就會留在這裡。";

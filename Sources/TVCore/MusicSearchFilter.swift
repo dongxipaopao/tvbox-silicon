@@ -32,9 +32,10 @@ public struct MusicSearchFilter: Hashable, Codable, Sendable {
     /// The filters a kind's results can be narrowed by: none for playlists, the year for albums.
     public static func facets(for kind: MusicSearchKind) -> [Facet] {
         switch kind {
-        case .playlists: []
+        // Artists list people, not songs: the song facets cannot narrow them.
+        case .playlists, .artists: []
         case .albums: [.decade]
-        case .songs, .artists, .top: Facet.allCases
+        case .songs, .top: Facet.allCases
         }
     }
 

@@ -2308,3 +2308,9 @@
 "The player found no subtitle tracks inside this video." = "The player found no subtitle tracks inside this video.";
 "No Matching Albums" = "No Matching Albums";
 "Play Top Songs" = "Play Top Songs";
+"No Matching Artists" = "No Matching Artists";
+"Try the artist's full name." = "Try the artist's full name.";
+"Liked Artists" = "Liked Artists";
+"%lld artists" = "%lld artists";
+"No Liked Artists" = "No Liked Artists";
+"Like an artist on their page, and they wait here." = "Like an artist on their page, and they wait here.";

@@ -2308,3 +2308,9 @@
 "The player found no subtitle tracks inside this video." = "このビデオに字幕トラックは見つかりませんでした。";
 "No Matching Albums" = "一致するアルバムがありません";
 "Play Top Songs" = "人気曲を再生";
+"No Matching Artists" = "一致するアーティストがいません";
+"Try the artist's full name." = "アーティスト名を正確に入力してください。";
+"Liked Artists" = "お気に入りのアーティスト";
+"%lld artists" = "%lld組のアーティスト";
+"No Liked Artists" = "お気に入りのアーティストはまだいません";
+"Like an artist on their page, and they wait here." = "アーティストのページで「いいね」すると、ここに残ります。";

@@ -1,6 +1,14 @@
 import Foundation
 import Observation
 
+/// An artist the song results name, for the Artists kind's list: picture and name.
+public struct MusicArtistHit: Identifiable, Hashable, Sendable {
+    public var name: String
+    public var artwork: URL?
+    public var id: String { name }
+    public init(name: String, artwork: URL?) { self.name = name; self.artwork = artwork }
+}
+
 /// Music search across the catalogs, for songs, albums or playlists. Typing waits 350 ms before
 /// searching; each catalog answers on its own, and results show as they arrive, merged and
 /// ranked. A newer query cancels the older one, and a late answer never replaces newer results.
@@ -12,8 +20,15 @@ import Observation
     /// What shows: the catalogs' answers that pass the filter.
     public private(set) var results: [MusicTrack] = []
     public private(set) var collections: [MusicCollection] = []
+    /// The artists the song results name, for the Artists kind's list.
+    public private(set) var artistHits: [MusicArtistHit] = []
     /// Everything the catalogs answered, before the filter.
-    @ObservationIgnored private var allResults: [MusicTrack] = [] { didSet { results = allResults.filter(filter.admits) } }
+    @ObservationIgnored private var allResults: [MusicTrack] = [] {
+        didSet {
+            results = allResults.filter(filter.admits)
+            artistHits = kind == .artists ? Self.artistHits(from: allResults, query: query) : []
+        }
+    }
     @ObservationIgnored private var allCollections: [MusicCollection] = [] { didSet { collections = allCollections.filter(filter.admits) } }
     public private(set) var busy = false
     /// Why a catalog failed this time, by catalog. One failing catalog is not a failed search.
@@ -119,6 +134,31 @@ import Observation
     }
 
     public func clear() { search("") }
+
+    /// The artists the songs found, best first: the one the query names, then the ones with the most songs.
+    /// Only artists the query means are listed, not every singer the results happen to mention.
+    nonisolated static func artistHits(from tracks: [MusicTrack], query: String) -> [MusicArtistHit] {
+        let core = MusicMatching.coreQuery(query)
+        var order: [String] = [], names: [String: String] = [:], artworks: [String: URL] = [:], counts: [String: Int] = [:]
+        for track in tracks {
+            for artist in track.artists where !artist.isEmpty {
+                let key = MusicMatching.normalize(artist)
+                guard !key.isEmpty else { continue }
+                if names[key] == nil { order.append(key); names[key] = artist }
+                if artworks[key] == nil { artworks[key] = track.artwork }
+                counts[key, default: 0] += 1
+            }
+        }
+        let position = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
+        let matched = order.filter { key in
+            MusicMatching.names(core, artist: names[key] ?? "", whole: true) || (!core.isEmpty && (key.contains(core) || core.contains(key)))
+        }
+        return matched.sorted { lhs, rhs in
+            if (lhs == core) != (rhs == core) { return lhs == core }
+            if counts[lhs] != counts[rhs] { return (counts[lhs] ?? 0) > (counts[rhs] ?? 0) }
+            return (position[lhs] ?? 0) < (position[rhs] ?? 0)
+        }.map { MusicArtistHit(name: names[$0] ?? $0, artwork: artworks[$0]) }
+    }
 
     /// Shows the answers that pass `newFilter` at once. The first filter on songs also searches again for a
     /// second page from each catalog, since a filter keeps only part of one.
