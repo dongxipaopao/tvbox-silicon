@@ -19,6 +19,11 @@ struct MusicView: View {
     /// The query Return was pressed for: its direct hit plays once the search knows it. Typing
     /// something else clears it.
     @State private var autoPlayQuery: String?
+    /// The playlist a pasted NetEase share link opened (MusicSharedLink.swift).
+    @State private var linkedPlaylist: MusicCollection?
+    /// The link text being resolved, and the text that failed, so one paste resolves once.
+    @State private var resolvingLink: String?
+    @State private var failedLink: String?
     @State private var showsSettings = false
     /// Apple TV opens on the first playlist shelf's first cover, not on the search.
     @Namespace private var focusScope
@@ -41,7 +46,7 @@ struct MusicView: View {
                 #if os(tvOS)
                 let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !typed.isEmpty, typed != search.query {
-                    SearchQueryButton(query: typed) { search.search(typed, immediately: true) }
+                    SearchQueryButton(query: typed) { if !openLinkedPlaylist(typed) { search.search(typed, immediately: true) } }
                         .padding(.bottom, 12)
                 } else if typed.isEmpty {
                     MusicNowPlayingButton()
@@ -63,6 +68,7 @@ struct MusicView: View {
         #endif
         .screenBackdrop()
         .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist")) {
+            guard !openLinkedPlaylist(query) else { return }
             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
         }
@@ -73,10 +79,11 @@ struct MusicView: View {
             // submitted. Results replaced under the keyboard took focus away from the letters.
             if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { search.clear() }
             #else
-            search.search(text, kind: Self.searchKind)
+            if !openLinkedPlaylist(text) { search.search(text, kind: Self.searchKind) }
             #endif
         }
         .onSubmit(of: .search) {
+            guard !openLinkedPlaylist(query) else { return }
             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
         }
@@ -116,6 +123,14 @@ struct MusicView: View {
             #endif
         }
         #endif
+        // A pasted NetEase playlist share opens the playlist itself.
+        .navigationDestination(item: $linkedPlaylist) { collection in
+            #if os(macOS)
+            MusicCollectionView(collection: collection).musicBar()
+            #else
+            MusicCollectionView(collection: collection)
+            #endif
+        }
         .musicPlayerInset()
         #if os(tvOS)
         .onPlayPauseCommand { store.music.toggle() }
@@ -195,6 +210,30 @@ struct MusicView: View {
         #else
         nil
         #endif
+    }
+
+    /// A NetEase playlist share in the box opens that playlist instead of searching: bare
+    /// music.163.com playlist links and 163cn.tv short links, alone or inside the share text.
+    /// True while the text is such a link, so the caller skips searching for it; a link that
+    /// does not resolve to a playlist falls back to an ordinary search of the text.
+    private func openLinkedPlaylist(_ text: String) -> Bool {
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard MusicSharedLink.mentionsNetEasePlaylist(typed), failedLink != typed else { return false }
+        if resolvingLink == nil {
+            resolvingLink = typed
+            Task {
+                let collection = await MusicSharedLink.neteasePlaylist(in: typed)
+                resolvingLink = nil
+                guard query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
+                if let collection {
+                    linkedPlaylist = collection
+                } else {
+                    failedLink = typed
+                    store.musicSearch.search(typed, kind: Self.searchKind, immediately: true)
+                }
+            }
+        }
+        return true
     }
 
     private func playDirectHitIfReady() {
