@@ -41,6 +41,7 @@
 "Open Source Licenses" = "オープンソースライセンス";
 "Supports TVBox JSON subscriptions, M3U / TXT live playlists, and standard type 1 / type 4 JSON APIs. Media formats depend on the device. Local JavaScript and Python plugins are experimental on Mac, and JAR plugins are experimental on every platform; compatibility varies by source." = "TVBox JSON 配信設定、M3U / TXT ライブ再生リスト、type 1 / type 4 の標準 JSON API に対応しています。メディア形式はデバイスによって異なります。Mac のローカル JavaScript と Python プラグイン、およびすべてのプラットフォームの JAR プラグインは試験対応で、互換性は配信元によって異なります。";
 "No Favorites Yet" = "お気に入りはまだありません";
+"Save a film or a series with the heart." = "ハートで映画やシリーズを保存します。";
 "Tap the heart next to a live channel to save it on this device." = "ライブチャンネルの横にあるハートを押すと、このデバイスに保存できます。";
 "Films" = "作品";
 "Saved Episodes" = "エピソード";
@@ -2305,3 +2306,5 @@
 "It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "このデバイスでのみ非表示になります。プレイリストは変更されず、更新後も非表示のままです。";
 "Restore Deleted Channels" = "削除したチャンネルを元に戻す";
 "The player found no subtitle tracks inside this video." = "このビデオに字幕トラックは見つかりませんでした。";
+"No Matching Albums" = "一致するアルバムがありません";
+"Play Top Songs" = "人気曲を再生";

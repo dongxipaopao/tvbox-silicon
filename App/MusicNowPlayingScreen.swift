@@ -16,6 +16,8 @@ struct MusicNowPlayingScreen: View {
     @State private var tint = Color(white: 0.24)
     @State private var showsChannels = false
     @State private var showsSkip = false
+    /// The artist or album page a tap on the artist name, or the menu's album, opens over this screen.
+    @State private var page: MusicPagePick?
     @Namespace private var cover
 
     var body: some View {
@@ -77,6 +79,7 @@ struct MusicNowPlayingScreen: View {
         }
         #endif
         .sheet(isPresented: $showsChannels) { MusicChannelsView() }
+        .sheet(item: $page) { MusicPageSheet(pick: $0).preferredColorScheme(.dark) }
         .sheet(isPresented: $showsSkip) { EpisodeSkipSettingsView(session: music, book: true).preferredColorScheme(.dark) }
     }
 
@@ -119,13 +122,20 @@ struct MusicNowPlayingScreen: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(music.track?.title ?? "").font(compact ? .headline : .title3.weight(.bold)).lineLimit(1)
-                Text(music.track?.artistLine ?? "").font(compact ? .subheadline : .title3).foregroundStyle(.secondary).lineLimit(1)
+                artistName(music.track, compact: compact)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Menu {
                 if let track = music.track {
                     FavoriteMenuButton(item: .music(track), name: track.title)
                 MusicPlaylistMenu(tracks: [track])
+                    // The song's artist and album, each opening its page (the artist's songs and albums; the album's songs).
+                    ForEach(track.artists.filter { !$0.isEmpty }, id: \.self) { artist in
+                        Button { page = .artist(artist) } label: { Label(artist, systemImage: "music.mic") }
+                    }
+                    if let album = track.album, !album.isEmpty {
+                        Button { page = .album(title: album, artist: track.artists.first) } label: { Label(album, systemImage: "square.stack") }
+                    }
                     Divider()
                 }
                 if music.sourceStream != nil {
@@ -145,6 +155,21 @@ struct MusicNowPlayingScreen: View {
             .accessibilityLabel(L10n.text("More"))
         }
         .padding(.bottom, compact ? 14 : 0)
+    }
+
+    /// The artist under the title; a tap opens the artist's page, or a choice of them when several sing it.
+    @ViewBuilder private func artistName(_ track: MusicTrack?, compact: Bool) -> some View {
+        let artists = (track?.artists ?? []).filter { !$0.isEmpty }
+        let label = Text(track?.artistLine ?? "").font(compact ? .subheadline : .title3).foregroundStyle(.secondary).lineLimit(1)
+        if artists.count == 1, let artist = artists.first {
+            Button { page = .artist(artist) } label: { label }.buttonStyle(.plain)
+        } else if artists.count > 1 {
+            Menu {
+                ForEach(artists, id: \.self) { artist in Button(artist) { page = .artist(artist) } }
+            } label: { label }
+        } else {
+            label
+        }
     }
 
     /// What is actually playing, one line, the same height in every state; tapping lists channels.

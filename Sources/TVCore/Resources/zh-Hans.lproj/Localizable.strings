@@ -41,6 +41,7 @@
 "Open Source Licenses" = "开源许可";
 "Supports TVBox JSON subscriptions, M3U / TXT live playlists, and standard type 1 / type 4 JSON APIs. Media formats depend on the device. Local JavaScript and Python plugins are experimental on Mac, and JAR plugins are experimental on every platform; compatibility varies by source." = "支持 TVBox JSON 订阅、M3U / TXT 直播列表与 type 1 / type 4 标准 JSON 接口。媒体格式取决于设备。Mac 版提供实验性本地 JavaScript 和 Python 插件支持，所有平台均提供实验性 JAR 插件支持，兼容情况因视频源而异。";
 "No Favorites Yet" = "还没有收藏";
+"Save a film or a series with the heart." = "用心形按钮收藏电影或剧集。";
 "Tap the heart next to a live channel to save it on this device." = "在直播频道旁点爱心，收藏会保存在这台设备上。";
 "Films" = "影片";
 "Saved Episodes" = "剧集";
@@ -2305,3 +2306,5 @@
 "It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "只在本机隐藏,不会修改订阅源;订阅刷新后也不会回来。可在直播列表页点“恢复已删除的频道”找回。";
 "Restore Deleted Channels" = "恢复已删除的频道";
 "The player found no subtitle tracks inside this video." = "播放器没有在这个视频里找到内封字幕轨。";
+"No Matching Albums" = "没有匹配的专辑";
+"Play Top Songs" = "播放热门歌曲";

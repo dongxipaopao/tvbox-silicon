@@ -681,6 +681,14 @@ struct MusicArtistView: View {
     @State private var search: MusicSearchModel?
     /// The artist in Apple Music's catalog: picture, notes, and which songs are their best known.
     @State private var apple: AppleMusicCatalog.Artist?
+    /// Songs or albums, as NetEase's artist page has them: the songs first, the best known on top.
+    @State private var showsAlbums = false
+    /// The artist's albums: what searching the catalogs for albums by the name finds, the artist's own only.
+    @State private var albumSearch: MusicSearchModel?
+    private var albums: [MusicCollection] {
+        let singer = MusicMatching.normalize(name)
+        return (albumSearch?.collections ?? []).filter { MusicMatching.normalize($0.subtitle ?? "").contains(singer) }
+    }
 
     var body: some View {
         let tracks = AppleMusicCatalog.ranked(search?.results ?? [], top: apple?.topSongs ?? [])
@@ -690,7 +698,9 @@ struct MusicArtistView: View {
                 MusicNowPlayingButton()
                 #endif
                 header(tracks).padding(.bottom, 20)
-                if let search {
+                if showsAlbums {
+                    albumsList
+                } else if let search {
                     if tracks.isEmpty && (search.busy || search.query.isEmpty) {
                         ProgressView().frame(maxWidth: .infinity).padding(.vertical, 60)
                     } else if search.failed {
@@ -702,13 +712,15 @@ struct MusicArtistView: View {
                         EmptyResults(symbol: "music.mic", title: L10n.text("No Matching Songs"))
                     }
                 }
-                #if os(macOS)
-                MusicSongTable(tracks: tracks) { store.music.play(MusicQueue(tracks: tracks, start: $0, source: name)) }
-                #else
-                ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                    MusicTrackRow(track: track) { store.music.play(MusicQueue(tracks: tracks, start: index, source: name)) }
+                if !showsAlbums {
+                    #if os(macOS)
+                    MusicSongTable(tracks: tracks) { store.music.play(MusicQueue(tracks: tracks, start: $0, source: name)) }
+                    #else
+                    ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+                        MusicTrackRow(track: track) { store.music.play(MusicQueue(tracks: tracks, start: index, source: name)) }
+                    }
+                    #endif
                 }
-                #endif
             }
             .glassRowInsets()
             .pageContainer()
@@ -727,6 +739,9 @@ struct MusicArtistView: View {
             let model = MusicSearchModel(catalogs: MusicSearchModel.defaultCatalogs() + [MusicExtensionCatalog()], kind: .artists)
             search = model
             model.search(name, kind: .artists, immediately: true)
+            let albumModel = MusicSearchModel(catalogs: MusicSearchModel.defaultCatalogs() + [MusicExtensionCatalog()], kind: .albums)
+            albumSearch = albumModel
+            albumModel.search(name, kind: .albums, immediately: true)
             apple = await AppleMusicCatalog.shared.artist(named: name)
         }
     }
@@ -738,10 +753,17 @@ struct MusicArtistView: View {
             Text(name).font(.largeTitle.weight(.bold))
             #endif
             if let apple { MusicAppleArtistSummary(artist: apple) }
+            Picker("", selection: $showsAlbums) {
+                Text(L10n.text("Songs")).tag(false)
+                Text(L10n.text("Albums")).tag(true)
+            }
+            .pickerStyle(.segmented)
+            .frame(maxWidth: 420)
+            .accessibilityIdentifier("music.artist.tabs")
             HStack(spacing: 10) {
                 Group {
                     Button { store.music.play(MusicQueue(tracks: tracks, start: 0, source: name)) } label: {
-                        Label(L10n.text("Play"), systemImage: "play.fill")
+                        Label(L10n.text("Play Top Songs"), systemImage: "play.fill")
                     }
                     .controlButton(prominent: true)
                     Button { store.music.play(MusicQueue.shuffled(tracks, source: name)) } label: {
@@ -757,10 +779,35 @@ struct MusicArtistView: View {
     }
 }
 
+extension MusicArtistView {
+    /// The artist's albums as covers, newest catalog order, with a spinner while the catalogs answer.
+    @ViewBuilder fileprivate var albumsList: some View {
+        if albums.isEmpty {
+            if albumSearch?.busy ?? true {
+                ProgressView().frame(maxWidth: .infinity).padding(.vertical, 60)
+            } else {
+                EmptyResults(symbol: "square.stack", title: L10n.text("No Matching Albums"))
+            }
+        } else {
+            #if os(tvOS)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 260), spacing: 40)], alignment: .leading, spacing: 40) {
+                ForEach(albums) { MusicCollectionTile(collection: $0) }
+            }
+            .tvFocusSection()
+            #else
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], alignment: .leading, spacing: 20) {
+                ForEach(albums) { MusicCollectionTile(collection: $0) }
+            }
+            #endif
+        }
+    }
+}
+
 /// An album or playlist: its tracks, Play and Shuffle. Playing a track queues the whole list from it.
 struct MusicCollectionView: View {
     let collection: MusicCollection
     @Environment(Store.self) private var store
+    @Environment(\.openRoute) private var openRoute
     @State private var tracks: [MusicTrack] = []
     @State private var loading = false
     @State private var error: String?
@@ -840,6 +887,13 @@ struct MusicCollectionView: View {
                     Text(L10n.text(collection.kind == .album ? "Album" : "Playlist")).font(.caption.weight(.semibold)).foregroundStyle(Brand.accent)
                     Text(collection.title).font(.title2.weight(.bold)).lineLimit(2)
                     Text(Self.details(collection)).font(.subheadline).foregroundStyle(.secondary).lineLimit(3)
+                    // As NetEase's album page links its artist: a tap opens the artist's songs and albums.
+                    if collection.kind == .album, let artist = collection.subtitle, let openRoute {
+                        Button { openRoute(Route { AnyView(MusicArtistView(name: artist)) }) } label: {
+                            Label(artist, systemImage: "music.mic").font(.subheadline.weight(.semibold))
+                        }
+                        .buttonStyle(.plain).foregroundStyle(Brand.accent)
+                    }
                 }
             }
             HStack(spacing: 10) {

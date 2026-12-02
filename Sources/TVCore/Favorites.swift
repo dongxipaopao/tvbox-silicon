@@ -14,8 +14,11 @@ public struct FavoriteVideo: Codable, Hashable, Sendable {
     public var poster: URL?
     public var posterHeaders: [String: String]
     public var year: String?
+    /// More than one episode when it was saved: a series, for the Favorites categories. Nil on saves from before
+    /// the categories, which list with the films until it is saved again.
+    public var series: Bool?
 
-    public init(origin: URL, sourceKey: String, sourceName: String, videoID: String, videoName: String, poster: URL?, posterHeaders: [String: String], year: String?) {
+    public init(origin: URL, sourceKey: String, sourceName: String, videoID: String, videoName: String, poster: URL?, posterHeaders: [String: String], year: String?, series: Bool? = nil) {
         self.origin = origin
         self.sourceKey = sourceKey
         self.sourceName = sourceName
@@ -24,10 +27,11 @@ public struct FavoriteVideo: Codable, Hashable, Sendable {
         self.poster = poster
         self.posterHeaders = posterHeaders
         self.year = year
+        self.series = series
     }
 
     public init(origin fallback: URL, site: Site, video: Video) {
-        self.init(origin: site.origin(or: fallback), sourceKey: site.sourceKey, sourceName: site.name, videoID: video.id, videoName: video.name, poster: video.poster, posterHeaders: video.posterHeaders, year: video.year)
+        self.init(origin: site.origin(or: fallback), sourceKey: site.sourceKey, sourceName: site.name, videoID: video.id, videoName: video.name, poster: video.poster, posterHeaders: video.posterHeaders, year: video.year, series: video.episodes.count > 1)
     }
 
     /// Enough for the detail page to refetch this title. Playback addresses are not stored.

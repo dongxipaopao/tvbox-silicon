@@ -3,22 +3,34 @@ import TVCore
 
 struct FavoritesView: View {
     @Environment(Store.self) private var store
-    /// The kind the chips show alone; empty shows every kind.
-    @AppStorage("favoritesFilter") private var filterKind = ""
-    /// The chosen kind while there are favorites of it; else everything, so the page is never empty.
-    private var filter: FavoriteKind? {
-        FavoriteKind(rawValue: filterKind).flatMap { favoriteKinds.contains($0) ? $0 : nil }
+    /// The category the chips show alone; empty shows both. Favorites are films and series only: liked songs live
+    /// on the Music page, and saved live channels and cloud files stay in the data but are not listed here.
+    @AppStorage("favoritesFilter") private var filter = ""
+    /// The film favorites: videos saved with one episode, and films saved on a Discover page.
+    private var filmVideos: [FavoriteVideo] { videos.filter { $0.series != true } }
+    private var filmTitles: [TMDBCatalog.Item] { store.favorites.discoverTitles.filter { $0.mediaType == .movie } }
+    /// The series favorites: videos saved with several episodes, series saved on a Discover page, and single episodes.
+    private var seriesVideos: [FavoriteVideo] { videos.filter { $0.series == true } }
+    private var seriesTitles: [TMDBCatalog.Item] { store.favorites.discoverTitles.filter { $0.mediaType == .tv } }
+    private var videos: [FavoriteVideo] {
+        store.favorites.items(.video).compactMap { item in
+            if case .video(let video) = item { return video }
+            return nil
+        }
     }
-    /// Live channels are not part of this app; any saved earlier stay in the data but are not listed.
-    private var favoriteKinds: [FavoriteKind] { store.favorites.kinds.filter { $0 != .live } }
-    private func shows(_ kind: FavoriteKind) -> Bool {
-        (filter == nil || filter == kind) && !store.favorites.items(kind).isEmpty
+    private var episodes: [FavoriteItem] { store.favorites.items(.episode) }
+    private var isEmpty: Bool {
+        videos.isEmpty && episodes.isEmpty && store.favorites.discoverTitles.isEmpty
     }
+    private var hasFilms: Bool { !filmVideos.isEmpty || !filmTitles.isEmpty }
+    private var hasSeries: Bool { !seriesVideos.isEmpty || !seriesTitles.isEmpty || !episodes.isEmpty }
+    private var showsFilms: Bool { (filter.isEmpty || filter == "film") && hasFilms }
+    private var showsSeries: Bool { (filter.isEmpty || filter == "series") && hasSeries }
     var body: some View {
         Group {
-            if favoriteKinds.isEmpty && store.favorites.discoverTitles.isEmpty {
+            if isEmpty {
                 EmptyPage(symbol: AppSection.favorites.icon, title: L10n.text("No Favorites Yet"),
-                          message: L10n.text("Save a video, an episode, a song, or a cloud file with the heart."),
+                          message: L10n.text("Save a film or a series with the heart."),
                           action: AppSection.discover.title, actionSymbol: AppSection.discover.icon, perform: { store.section = .discover })
             } else {
                 ScrollView {
@@ -26,12 +38,9 @@ struct FavoritesView: View {
                         if let error = store.favorites.persistenceError {
                             StatusNotice(text: L10n.text("Unable to save favorites: %@", error))
                         }
-                        if favoriteKinds.count > 1 { filterBar }
-                        if filter == nil, !store.favorites.discoverTitles.isEmpty { discoverSection }
-                        if shows(.video) { filmSection }
-                        if shows(.episode) { episodeSection }
-                        if shows(.music) { musicSection }
-                        if shows(.cloud) { cloudSection }
+                        if hasFilms && hasSeries { filterBar }
+                        if showsFilms { filmSection }
+                        if showsSeries { seriesSection }
                     }
                     .pageContainer()
                 }
@@ -41,15 +50,20 @@ struct FavoritesView: View {
         .tabTitle(L10n.text("Favorites"))
     }
 
-    /// One chip per kind that has favorites, with the sections' own names.
+    /// The categories, when both have favorites: everything, only the films, or only the series.
     private var filterBar: some View {
         ChipRow {
             GlassGroup(spacing: 8) {
                 HStack(spacing: 8) {
-                    Chip(title: L10n.text("All"), selected: filter == nil) { filterKind = "" }
-                    ForEach(favoriteKinds, id: \.self) { kind in
-                        Chip(title: title(kind), selected: filter == kind) { filterKind = kind.rawValue }
-                            .accessibilityIdentifier("favorites.filter.\(kind.rawValue)")
+                    Chip(title: L10n.text("All"), selected: filter.isEmpty) { filter = "" }
+                        .accessibilityIdentifier("favorites.filter.all")
+                    if hasFilms {
+                        Chip(title: L10n.text("Films"), selected: filter == "film") { filter = "film" }
+                            .accessibilityIdentifier("favorites.filter.film")
+                    }
+                    if hasSeries {
+                        Chip(title: L10n.text("TV Series"), selected: filter == "series") { filter = "series" }
+                            .accessibilityIdentifier("favorites.filter.series")
                     }
                 }
             }.padding(.vertical, 4)
@@ -57,89 +71,52 @@ struct FavoritesView: View {
         .tvFocusSection()
     }
 
-    private func title(_ kind: FavoriteKind) -> String {
-        switch kind {
-        case .live: L10n.text("Live TV")
-        case .video: L10n.text("Films")
-        case .episode: L10n.text("Saved Episodes")
-        case .music: L10n.text("Liked Songs")
-        case .cloud: L10n.text("Cloud Files")
-        }
-    }
-
     private var filmSection: some View {
         VStack(alignment: .leading, spacing: Layout.headerSpacing) {
             SectionHeader(title: L10n.text("Films"))
             LazyVGrid(columns: Layout.posterColumns, spacing: Layout.gridRowSpacing) {
-                ForEach(store.favorites.items(.video)) { item in
-                    if case .video(let video) = item { FavoriteFilmCard(video: video) }
-                }
+                ForEach(filmVideos, id: \.self) { video in FavoriteFilmCard(video: video) }
+                ForEach(filmTitles) { title in discoverCard(title) }
             }
         }
         .tvFocusSection()
     }
 
-    /// Titles saved with the heart on a Discover page; opening one shows that page again.
-    private var discoverSection: some View {
-        VStack(alignment: .leading, spacing: Layout.headerSpacing) {
-            SectionHeader(title: L10n.text("Discover Titles"))
-            LazyVGrid(columns: Layout.posterColumns, spacing: Layout.gridRowSpacing) {
-                ForEach(store.favorites.discoverTitles) { title in
-                    RouteLink { DiscoverDetailView(item: title) } label: {
-                        VStack(alignment: .leading, spacing: 8) {
-                            PosterImage(url: title.poster).aspectRatio(2 / 3, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 12))
-                            Text(title.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        }
+    private var seriesSection: some View {
+        VStack(alignment: .leading, spacing: Layout.sectionSpacing) {
+            if !seriesVideos.isEmpty || !seriesTitles.isEmpty {
+                VStack(alignment: .leading, spacing: Layout.headerSpacing) {
+                    SectionHeader(title: L10n.text("TV Series"))
+                    LazyVGrid(columns: Layout.posterColumns, spacing: Layout.gridRowSpacing) {
+                        ForEach(seriesVideos, id: \.self) { video in FavoriteFilmCard(video: video) }
+                        ForEach(seriesTitles) { title in discoverCard(title) }
                     }
-                    .cardButton()
-                    .contextMenu { Button(L10n.text("Remove from Favorites")) { store.favorites.toggle(title) } }
-                    .accessibilityIdentifier("favorites.discover.\(title.key)")
                 }
+                .tvFocusSection()
+            }
+            if !episodes.isEmpty { episodeSection }
+        }
+    }
+
+    /// A title saved with the heart on a Discover page; opening it shows that page again.
+    private func discoverCard(_ title: TMDBCatalog.Item) -> some View {
+        RouteLink { DiscoverDetailView(item: title) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                PosterImage(url: title.poster).aspectRatio(2 / 3, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 12))
+                Text(title.name).font(.subheadline.weight(.semibold)).lineLimit(1)
             }
         }
-        .tvFocusSection()
+        .cardButton()
+        .contextMenu { Button(L10n.text("Remove from Favorites")) { store.favorites.toggle(title) } }
+        .accessibilityIdentifier("favorites.discover.\(title.key)")
     }
 
     private var episodeSection: some View {
         VStack(alignment: .leading, spacing: Layout.headerSpacing) {
             SectionHeader(title: L10n.text("Saved Episodes"))
             LazyVGrid(columns: Layout.posterColumns, spacing: Layout.gridRowSpacing) {
-                ForEach(store.favorites.items(.episode)) { item in
+                ForEach(episodes) { item in
                     if case .episode(let episode) = item { FavoriteEpisodeCard(episode: episode) }
-                }
-            }
-        }
-        .tvFocusSection()
-    }
-
-    private var musicSection: some View {
-        VStack(alignment: .leading, spacing: Layout.headerSpacing) {
-            SectionHeader(title: L10n.text("Liked Songs"))
-            LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
-                ForEach(store.favorites.items(.music)) { item in
-                    if case .music(let track) = item {
-                        HStack(spacing: 10) {
-                            MusicTrackRow(track: track, showsFavoriteMark: false) { store.music.play(track) }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                            // The row's own menu has Unlike, which is how the remote removes it.
-                            #if !os(tvOS)
-                            FavoriteHeartButton(item: .music(track), name: track.title)
-                                .fixedSize()
-                            #endif
-                        }
-                    }
-                }
-            }
-        }
-        .tvFocusSection()
-    }
-
-    private var cloudSection: some View {
-        VStack(alignment: .leading, spacing: Layout.headerSpacing) {
-            SectionHeader(title: L10n.text("Cloud Files"))
-            LazyVStack(alignment: .leading, spacing: Layout.cardSpacing) {
-                ForEach(store.favorites.items(.cloud)) { item in
-                    if case .cloud(let file) = item { FavoriteCloudRow(file: file) }
                 }
             }
         }

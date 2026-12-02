@@ -41,6 +41,7 @@
 "Open Source Licenses" = "Open Source Licenses";
 "Supports TVBox JSON subscriptions, M3U / TXT live playlists, and standard type 1 / type 4 JSON APIs. Media formats depend on the device. Local JavaScript and Python plugins are experimental on Mac, and JAR plugins are experimental on every platform; compatibility varies by source." = "Supports TVBox JSON subscriptions, M3U / TXT live playlists, and standard type 1 / type 4 JSON APIs. Media formats depend on the device. Local JavaScript and Python plugins are experimental on Mac, and JAR plugins are experimental on every platform; compatibility varies by source.";
 "No Favorites Yet" = "No Favorites Yet";
+"Save a film or a series with the heart." = "Save a film or a series with the heart.";
 "Tap the heart next to a live channel to save it on this device." = "Tap the heart next to a live channel to save it on this device.";
 "Films" = "Films";
 "Saved Episodes" = "Saved Episodes";
@@ -2305,3 +2306,5 @@
 "It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes.";
 "Restore Deleted Channels" = "Restore Deleted Channels";
 "The player found no subtitle tracks inside this video." = "The player found no subtitle tracks inside this video.";
+"No Matching Albums" = "No Matching Albums";
+"Play Top Songs" = "Play Top Songs";

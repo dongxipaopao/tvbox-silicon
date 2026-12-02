@@ -12,6 +12,8 @@ struct MusicPlayerScreen: View {
     @Environment(\.dismiss) private var dismiss
     /// Lyrics show by themselves when the song has them; the transport bar turns them off.
     @State private var showsLyrics = true
+    /// The artist or album page the transport bar's menu opens over the player.
+    @State private var page: MusicPagePick?
 
     var body: some View {
         let music = store.music
@@ -19,8 +21,9 @@ struct MusicPlayerScreen: View {
         let revision = [String(music.queue?.index ?? -1), String(music.queue?.tracks.count ?? 0), String(music.attempts.count),
                         music.selection?.candidate.id ?? "", String(music.lyrics != nil), String(music.lyricsOffset), String(showsLyrics)]
             .joined(separator: "|")
-        MusicNativePlayer(store: store, showsLyrics: $showsLyrics, revision: revision)
+        MusicNativePlayer(store: store, showsLyrics: $showsLyrics, revision: revision, openPage: { page = $0 })
             .ignoresSafeArea()
+            .fullScreenCover(item: $page) { MusicPageSheet(pick: $0) }
             .onChange(of: music.track == nil) { _, gone in if gone { dismiss() } }
     }
 }
@@ -75,6 +78,7 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
     let store: Store
     @Binding var showsLyrics: Bool
     let revision: String
+    let openPage: (MusicPagePick) -> Void
     /// Up and Down on the remote change the song while the transport bar is hidden (Up: previous, Down: next), one song per click.
     /// With the bar showing, they move AVKit's focus along it as before, so the bar's own buttons stay reachable.
     final class Coordinator: NSObject, UIGestureRecognizerDelegate, @preconcurrency AVPlayerViewControllerDelegate {
@@ -158,6 +162,15 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         if controller.player !== music.player { controller.player = music.player }
         context.coordinator.host?.rootView = overlay
         var items: [UIMenuElement] = []
+        // The song's artist and album: each opens its page over the player.
+        if let track = music.track {
+            for artist in track.artists where !artist.isEmpty {
+                items.append(UIAction(title: artist, image: UIImage(systemName: "music.mic")) { _ in openPage(.artist(artist)) })
+            }
+            if let album = track.album, !album.isEmpty {
+                items.append(UIAction(title: album, image: UIImage(systemName: "square.stack")) { _ in openPage(.album(title: album, artist: track.artists.first)) })
+            }
+        }
         if let queue = music.queue, queue.tracks.count > 1 {
             let previous = queue.hasPrevious ? queue.tracks[queue.index - 1].title : nil
             // With the whole queue repeating, the last song is followed by the first.
