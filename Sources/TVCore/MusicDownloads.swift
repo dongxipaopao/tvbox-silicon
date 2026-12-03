@@ -55,7 +55,7 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
 
     /// When a failed download may run again: only a rate limit waits — as long as the channel said, a
     /// minute when it did not — and only a few times per song; anything else fails at once.
-    static func rateLimitWait(_ error: Error, retries: Int, now: Date = Date()) -> Date? {
+    nonisolated static func rateLimitWait(_ error: Error, retries: Int, now: Date = Date()) -> Date? {
         guard retries < limitRetriesAllowed, case .rateLimited(let until) = MusicProviderError(error) else { return nil }
         return max(until ?? now.addingTimeInterval(60), now)
     }
@@ -213,7 +213,7 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
 
     /// Even shares, not priority: a channel already running a download is left to it (one lane each), a
     /// channel pausing for a rate limit is skipped until the pause ends, and ties take the first channel.
-    static func pickChannel(candidates: [MusicCandidate], loads: [String: Int], cooled: [String: Date], now: Date = Date()) -> MusicCandidate? {
+    nonisolated static func pickChannel(candidates: [MusicCandidate], loads: [String: Int], cooled: [String: Date], now: Date = Date()) -> MusicCandidate? {
         candidates
             .filter { (loads[$0.provider.rawValue] ?? 0) == 0 && (cooled[$0.provider.rawValue] ?? .distantPast) <= now }
             .min { (loads[$0.provider.rawValue] ?? 0) < (loads[$1.provider.rawValue] ?? 0) }
