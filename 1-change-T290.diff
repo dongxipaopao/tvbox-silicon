@@ -1,0 +1,13 @@
+diff --git a/Tests/TVCoreTests/MusicPlaylistsTests.swift b/Tests/TVCoreTests/MusicPlaylistsTests.swift
+index 05145066..dfdb26d3 100644
+--- a/Tests/TVCoreTests/MusicPlaylistsTests.swift
++++ b/Tests/TVCoreTests/MusicPlaylistsTests.swift
+@@ -116,7 +116,7 @@ private func song(_ title: String, _ id: String) -> MusicTrack {
+ }
+ 
+ /// Playlists saved before imports existed carry no source fields and still load (#290).
+-@MainActor @Test func playlistsSavedBeforeImportsStillLoad() throws {
++@MainActor @Test func playlistsSavedBeforeImportsStillLoad() async throws {
+     let suite = "playlists-legacy-" + UUID().uuidString
+     let defaults = try #require(UserDefaults(suiteName: suite))
+     defer { defaults.removePersistentDomain(forName: suite) }
