@@ -11,12 +11,23 @@ public struct KugouMusicCatalog: MusicCatalogSource {
     static let timeout: TimeInterval = 6
     public init(transport: MusicTransport = URLSessionMusicTransport()) { self.transport = transport }
 
+    /// mobilecdn.kugou.com answers over HTTPS with a certificate issued for *.cdn.myqcloud.com (checked 2026-12-04:
+    /// the name does not match, so URLSession fails with -1202). mobiles.kugou.com serves the same search with a
+    /// matching certificate; the CDN host over plain HTTP stays as the second try.
+    static let hosts = ["https://mobiles.kugou.com", "http://mobilecdn.kugou.com"]
+
     public func search(_ query: String, page: Int) async throws -> [MusicTrack] {
-        let url = MusicHTTP.url("https://mobilecdn.kugou.com/api/v3/search/song", [
-            ("format", "json"), ("keyword", query), ("page", String(page)),
-            ("pagesize", String(Self.pageSize)), ("showtype", "1"),
-        ])
-        return try Self.parse(try await MusicHTTP.json(transport, MusicHTTP.request(url, timeout: Self.timeout), timeout: Self.timeout))
+        var failure: Error = MusicProviderError.noResource
+        for host in Self.hosts {
+            let url = MusicHTTP.url(host + "/api/v3/search/song", [
+                ("format", "json"), ("keyword", query), ("page", String(page)),
+                ("pagesize", String(Self.pageSize)), ("showtype", "1"),
+            ])
+            do {
+                return try Self.parse(try await MusicHTTP.json(transport, MusicHTTP.request(url, timeout: Self.timeout), timeout: Self.timeout))
+            } catch { failure = error }
+        }
+        throw failure
     }
 
     static func parse(_ json: JSONValue) throws -> [MusicTrack] {

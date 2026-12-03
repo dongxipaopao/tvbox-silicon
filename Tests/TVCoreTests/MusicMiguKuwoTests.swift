@@ -68,3 +68,30 @@ private func json(_ text: String) throws -> JSONValue { try JSONDecoder().decode
     let legacy = try #require(try KugouMusicCatalog.parse(old).first)
     #expect(legacy.title == "千里之外" && legacy.artists == ["周杰伦", "费玉清"] && legacy.id == "kugou:FFEE")
 }
+
+private final class KugouHostStub: MusicTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _hosts: [String] = []
+    var hosts: [String] { lock.withLock { _hosts } }
+    let failing: Set<String>
+    init(failing: Set<String>) { self.failing = failing }
+    func send(_ request: URLRequest, limit: Int) async throws -> MusicHTTPResponse {
+        let host = request.url?.host ?? ""
+        lock.withLock { _hosts.append(host) }
+        if failing.contains(host) { throw URLError(.serverCertificateUntrusted) }
+        return MusicHTTPResponse(status: 200, body: Data(#"{"status":1,"data":{"info":[{"hash":"H1","songname":"晴天","singername":"周杰伦","duration":269}]}}"#.utf8))
+    }
+}
+
+@Test func kugouSearchAsksTheHostWithAMatchingCertificateAndFallsBack() async throws {
+    // mobilecdn.kugou.com's HTTPS certificate names *.cdn.myqcloud.com (-1202): it is not asked first.
+    let good = KugouHostStub(failing: [])
+    let tracks = try await KugouMusicCatalog(transport: good).search("周杰伦", page: 1)
+    #expect(tracks.first?.songID == "H1")
+    #expect(good.hosts == ["mobiles.kugou.com"])
+    // If that host fails, the CDN host answers.
+    let fallback = KugouHostStub(failing: ["mobiles.kugou.com"])
+    let again = try await KugouMusicCatalog(transport: fallback).search("周杰伦", page: 1)
+    #expect(again.count == 1)
+    #expect(fallback.hosts == ["mobiles.kugou.com", "mobilecdn.kugou.com"])
+}
