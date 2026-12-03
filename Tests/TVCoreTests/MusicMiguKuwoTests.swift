@@ -87,7 +87,7 @@ private final class KugouHostStub: MusicTransport, @unchecked Sendable {
     // mobilecdn.kugou.com's HTTPS certificate names *.cdn.myqcloud.com (-1202): it is not asked first.
     let good = KugouHostStub(failing: [])
     let tracks = try await KugouMusicCatalog(transport: good).search("周杰伦", page: 1)
-    #expect(tracks.first?.songID == "H1")
+    #expect(tracks.first?.ids[.kugou] == "H1")
     #expect(good.hosts == ["mobiles.kugou.com"])
     // If that host fails, the CDN host answers.
     let fallback = KugouHostStub(failing: ["mobiles.kugou.com"])

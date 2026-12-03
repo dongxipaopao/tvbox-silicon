@@ -775,7 +775,7 @@ private struct FakeCatalog: MusicCatalogSource {
 /// After it answers, the channels page names the script that played and lists the others to switch to.
 @Test func lxStartsAsOneChannelThenNamesTheScript() async throws {
     let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-split")
-    var played = stream("/mp3/271"); played.upstream = "lx:墨澜聚合音源"
+    let played = ResolvedMusicStream(url: URL(string: "https://audio.test/mp3/271")!, upstream: "lx:墨澜聚合音源")
     let all = FakeProvider(id: .lx, platforms: [.netease]) { _ in played }
     let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease]) { _ in stream("/mp3/271") }
     let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease]) { _ in stream("/mp3/272") }
