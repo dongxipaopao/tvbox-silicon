@@ -530,7 +530,6 @@ struct FormSettingsView: View {
     @State private var showsFeedback = false
     @Environment(\.openURL) private var openURL
     @AppStorage(PhoneTabs.labelsKey) private var showsTabLabels = true
-    @AppStorage(MediaBadgeSetting.key) private var showsMediaBadges = true
     @AppStorage(PhoneTabs.collapsesKey) private var collapsesTabBar = true
     #endif
     #if os(macOS)

@@ -1130,8 +1130,8 @@ struct MusicRecentView: View {
 
     var body: some View {
         let history = store.music.library.history
-        let songs = history.filter { $0.track != nil }
-        let shownSongs = filter.isEmpty ? songs : songs.filter { $0.track?.matches(filter) ?? false }
+        let allSongs = history.filter { $0.track != nil }
+        let shownSongs = filter.isEmpty ? allSongs : allSongs.filter { $0.track?.matches(filter) ?? false }
         let lists = history.filter { $0.collection != nil }
         let shownLists = filter.isEmpty ? lists : lists.filter {
             ($0.collection?.title ?? "").localizedCaseInsensitiveContains(filter) || ($0.collection?.subtitle ?? "").localizedCaseInsensitiveContains(filter)
@@ -1140,7 +1140,7 @@ struct MusicRecentView: View {
             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
                 chips.padding(.bottom, 12)
                 switch kind {
-                case .songs: songs(all: songs, shown: shownSongs)
+                case .songs: songs(all: allSongs, shown: shownSongs)
                 default: collections(all: lists, shown: shownLists)
                 }
             }
