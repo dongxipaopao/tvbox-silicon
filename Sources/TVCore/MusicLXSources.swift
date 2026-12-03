@@ -345,16 +345,18 @@ public actor LXSourceRuntime {
 
 /// The enabled LX sources as one channel: each source that covers the catalog is asked in turn.
 public struct LXMusicProvider: MusicStreamAlternatives {
-    public let id = MusicProviderID.lx
+    public let id: MusicProviderID
     public let platforms: Set<MusicPlatform>
     let sources: [LXSource]
     let library: LXSourceLibrary
     let runtime: LXSourceRuntime
     let health: MusicHealth
 
-    public init?(sources: [LXSource], library: LXSourceLibrary = .shared, runtime: LXSourceRuntime = .shared, health: MusicHealth = .shared) {
+    /// One provider per script keeps the listener's order and cooldowns per source; pass `id` `.lx(script:)`
+    /// for that, or leave the default `.lx` for the sources as one channel.
+    public init?(sources: [LXSource], id: MusicProviderID = .lx, library: LXSourceLibrary = .shared, runtime: LXSourceRuntime = .shared, health: MusicHealth = .shared) {
         guard !sources.isEmpty else { return nil }
-        self.sources = sources; self.library = library; self.runtime = runtime; self.health = health
+        self.id = id; self.sources = sources; self.library = library; self.runtime = runtime; self.health = health
         platforms = Set(sources.flatMap(\.platforms))
     }
 
@@ -372,6 +374,10 @@ public struct LXMusicProvider: MusicStreamAlternatives {
         let key = LXSourceKey.key(platform)
         let info = LXSourceKey.musicInfo(songID: songID, platform: platform, track: track)
         var failure = MusicProviderError.noResource
+        // A provider of one source is the resolver's per-script channel: the resolver keeps that candidate's
+        // record under the very same key, so recording here too would count every answer twice. The request
+        // budget stays shared by all LX sources.
+        let recordHealth = sources.count > 1
         for source in await ordered(for: platform) where !skipping.contains(Self.upstream(source)) {
             guard let declared = source.sources[key],
                   let tier = LXSourceKey.quality(from: declared, for: quality) else { continue }
@@ -380,14 +386,14 @@ public struct LXMusicProvider: MusicStreamAlternatives {
             let healthKey = Self.healthKey(source, platform), started = Date()
             do {
                 let url = try await runtime.musicURL(source, library: library, key: key, quality: tier, musicInfo: info)
-                await health.record(healthKey, error: nil)
+                if recordHealth { await health.record(healthKey, error: nil) }
                 return ResolvedMusicStream(url: url, claimedQuality: tier, upstream: Self.upstream(source))
             } catch {
                 failure = MusicProviderError(error)
                 // The channel's time ran out while this source was still thinking: that is this source's timeout, and the
                 // sources after it never got a turn.
                 let slow = failure == .cancelled && Date().timeIntervalSince(started) >= Self.slowAnswer
-                await health.record(healthKey, error: slow ? .timeout : failure)
+                if recordHealth { await health.record(healthKey, error: slow ? .timeout : failure) }
                 if failure == .cancelled { throw failure }
             }
         }

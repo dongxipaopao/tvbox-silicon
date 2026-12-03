@@ -287,6 +287,9 @@ public struct MusicResolver: Sendable {
     var parallel = 2
     /// The order to ask in: the subscription's, then the listener's LX Music sources.
     let routes: MusicRoutes
+    /// The LX Music scripts, one provider each, in the listener's order: every script is its own candidate on
+    /// the channels page, named and picked on its own.
+    let lxProviders: [any MusicStreamProvider]
     /// Whether a subscription lists music channels. Without one only LX Music sources are asked, and when they find
     /// nothing the failure says what is missing rather than what the last source did (#979).
     var channelsListed = true
@@ -297,6 +300,7 @@ public struct MusicResolver: Sendable {
                 companions: MusicCompanionFinder? = nil, budget: TimeInterval = 15) {
         self.routes = routes
         self.providers = Dictionary(providers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        self.lxProviders = providers.filter { $0.id.lxScript != nil }
         self.prober = prober; self.health = health; self.companions = companions; self.budget = budget
     }
 
@@ -309,17 +313,28 @@ public struct MusicResolver: Sendable {
                 list.append(CloudMusicProvider(channel: channel, api: listing.api, key: preferences.key(channel.id), health: health))
             }
         }
-        if preferences.enabled(.lx), let lx = LXMusicProvider(sources: LXSourceLibrary.shared.enabled, health: health) { list.append(lx) }
+        if preferences.enabled(.lx) {
+            for source in LXSourceLibrary.shared.enabled {
+                if let script = LXMusicProvider(sources: [source], id: .lx(script: source.info.name), health: health) { list.append(script) }
+            }
+        }
         self.init(providers: list, prober: MusicProber(transport: transport), health: health,
                   companions: MusicCompanionFinder(catalogs: MusicSearchModel.defaultCatalogs(transport: transport, health: health)))
         channelsListed = CloudMusic.current != nil
     }
 
     public func candidates(for track: MusicTrack) -> [MusicCandidate] {
-        let listed = routes.order.compactMap { route -> MusicCandidate? in
+        let listed = routes.order.flatMap { route -> [MusicCandidate] in
             let platform = route.platform, provider = route.provider
-            guard let songID = track.ids[platform], let resolver = providers[provider], resolver.platforms.contains(platform) else { return nil }
-            return MusicCandidate(platform: platform, songID: songID, provider: provider)
+            guard let songID = track.ids[platform] else { return [] }
+            // Each LX Music script is its own channel, so the channels page names the script that plays and
+            // lists the others to switch to.
+            if provider == .lx {
+                return lxProviders.filter { $0.platforms.contains(platform) }
+                    .map { MusicCandidate(platform: platform, songID: songID, provider: $0.id) }
+            }
+            guard let resolver = providers[provider], resolver.platforms.contains(platform) else { return [] }
+            return [MusicCandidate(platform: platform, songID: songID, provider: provider)]
         }
         // A music extension's own song plays from what the extension gives; after the other channels when the
         // song was also found in a catalog.

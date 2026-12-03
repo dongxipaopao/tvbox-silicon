@@ -771,6 +771,26 @@ private struct FakeCatalog: MusicCatalogSource {
     #expect(await provider.ordered(for: .qq).map(\.info.name) == ["first", "second", "third"])
 }
 
+/// Each LX Music script is its own channel: the channels page names the script that plays, lists the others
+/// underneath, and the one the viewer picks plays on its own.
+@Test func lxScriptsAreSeparateChannels() async throws {
+    let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-split")
+    let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease]) { _ in stream("/mp3/molan") }
+    let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease]) { _ in stream("/mp3/anni") }
+    let both = resolver([molan, anni])
+    let lx = both.candidates(for: track).filter { $0.provider.lxScript != nil }
+    // One candidate per script, named by it and the catalog, in the listener's order.
+    #expect(lx.map(\.provider) == [.lx(script: "墨澜聚合音源"), .lx(script: "安妮独家音源")])
+    #expect(lx.first?.name == "墨澜聚合音源 · " + MusicPlatform.netease.name)
+    // The first script plays; the other stays listed to switch to.
+    let selection = try await both.select(track, preference: .high)
+    #expect(selection.candidate.provider == .lx(script: "墨澜聚合音源"))
+    #expect(selection.untried.contains { $0.provider == .lx(script: "安妮独家音源") })
+    // Switching to it plays that script alone.
+    let switched = try await both.refresh(lx[1], track: track, preference: .high, cache: MusicStreamCache())
+    #expect(switched.stream.url.path() == "/mp3/anni")
+}
+
 @Test func musicListingComesOnlyFromSubscriptions() throws {
     // Music is built into the app like video; only a subscription supplies a channel listing.
     CloudSources.current = nil

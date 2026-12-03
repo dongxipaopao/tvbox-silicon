@@ -169,7 +169,14 @@ public struct MusicProviderID: RawRepresentable, Codable, Sendable, Hashable {
     /// The LX Music sources the listener imported (MusicLXSources.swift).
     public static let lx = MusicProviderID(rawValue: "lx")
 
+    /// One imported LX Music script's own channel: the channels page names the script itself and it can be
+    /// picked, cooled down and switched to on its own.
+    public static func lx(script: String) -> MusicProviderID { MusicProviderID(rawValue: "lx:" + script) }
+    /// The script a per-script LX channel answers for; nil for every other provider.
+    public var lxScript: String? { rawValue.hasPrefix("lx:") ? String(rawValue.dropFirst(3)) : nil }
+
     public var name: String {
+        if let lxScript { return lxScript }
         switch self {
         case .extension: L10n.text("Extension")
         case .lx: L10n.text("LX Music Sources")
