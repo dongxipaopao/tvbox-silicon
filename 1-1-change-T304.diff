@@ -1,0 +1,12 @@
+diff --git a/App/SettingsView.swift b/App/SettingsView.swift
+index 06b509e9..4a720e0a 100644
+--- a/App/SettingsView.swift
++++ b/App/SettingsView.swift
+@@ -2337,6 +2337,7 @@ struct TVSettingsView: View {
+     @AppStorage(ErrorReports.key) private var sendsErrorReports = true
+     @AppStorage(TMDBMatch.key) private var looksUpTMDB = true
+     @AppStorage(CloudSync.enabledKey) private var syncsWithICloud = true
++    @AppStorage(MediaBadgeSetting.key) private var showsMediaBadges = true
+     @State private var skipsIntros = false
+ 
+     var body: some View {
