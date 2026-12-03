@@ -2265,6 +2265,7 @@
 "New Playlist" = "New Playlist";
 "Remove from Playlist" = "Remove from Playlist";
 "Couldn't refresh the playlist. Its saved songs stay." = "Couldn't refresh the playlist. Its saved songs stay.";
+"Imported Playlists" = "Imported Playlists";
 "Delete Playlist" = "Delete Playlist";
 "Delete the playlist “%@”?" = "Delete the playlist “%@”?";
 "Playlist Name" = "Playlist Name";

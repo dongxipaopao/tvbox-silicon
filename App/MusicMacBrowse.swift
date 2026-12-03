@@ -153,6 +153,8 @@ struct MusicCollectionTile: View {
 /// opens all of it as a grid. The shelves come from `MusicBrowseModel`, whatever catalog filled them.
 struct MusicBrowseShelves: View {
     let sections: [MusicBrowseSection]
+    /// The listener's imported playlists, as a card row right under the first (charts) shelf (#290).
+    var importedPlaylists: [MusicPlaylist] = []
     /// Apple TV: the page's focus scope, whose first focus is the first cover of the first shelf.
     var focusScope: Namespace.ID?
     #if os(tvOS)
@@ -174,6 +176,12 @@ struct MusicBrowseShelves: View {
                                             pageFocus: shelf == 0 && index == 0 ? pageFocus : nil)
                     }
                 }
+                if shelf == 0 && !importedPlaylists.isEmpty {
+                    MusicImportedPlaylistsShelf(playlists: importedPlaylists)
+                }
+            }
+            if sections.isEmpty && !importedPlaylists.isEmpty {
+                MusicImportedPlaylistsShelf(playlists: importedPlaylists)
             }
         }
         .padding(.horizontal, -MusicBrowseMetrics.inset)
@@ -184,6 +192,12 @@ struct MusicBrowseShelves: View {
                     MusicSectionLink(title: section.title) { MusicCollectionsPage(title: section.title, collections: section.collections) }
                     ScrollStrip(overlayArrows: true, arrowCenter: MusicBrowseMetrics.cover / 2) { tiles(section.collections) }
                 }
+                if section.id == sections.first?.id && !importedPlaylists.isEmpty {
+                    MusicImportedPlaylistsShelf(playlists: importedPlaylists)
+                }
+            }
+            if sections.isEmpty && !importedPlaylists.isEmpty {
+                MusicImportedPlaylistsShelf(playlists: importedPlaylists)
             }
         }
         #endif
@@ -194,6 +208,76 @@ struct MusicBrowseShelves: View {
             ForEach(items) { MusicCollectionTile(collection: $0, size: MusicBrowseMetrics.cover) }
         }
     }
+}
+
+/// The imported playlists as a row of covers in the shelves' own format: a rail with See All on
+/// Apple TV, a titled strip whose title opens My Playlists elsewhere (#290).
+struct MusicImportedPlaylistsShelf: View {
+    let playlists: [MusicPlaylist]
+
+    static var title: String { L10n.text("Imported Playlists") }
+
+    var body: some View {
+        #if os(tvOS)
+        let all = Route { AnyView(MusicPlaylistsView()) }
+        WatchNowTVRail(title: Self.title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.width, route: all),
+                       gutter: MusicBrowseMetrics.inset) {
+            ForEach(playlists.prefix(24)) { MusicPlaylistTile(playlist: $0) }
+        }
+        #else
+        VStack(alignment: .leading, spacing: MusicBrowseMetrics.headerSpacing) {
+            MusicSectionLink(title: Self.title) { MusicPlaylistsView() }
+            ScrollStrip(overlayArrows: true, arrowCenter: MusicBrowseMetrics.cover / 2) {
+                LazyHStack(alignment: .top, spacing: MusicBrowseMetrics.tileSpacing) {
+                    ForEach(playlists.prefix(24)) { MusicPlaylistTile(playlist: $0, size: MusicBrowseMetrics.cover) }
+                }
+            }
+        }
+        #endif
+    }
+}
+
+/// An imported playlist as a cover with its name and song count under it; it opens the playlist (#290).
+struct MusicPlaylistTile: View {
+    let playlist: MusicPlaylist
+    var size: CGFloat?
+    @State private var hovering = false
+
+    /// The source's cover before any song art is in, then the first song's.
+    private var artwork: URL? { playlist.tracks.first?.artwork ?? playlist.source?.artwork }
+
+    var body: some View {
+        #if os(tvOS)
+        RouteLink { MusicPlaylistView(id: playlist.id) } label: {
+            WatchNowTVCover(title: playlist.name, detail: L10n.text("%lld songs", playlist.tracks.count),
+                            poster: artwork, square: true, symbol: "music.note.list")
+        }
+        .cardButton()
+        #else
+        RouteLink { MusicPlaylistView(id: playlist.id) } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                MusicArtwork(url: artwork, size: size, symbol: "music.note.list")
+                    .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.black.opacity(hovering ? 0.12 : 0)) }
+                    .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(playlist.name).font(Self.titleFont).foregroundStyle(.primary).lineLimit(1)
+                    Text(L10n.text("%lld songs", playlist.tracks.count)).font(Self.subtitleFont).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .frame(width: size, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        #endif
+    }
+
+    #if os(iOS)
+    private static let titleFont = Font.subheadline.weight(.medium), subtitleFont = Font.caption
+    #elseif os(macOS)
+    private static let titleFont = Font.system(size: 12, weight: .medium), subtitleFont = Font.system(size: 11)
+    #endif
 }
 
 /// Every album or playlist a search found, or a whole shelf of the Music page, as a grid of covers.

@@ -382,7 +382,8 @@ private struct MusicHome: View {
         if downloads { MusicDownloadsLink().padding(.bottom, 20) }
         if !library.history.isEmpty { MusicRecentLink(count: library.history.count).padding(.bottom, 20) }
         if !browse.sections.isEmpty {
-            MusicBrowseShelves(sections: browse.sections, focusScope: focusScope, pageFocus: pageFocus).padding(.bottom, 28)
+            MusicBrowseShelves(sections: browse.sections, importedPlaylists: store.playlists.playlists.filter { $0.source != nil },
+                               focusScope: focusScope, pageFocus: pageFocus).padding(.bottom, 28)
         } else if browse.loading {
             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 60)
         }
