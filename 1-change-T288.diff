@@ -1,0 +1,29 @@
+diff --git a/Sources/TVBoxProbe/MusicTiming.swift b/Sources/TVBoxProbe/MusicTiming.swift
+index 754be875..e059b046 100644
+--- a/Sources/TVBoxProbe/MusicTiming.swift
++++ b/Sources/TVBoxProbe/MusicTiming.swift
+@@ -72,7 +72,7 @@ extension Probe {
+             outer: for shelf in shelves.prefix(4) {
+                 for collection in shelf.collections.prefix(3) {
+                     let t1 = ContinuousClock.now
+-                    guard let songs = try? await mlimited(60) { try await catalog.tracks(of: collection) } else { continue }
++                    guard let songs = try? await mlimited(60, { try await catalog.tracks(of: collection) }) else { continue }
+                     tracks += mseconds(t1.duration(to: .now))
+                     if let found = songs.first(where: match) { song = found; break outer }
+                 }
+diff --git a/Tests/TVCoreTests/MusicCachePacingTests.swift b/Tests/TVCoreTests/MusicCachePacingTests.swift
+index 5309a78e..363077c9 100644
+--- a/Tests/TVCoreTests/MusicCachePacingTests.swift
++++ b/Tests/TVCoreTests/MusicCachePacingTests.swift
+@@ -74,9 +74,9 @@ private func candidate(_ provider: String, _ song: String) -> MusicCandidate {
+     let limited = MusicProviderError.rateLimited(until: now.addingTimeInterval(90))
+     #expect(MusicDownloadLibrary.rateLimitWait(limited, retries: 0, now: now) == now.addingTimeInterval(90))
+     // A pause in the past still means at least now.
+-    #expect(MusicDownloadLibrary.rateLimitWait(.rateLimited(until: now.addingTimeInterval(-5)), retries: 0, now: now) == now)
++    #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.rateLimited(until: now.addingTimeInterval(-5)), retries: 0, now: now) == now)
+     // No pause named: a minute.
+-    #expect(MusicDownloadLibrary.rateLimitWait(.rateLimited(until: nil), retries: 0, now: now) == now.addingTimeInterval(60))
++    #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.rateLimited(until: nil), retries: 0, now: now) == now.addingTimeInterval(60))
+     // Only so many waits per song, and only rate limits wait at all.
+     #expect(MusicDownloadLibrary.rateLimitWait(limited, retries: MusicDownloadLibrary.limitRetriesAllowed, now: now) == nil)
+     #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.timeout, retries: 0, now: now) == nil)
