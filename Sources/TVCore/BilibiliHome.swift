@@ -87,13 +87,14 @@ public enum BilibiliHome {
     }
 
     /// What plays for a video's first part: Bilibili's own single-file stream, with the headers its CDN needs.
-    public static func channel(bvid: String, title: String) async throws -> Channel {
+    /// `quality` is Bilibili's qn: 64 (720p) for playback, lower for a card's muted preview (T298).
+    public static func channel(bvid: String, title: String, quality: Int = 64) async throws -> Channel {
         let view = try await BilibiliAPI.get("https://api.bilibili.com/x/web-interface/view?bvid=" + (bvid.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? bvid))
         guard let data = view["data"]?.object, let aid = data["aid"]?.int, let cid = data["cid"]?.int ?? data["pages"]?.array?.first?.object?["cid"]?.int, aid > 0, cid > 0 else {
             throw TVError.unsupported(L10n.text("Bilibili refused the request. Try again later."))
         }
         let reply = try await BilibiliAPI.get("https://api.bilibili.com/x/player/wbi/playurl",
-                                              signed: ["bvid": bvid, "cid": String(cid), "qn": "64", "fnval": "1", "fnver": "0", "fourk": "0", "platform": "html5", "high_quality": "1"])
+                                              signed: ["bvid": bvid, "cid": String(cid), "qn": String(quality), "fnval": "1", "fnver": "0", "fourk": "0", "platform": "html5", "high_quality": "1"])
         guard let text = reply["data"]?.object?["durl"]?.array?.first?.object?["url"]?.string, let url = URL(string: text) else {
             throw TVError.unsupported(L10n.text("Bilibili gave no stream for this video."))
         }
