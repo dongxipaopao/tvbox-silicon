@@ -20,7 +20,7 @@ struct MusicView: View {
     /// something else clears it.
     @State private var autoPlayQuery: String?
     /// The playlist a pasted NetEase share link opened (MusicSharedLink.swift).
-    @State private var linkedPlaylist: MusicCollection?
+    @State private var importedPlaylist: String?
     /// The link text being resolved, and the text that failed, so one paste resolves once.
     @State private var resolvingLink: String?
     @State private var failedLink: String?
@@ -123,12 +123,12 @@ struct MusicView: View {
             #endif
         }
         #endif
-        // A pasted NetEase playlist share opens the playlist itself.
-        .navigationDestination(item: $linkedPlaylist) { collection in
+        // A pasted NetEase playlist share is imported and opens as one of the listener's playlists.
+        .navigationDestination(item: $importedPlaylist) { id in
             #if os(macOS)
-            MusicCollectionView(collection: collection).musicBar()
+            MusicPlaylistView(id: id).musicBar()
             #else
-            MusicCollectionView(collection: collection)
+            MusicPlaylistView(id: id)
             #endif
         }
         .musicPlayerInset()
@@ -212,10 +212,12 @@ struct MusicView: View {
         #endif
     }
 
-    /// A NetEase playlist share in the box opens that playlist instead of searching: bare
+    /// A NetEase playlist share in the box is imported instead of searched: bare
     /// music.163.com playlist links and 163cn.tv short links, alone or inside the share text.
-    /// True while the text is such a link, so the caller skips searching for it; a link that
-    /// does not resolve to a playlist falls back to an ordinary search of the text.
+    /// The playlist joins the listener's own and opens; it pulls the source's new songs each
+    /// time it opens, keeping the listener's removals and order. True while the text is such a
+    /// link, so the caller skips searching for it; a link that does not resolve to a playlist
+    /// falls back to an ordinary search of the text.
     private func openLinkedPlaylist(_ text: String) -> Bool {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard MusicSharedLink.mentionsNetEasePlaylist(typed), failedLink != typed else { return false }
@@ -226,7 +228,7 @@ struct MusicView: View {
                 resolvingLink = nil
                 guard query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
                 if let collection {
-                    linkedPlaylist = collection
+                    importedPlaylist = store.playlists.importPlaylist(collection).id
                 } else {
                     failedLink = typed
                     store.musicSearch.search(typed, kind: Self.searchKind, immediately: true)

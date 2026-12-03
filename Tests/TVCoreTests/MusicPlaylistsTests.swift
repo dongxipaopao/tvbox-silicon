@@ -40,3 +40,100 @@ private func song(_ title: String, _ id: String) -> MusicTrack {
     #expect(reopened.playlists.map(\.name) == ["Road", "Evening"])
     #expect(reopened.playlist(first.id)?.tracks == [a, c])
 }
+
+/// An imported playlist refreshes from its source: new songs join the end, the listener's
+/// removals stay out and the order they made is untouched (#290).
+@MainActor @Test func importedPlaylistRefreshesKeepingLocalOrderAndRemovals() async throws {
+    let suite = "playlists-import-" + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let playlists = MusicPlaylists(defaults: defaults)
+    let source = MusicCollection(kind: .playlist, platform: .netease, collectionID: "42", title: "Evening")
+    let a = song("A", "1"), b = song("B", "2"), c = song("C", "3"), d = song("D", "4")
+
+    let imported = playlists.importPlaylist(source, tracks: [a, b])
+    #expect(imported.source == source)
+    #expect(imported.name == "Evening")
+
+    // Importing the same collection again finds the playlist made before, untouched.
+    #expect(playlists.importPlaylist(source, tracks: [c]).id == imported.id)
+    #expect(playlists.playlists.count == 1)
+    #expect(playlists.playlist(imported.id)?.tracks == [a, b])
+
+    // The listener removes one song; the source lists two new ones in another order.
+    playlists.remove(a, from: imported.id)
+    var fetchCount = 0
+    let added = try await playlists.refresh(imported.id) { collection in
+        fetchCount += 1
+        #expect(collection == source)
+        return [c, a, d]
+    }
+    #expect(fetchCount == 1)
+    #expect(added == 2)
+    // b kept its place, a stayed out, c and d joined the end in the source's order.
+    #expect(playlists.playlist(imported.id)?.tracks == [b, c, d])
+
+    // Nothing new changes nothing; a playlist without a source never fetches.
+    #expect(try await playlists.refresh(imported.id) { _ in [a, b, c, d] } == 0)
+    let plain = playlists.create(name: "Mine", fallback: "Mine")
+    #expect(try await playlists.refresh(plain.id) { _ in throw MusicProviderError.noMatch } == 0)
+
+    // The source, the removals and the order survive a restart.
+    let reopened = MusicPlaylists(defaults: defaults)
+    #expect(reopened.playlist(imported.id)?.source == source)
+    #expect(reopened.playlist(imported.id)?.removedFromSource == [a.id])
+    #expect(reopened.playlist(imported.id)?.tracks == [b, c, d])
+}
+
+/// The playlists' order is the listener's: one step at a time from a playlist's menu (#290).
+@MainActor @Test func playlistsMoveUpAndDown() throws {
+    let suite = "playlists-move-" + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let playlists = MusicPlaylists(defaults: defaults)
+    let first = playlists.create(name: "First", fallback: "X")
+    let second = playlists.create(name: "Second", fallback: "X")
+    let third = playlists.create(name: "Third", fallback: "X")
+    // Newest first: Third, Second, First.
+    #expect(playlists.playlists.map(\.id) == [third.id, second.id, first.id])
+
+    playlists.moveUp(first.id)
+    #expect(playlists.playlists.map(\.id) == [third.id, first.id, second.id])
+    playlists.moveUp(first.id)
+    #expect(playlists.playlists.map(\.id) == [first.id, third.id, second.id])
+    // Already at the top: nothing changes.
+    playlists.moveUp(first.id)
+    #expect(playlists.playlists.map(\.id) == [first.id, third.id, second.id])
+    playlists.moveDown(first.id)
+    #expect(playlists.playlists.map(\.id) == [third.id, first.id, second.id])
+    // A missing playlist moves nothing.
+    playlists.moveUp("missing")
+    playlists.moveDown("missing")
+    #expect(playlists.playlists.map(\.id) == [third.id, first.id, second.id])
+
+    let reopened = MusicPlaylists(defaults: defaults)
+    #expect(reopened.playlists.map(\.id) == [third.id, first.id, second.id])
+}
+
+/// Playlists saved before imports existed carry no source fields and still load (#290).
+@MainActor @Test func playlistsSavedBeforeImportsStillLoad() throws {
+    let suite = "playlists-legacy-" + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    // What the encoder wrote before the source fields existed: the same record, without them.
+    let modern = try JSONEncoder().encode([MusicPlaylist(id: "legacy-1", name: "Old", tracks: [song("A", "1")])])
+    var legacy = try #require(try JSONSerialization.jsonObject(with: modern) as? [[String: Any]])
+    legacy[0].removeValue(forKey: "source")
+    legacy[0].removeValue(forKey: "removedFromSource")
+    let data = try JSONSerialization.data(withJSONObject: legacy)
+    defaults.set(data, forKey: "musicPlaylists")
+
+    let playlists = MusicPlaylists(defaults: defaults)
+    let loaded = try #require(playlists.playlist("legacy-1"))
+    #expect(loaded.name == "Old")
+    #expect(loaded.tracks.map(\.id) == ["qq:1"])
+    #expect(loaded.source == nil)
+    #expect(loaded.removedFromSource == [])
+    // A playlist without a source never fetches.
+    #expect(try await playlists.refresh("legacy-1") { _ in throw MusicProviderError.noMatch } == 0)
+}

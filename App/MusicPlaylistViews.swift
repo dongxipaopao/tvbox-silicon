@@ -112,6 +112,11 @@ struct MusicPlaylistsView: View {
                         .disabled(playlist.tracks.isEmpty)
                         Button { name = playlist.name; renaming = playlist } label: { Label(L10n.text("Rename"), systemImage: "pencil") }
                         Divider()
+                        Button { store.playlists.moveUp(playlist.id) } label: { Label(L10n.text("Move Up"), systemImage: "arrow.up") }
+                            .disabled(playlist.id == playlists.first?.id)
+                        Button { store.playlists.moveDown(playlist.id) } label: { Label(L10n.text("Move Down"), systemImage: "arrow.down") }
+                            .disabled(playlist.id == playlists.last?.id)
+                        Divider()
                         Button(role: .destructive) { store.playlists.delete(playlist.id) } label: { Label(L10n.text("Delete Playlist"), systemImage: "trash") }
                     }
                 }
@@ -146,6 +151,9 @@ struct MusicPlaylistView: View {
     @State private var renaming = false
     @State private var deleting = false
     @State private var name = ""
+    /// An imported playlist pulls its source's new songs when it opens.
+    @State private var refreshing = false
+    @State private var refreshFailed = false
 
     var body: some View {
         let playlist = store.playlists.playlist(id)
@@ -154,9 +162,17 @@ struct MusicPlaylistView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
                 header(tracks, title: title).padding(.bottom, 20)
+                if refreshFailed {
+                    Text(L10n.text("Couldn't refresh the playlist. Its saved songs stay."))
+                        .font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 20)
+                }
                 if tracks.isEmpty {
-                    EmptyResults(symbol: "music.note.list", title: L10n.text("No Songs Yet"),
-                                 message: L10n.text("Add a song from its menu with Add to Playlist."))
+                    if refreshing {
+                        ProgressView().controlSize(.large).frame(maxWidth: .infinity).padding(.vertical, 40)
+                    } else {
+                        EmptyResults(symbol: "music.note.list", title: L10n.text("No Songs Yet"),
+                                     message: L10n.text("Add a song from its menu with Add to Playlist."))
+                    }
                 }
                 ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                     MusicTrackRow(track: track, removeFromPlaylist: { store.playlists.remove(track, from: id) }) {
@@ -176,6 +192,14 @@ struct MusicPlaylistView: View {
         #if os(tvOS)
         .onPlayPauseCommand { store.music.toggle() }
         #endif
+        .task(id: playlist?.source?.id) {
+            guard playlist?.source != nil, !refreshing else { return }
+            refreshing = true
+            refreshFailed = false
+            defer { refreshing = false }
+            do { _ = try await store.playlists.refresh(id, fetch: store.collectionTracks) }
+            catch { refreshFailed = true }
+        }
         .musicPlaylistNamePrompt(L10n.text("Rename"), isPresented: $renaming, name: $name, confirm: L10n.text("Rename")) {
             store.playlists.rename(id, to: name)
         }
@@ -225,6 +249,17 @@ struct MusicPlaylistView: View {
             }
             .fixedSize()
             .tvFocusSection()
+        }
+    }
+}
+
+extension Store {
+    /// The current songs of an imported playlist's source, from the catalog it came from.
+    func collectionTracks(_ collection: MusicCollection) async throws -> [MusicTrack] {
+        switch collection.platform {
+        case .netease: return try await NeteaseMusicCatalog().tracks(of: collection)
+        case .qq: return try await QQMusicCatalog().tracks(of: collection)
+        default: throw MusicProviderError.noMatch
         }
     }
 }

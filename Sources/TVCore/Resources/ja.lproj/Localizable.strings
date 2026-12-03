@@ -2264,6 +2264,7 @@
 "Add to Playlist" = "プレイリストに追加";
 "New Playlist" = "新規プレイリスト";
 "Remove from Playlist" = "プレイリストから削除";
+"Couldn't refresh the playlist. Its saved songs stay." = "プレイリストを更新できませんでした。保存済みの曲はそのままです。";
 "Delete Playlist" = "プレイリストを削除";
 "Delete the playlist “%@”?" = "プレイリスト「%@」を削除しますか？";
 "Playlist Name" = "プレイリスト名";

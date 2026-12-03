@@ -7,9 +7,27 @@ public struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
     public var name: String
     public var tracks: [MusicTrack]
     public var created: Date
+    /// The catalog playlist this one was imported from: opening it pulls the source's new songs
+    /// in, while the listener's removals and order stay (#290).
+    public var source: MusicCollection?
+    /// Catalog song IDs the listener removed from an imported playlist, so a refresh leaves them out.
+    public var removedFromSource: [String]
 
-    public init(id: String = UUID().uuidString, name: String, tracks: [MusicTrack] = [], created: Date = Date()) {
+    public init(id: String = UUID().uuidString, name: String, tracks: [MusicTrack] = [], created: Date = Date(),
+                source: MusicCollection? = nil, removedFromSource: [String] = []) {
         self.id = id; self.name = name; self.tracks = tracks; self.created = created
+        self.source = source; self.removedFromSource = removedFromSource
+    }
+
+    /// Playlists saved before imports existed carry no source fields.
+    public init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        id = try box.decode(String.self, forKey: .id)
+        name = try box.decode(String.self, forKey: .name)
+        tracks = try box.decode([MusicTrack].self, forKey: .tracks)
+        created = try box.decode(Date.self, forKey: .created)
+        source = try box.decodeIfPresent(MusicCollection.self, forKey: .source)
+        removedFromSource = try box.decodeIfPresent([String].self, forKey: .removedFromSource) ?? []
     }
 }
 
@@ -53,7 +71,50 @@ public struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
     public func remove(_ track: MusicTrack, from id: String) {
         guard let index = playlists.firstIndex(where: { $0.id == id }) else { return }
         playlists[index].tracks.removeAll { $0.id == track.id }
+        // A song removed from an imported playlist stays out when the source refreshes.
+        if playlists[index].source != nil, !playlists[index].removedFromSource.contains(track.id) {
+            playlists[index].removedFromSource.append(track.id)
+        }
         save()
+    }
+
+    /// The catalog playlist saved as one of the listener's own. Importing the same collection
+    /// again finds the playlist made before, untouched.
+    @discardableResult public func importPlaylist(_ collection: MusicCollection, tracks: [MusicTrack] = []) -> MusicPlaylist {
+        if let existing = playlists.first(where: { $0.source?.id == collection.id }) { return existing }
+        let made = create(name: collection.title, fallback: collection.title, tracks: tracks)
+        guard let index = playlists.firstIndex(where: { $0.id == made.id }) else { return made }
+        playlists[index].source = collection
+        save()
+        return playlists[index]
+    }
+
+    /// One step toward the top (newer) end of the list.
+    public func moveUp(_ id: String) {
+        guard let index = playlists.firstIndex(where: { $0.id == id }), index > 0 else { return }
+        playlists.swapAt(index, index - 1)
+        save()
+    }
+
+    /// One step toward the bottom (older) end of the list.
+    public func moveDown(_ id: String) {
+        guard let index = playlists.firstIndex(where: { $0.id == id }), index + 1 < playlists.count else { return }
+        playlists.swapAt(index, index + 1)
+        save()
+    }
+
+    /// An imported playlist pulls its source's list: songs it never had join the end, songs the
+    /// listener removed stay out and the order they made is untouched. Returns how many were added.
+    @discardableResult public func refresh(_ id: String, fetch: (MusicCollection) async throws -> [MusicTrack]) async throws -> Int {
+        guard let index = playlists.firstIndex(where: { $0.id == id }), let source = playlists[index].source else { return 0 }
+        let remote = try await fetch(source)
+        guard let fresh = playlists.firstIndex(where: { $0.id == id }) else { return 0 }
+        let held = Set(playlists[fresh].tracks.map(\.id) + playlists[fresh].removedFromSource)
+        let new = remote.filter { !held.contains($0.id) }
+        guard !new.isEmpty else { return 0 }
+        playlists[fresh].tracks += new
+        save()
+        return new.count
     }
 
     /// A blank name keeps the old one.
