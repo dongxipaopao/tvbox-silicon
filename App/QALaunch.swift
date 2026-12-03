@@ -51,6 +51,8 @@ enum QALaunch {
         UIApplication.shared.isIdleTimerDisabled = UserDefaults.standard.bool(forKey: "qaKeepAwake")
         UserDefaults.standard.removeObject(forKey: "qaDiscoverTrailer")
         #endif
+        // `-qaBilibiliSignedIn 1`: what signing in to Bilibili does to the section list (#T263), without an account.
+        if UserDefaults.standard.bool(forKey: "qaBilibiliSignedIn") { SectionLayout.unhideBilibiliAfterSignIn() }
         // `-qaAListServer <address>` adds that AList server to Cloud Files, as the Add form would.
         if let address = UserDefaults.standard.string(forKey: "qaAListServer"), let url = try? WebAddress.resolve(address) {
             if let server = await AList.probe(url) { _ = try? AListServers.add([server]) }

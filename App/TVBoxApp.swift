@@ -84,6 +84,8 @@ import TVCore
                     #endif
                     await announcements.check()
                 }
+                // A Bilibili account from an earlier session shows the entry by default (#T263).
+                .task { if BilibiliAccount.load().signedIn { SectionLayout.unhideBilibiliAfterSignIn() } }
                 #if os(tvOS) || os(macOS)
                 .task { BilibiliCastController.shared.start(store) }
                 .onChange(of: store.extrasUnlocked) { _, unlocked in if unlocked { BilibiliCastController.shared.start(store) } }

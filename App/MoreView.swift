@@ -28,9 +28,9 @@ struct PhoneTabs: Equatable {
     static func slots(horizontal: UserInterfaceSizeClass?, vertical: UserInterfaceSizeClass?) -> Int {
         horizontal == .regular && vertical == .regular ? wideBarSlots : barSlots
     }
-    static let standard = PhoneTabs(bar: [.home, .discover, .music, .search], more: [.sites, .files, .history, .favorites, .downloads, .settings])
+    static let standard = PhoneTabs(bar: [.home, .discover, .music, .search], more: [.sites, .bilibili, .files, .history, .favorites, .downloads, .settings])
     /// The iPad sidebar's order until the viewer arranges it. Messages is left out: only the phone lists it.
-    static let sidebarStandard: [AppSection] = [.home, .discover, .music, .search, .sites, .files, .history, .favorites, .downloads, .settings]
+    static let sidebarStandard: [AppSection] = [.home, .discover, .music, .search, .sites, .bilibili, .files, .history, .favorites, .downloads, .settings]
     var bar: [AppSection]
     var more: [AppSection]
 
@@ -142,12 +142,13 @@ struct MoreView: View {
     @Environment(Updates.self) private var updates
     @Environment(Announcements.self) private var announcements
     @AppStorage(PhoneTabs.storageKey) private var storedTabs = ""
+    @AppStorage(SectionLayout.hiddenKey) private var sectionHidden = SectionLayout.defaultHidden
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     private var slots: Int { PhoneTabs.slots(horizontal: horizontalSizeClass, vertical: verticalSizeClass) }
 
     var body: some View {
-        let tabs = PhoneTabs(stored: storedTabs).arranged(slots: slots, hiding: store.hiddenSections)
+        let tabs = PhoneTabs(stored: storedTabs).arranged(slots: slots, hiding: SectionLayout.hiddenSections(sectionHidden))
         ScrollView {
             VStack(spacing: 12) {
                 // Pairs; an odd last tile spans the row instead of leaving a hole.
@@ -241,6 +242,7 @@ private struct MoreTile: View {
 struct EditTabBarRow: View {
     @Environment(Store.self) private var store
     @AppStorage(PhoneTabs.storageKey) private var storedTabs = ""
+    @AppStorage(SectionLayout.hiddenKey) private var sectionHidden = SectionLayout.defaultHidden
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     #if DEBUG
@@ -268,10 +270,10 @@ struct EditTabBarRow: View {
 
     @ViewBuilder private var editor: some View {
         if PhoneTabs.inUse(horizontal: horizontalSizeClass) {
-            TabBarEditor(tabs: PhoneTabs(stored: storedTabs).arranged(slots: slots, hiding: store.hiddenSections),
+            TabBarEditor(tabs: PhoneTabs(stored: storedTabs).arranged(slots: slots, hiding: SectionLayout.hiddenSections(sectionHidden)),
                          slots: slots) { storedTabs = $0.stored }
         } else {
-            TabBarEditor(sidebar: PhoneTabs.sidebar(stored: storedTabs, hiding: store.hiddenSections)) { storedTabs = $0.stored }
+            TabBarEditor(sidebar: PhoneTabs.sidebar(stored: storedTabs, hiding: SectionLayout.hiddenSections(sectionHidden))) { storedTabs = $0.stored }
         }
     }
 }
@@ -363,6 +365,7 @@ private struct TabBarEditor: View {
                     Toggle(isOn: Binding(
                         get: { SectionLayout.isShown(section, hidden: hiddenSections) },
                         set: { on in
+                            if section == .bilibili { UserDefaults.standard.set(true, forKey: SectionLayout.bilibiliChoiceKey) }
                             var set = SectionLayout.list(hiddenSections).filter { $0 != section }
                             if !on { set.append(section) }
                             hiddenSections = set.map(\.rawValue).joined(separator: ",")

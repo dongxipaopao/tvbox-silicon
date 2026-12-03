@@ -702,6 +702,19 @@ enum SectionLayout {
     static let orderKey = "sectionLayout.order", hiddenKey = "sectionLayout.hidden"
     /// Bilibili's own entry is off until the viewer switches it on; every other section starts shown.
     static let defaultHidden = AppSection.bilibili.rawValue
+    /// Set once the viewer switches Bilibili's entry themselves, so a later sign-in does not undo their choice (#T263).
+    static let bilibiliChoiceKey = "sectionLayout.bilibiliChoice"
+    /// Signing in to Bilibili shows its entry; the viewer can still hide it, and an entry they already switched
+    /// themselves stays as they left it. Returns whether the hidden list changed.
+    @discardableResult
+    static func unhideBilibiliAfterSignIn(defaults: UserDefaults = .standard) -> Bool {
+        guard !defaults.bool(forKey: bilibiliChoiceKey) else { return false }
+        var set = list(defaults.string(forKey: hiddenKey) ?? defaultHidden)
+        guard set.contains(.bilibili) else { return false }
+        set.removeAll { $0 == .bilibili }
+        defaults.set(set.map(\.rawValue).joined(separator: ","), forKey: hiddenKey)
+        return true
+    }
     static let manageable: [AppSection] = [.home, .discover, .music, .live, .search, .sites, .bilibili, .files, .history, .favorites, .downloads, .settings]
     static func list(_ stored: String) -> [AppSection] { stored.split(separator: ",").compactMap { AppSection(rawValue: String($0)) } }
     /// Every manageable section once: the stored order first, anything new or unstored after it in the standard order.
@@ -712,6 +725,8 @@ enum SectionLayout {
         return out
     }
     static func isShown(_ section: AppSection, hidden: String) -> Bool { section == .settings || !list(hidden).contains(section) }
+    /// The sections kept out of the tab bar, More and the sidebar; Settings always stays.
+    static func hiddenSections(_ stored: String) -> [AppSection] { list(stored).filter { $0 != .settings && $0 != .more } }
     static func visible(order: String, hidden: String) -> [AppSection] {
         ordered(stored: order).filter { isShown($0, hidden: hidden) }
     }
@@ -724,6 +739,7 @@ struct SectionManagementView: View {
     @AppStorage(SectionLayout.hiddenKey) private var hidden = SectionLayout.defaultHidden
     private func toggle(_ section: AppSection) {
         guard section != .settings else { return }
+        if section == .bilibili { UserDefaults.standard.set(true, forKey: SectionLayout.bilibiliChoiceKey) }
         var set = SectionLayout.list(hidden)
         if let i = set.firstIndex(of: section) { set.remove(at: i) } else { set.append(section) }
         hidden = set.map(\.rawValue).joined(separator: ",")

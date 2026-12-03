@@ -30,15 +30,15 @@ struct BilibiliAccountView: View {
                     }
                 }
                 #else
-                BilibiliCodeSignIn { account = $0 }
+                BilibiliCodeSignIn { account = $0; SectionLayout.unhideBilibiliAfterSignIn() }
                 #endif
             }
         }
         .task(id: attempt) { await refresh() }
         #if os(iOS)
         .sheet(isPresented: $signingIn) {
-            WebSignInView(service: .bilibili, signedIn: { account = BilibiliAccount.load() }) {
-                ScrollView { BilibiliCodeSignIn { account = $0; signingIn = false }.padding(24) }.screenBackdrop()
+            WebSignInView(service: .bilibili, signedIn: { account = BilibiliAccount.load(); SectionLayout.unhideBilibiliAfterSignIn() }) {
+                ScrollView { BilibiliCodeSignIn { account = $0; signingIn = false; SectionLayout.unhideBilibiliAfterSignIn() }.padding(24) }.screenBackdrop()
             }
         }
         #endif
@@ -47,6 +47,7 @@ struct BilibiliAccountView: View {
     /// Shows the current name and membership, and notices a login that expired on the server.
     private func refresh() async {
         guard account.signedIn else { return }
+        SectionLayout.unhideBilibiliAfterSignIn()
         var current = account
         if await current.refresh() { if current != account { try? current.save(); account = current } }
         else { BilibiliAccount.signOut(); account = BilibiliAccount(); attempt += 1 }

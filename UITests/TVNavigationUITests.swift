@@ -2806,6 +2806,49 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertFalse(discover2.exists, "Discover came back after a relaunch")
     }
 
+    /// Signing in to Bilibili shows its entry by default (#T263); hiding it by hand afterwards survives the next
+    /// sign-in. `-qaBilibiliSignedIn 1` stands in for the account, which a simulator cannot sign in to.
+    func testBilibiliSectionShowsAfterSignInAndStaysHiddenOnceChosen() throws {
+        continueAfterFailure = true
+        let remote = XCUIRemote.shared
+        // Default: the entry is off.
+        var app = launch(["-qaSection", "settings"])
+        var row = shown("Manage Sections", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "Settings has no Manage Sections row")
+        focusRow(row, remote)
+        remote.press(.select); sleep(3)
+        var toggle = app.buttons["sections.toggle.Bilibili"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 15), "The Manage Sections page did not open")
+        XCTAssertEqual(toggle.value as? String, "Off", "Bilibili's entry is not off for a new viewer")
+        app.terminate()
+        // Signing in shows it.
+        app = launch(["-qaSection", "settings", "-qaBilibiliSignedIn", "1"])
+        row = shown("Manage Sections", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "Settings has no Manage Sections row after the sign-in")
+        focusRow(row, remote)
+        remote.press(.select); sleep(3)
+        toggle = app.buttons["sections.toggle.Bilibili"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 15), "The Manage Sections page did not open after the sign-in")
+        snap(app, "sections-bilibili-after-sign-in")
+        note("after sign-in: Bilibili value=\(String(describing: toggle.value))")
+        XCTAssertEqual(toggle.value as? String, "On", "Signing in to Bilibili did not show its entry")
+        // Hiding it by hand is the viewer's choice: the next sign-in leaves it off.
+        focusRow(toggle, remote)
+        remote.press(.select); sleep(2)
+        XCTAssertEqual(toggle.value as? String, "Off", "The Bilibili switch did not turn off")
+        app.terminate()
+        app = launch(["-qaSection", "settings", "-qaBilibiliSignedIn", "1"])
+        row = shown("Manage Sections", in: app)
+        XCTAssertTrue(row.waitForExistence(timeout: 60), "Settings has no Manage Sections row on the next sign-in")
+        focusRow(row, remote)
+        remote.press(.select); sleep(3)
+        toggle = app.buttons["sections.toggle.Bilibili"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 15), "The Manage Sections page did not open on the next sign-in")
+        snap(app, "sections-bilibili-after-hiding")
+        note("after hiding and another sign-in: Bilibili value=\(String(describing: toggle.value))")
+        XCTAssertEqual(toggle.value as? String, "Off", "A sign-in undid the viewer's choice to hide Bilibili")
+    }
+
     /// 栏目管理 order: the up arrow on Music puts it above Discover, and the order survives a relaunch.
     func testManageSectionsMoveUpReordersSidebar() throws {
         continueAfterFailure = true
