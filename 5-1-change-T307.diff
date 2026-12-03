@@ -1,0 +1,192 @@
+diff --git a/Sources/TVCore/MusicResolution.swift b/Sources/TVCore/MusicResolution.swift
+index 249b51b1..e6df2d17 100644
+--- a/Sources/TVCore/MusicResolution.swift
++++ b/Sources/TVCore/MusicResolution.swift
+@@ -314,8 +314,15 @@ public struct MusicResolver: Sendable {
+             }
+         }
+         if preferences.enabled(.lx) {
+-            for source in LXSourceLibrary.shared.enabled {
+-                if let script = LXMusicProvider(sources: [source], id: .lx(script: source.info.name), health: health) { list.append(script) }
++            let enabled = LXSourceLibrary.shared.enabled
++            // The LX Music sources as one channel, as before: it is what a song starts from, each source asked in
++            // the listener's order inside one request. The per-script providers below are only for naming and
++            // switching to one script by hand; starting a song never walks them one by one.
++            if let all = LXMusicProvider(sources: enabled, health: health) { list.append(all) }
++            if enabled.count > 1 {
++                for source in enabled {
++                    if let script = LXMusicProvider(sources: [source], id: .lx(script: source.info.name), health: health) { list.append(script) }
++                }
+             }
+         }
+         self.init(providers: list, prober: MusicProber(transport: transport), health: health,
+@@ -331,16 +338,13 @@ public struct MusicResolver: Sendable {
+                   let resolver = providers[provider], resolver.platforms.contains(platform) else { continue }
+             listed.append(MusicCandidate(platform: platform, songID: songID, provider: provider))
+         }
+-        // Each LX Music script is its own channel, so the channels page names the script that plays and lists
+-        // the others to switch to. The sources are asked in the listener's order: a script that cannot play
+-        // the song hands it to the same recording in its other catalogs before the next script is asked.
++        // Starting a song asks the LX Music sources as one channel per catalog, the way it always did: one request
++        // walks the listener's sources in order. (A channel per script, one catalog after another, made a dead
++        // first script cost every catalog's wait before the second script was even tried.)
+         let lxPlatforms = routes.order.filter { $0.provider == .lx }.map(\.platform)
+-        let lxChannels = lxProviders.isEmpty ? providers[.lx].map { [$0] } ?? [] : lxProviders
+-        for channel in lxChannels {
+-            for platform in lxPlatforms where channel.platforms.contains(platform) {
+-                guard let songID = track.ids[platform] else { continue }
+-                listed.append(MusicCandidate(platform: platform, songID: songID, provider: channel.id))
+-            }
++        for platform in lxPlatforms {
++            guard let songID = track.ids[platform], providers[.lx]?.platforms.contains(platform) == true else { continue }
++            listed.append(MusicCandidate(platform: platform, songID: songID, provider: .lx))
+         }
+         // A music extension's own song plays from what the extension gives; after the other channels when the
+         // song was also found in a catalog.
+@@ -348,6 +352,20 @@ public struct MusicResolver: Sendable {
+         return listed + [MusicCandidate(platform: .ext, songID: songID, provider: .extension)]
+     }
+ 
++    /// Each LX Music script as its own channel, for the channels page to list and switch to by hand. These are
++    /// never asked while a song starts: the combined LX channel already walked every script.
++    public func scriptCandidates(for track: MusicTrack) -> [MusicCandidate] {
++        let lxPlatforms = routes.order.filter { $0.provider == .lx }.map(\.platform)
++        var listed: [MusicCandidate] = []
++        for channel in lxProviders {
++            for platform in lxPlatforms where channel.platforms.contains(platform) {
++                guard let songID = track.ids[platform] else { continue }
++                listed.append(MusicCandidate(platform: platform, songID: songID, provider: channel.id))
++            }
++        }
++        return listed
++    }
++
+     private struct Found: Sendable {
+         var candidate: MusicCandidate
+         var stream: ResolvedMusicStream
+@@ -359,7 +377,6 @@ public struct MusicResolver: Sendable {
+                        cache: MusicStreamCache = MusicStreamCache(), prefer: MusicProviderID? = nil) async throws -> MusicPlaybackSelection {
+         let deadline = Date().addingTimeInterval(budget)
+         let quality = preference.requested
+-        var track = track, widened = false
+         var ready: [MusicCandidate] = [], cooling: [MusicCandidate] = []
+         for candidate in candidates(for: track) where !excluding.contains(candidate.id) {
+             let key = MusicHealth.key(candidate.provider.rawValue, candidate.platform, .resolve)
+@@ -380,23 +397,6 @@ public struct MusicResolver: Sendable {
+         while !queue.isEmpty {
+             let remaining = deadline.timeIntervalSinceNow
+             guard remaining > 0.5 else { break }
+-            // A script that failed hands the song to the same recording in its other catalogs before the next
+-            // script is asked: look the recording up once, then ask what is left in the listener's order.
+-            if !widened, attempts.contains(where: { $0.candidate.provider.lxScript != nil || $0.candidate.provider == .lx }),
+-               queue.first.map({ $0.provider.lxScript != nil || $0.provider == .lx }) == true {
+-                widened = true
+-                if let companions, let wider = await companions.find(track) {
+-                    track = wider
+-                    let tried = Set(attempts.map(\.candidate.id)).union(excluding)
+-                    var again: [MusicCandidate] = []
+-                    for candidate in candidates(for: wider) where !tried.contains(candidate.id) {
+-                        let key = MusicHealth.key(candidate.provider.rawValue, candidate.platform, .resolve)
+-                        if await health.failing(key) { cooling.append(candidate) } else { again.append(candidate) }
+-                    }
+-                    queue = again + cooling.filter { !tried.contains($0.id) }
+-                    continue
+-                }
+-            }
+             if !found.isEmpty, let first = queue.first, cooling.contains(first) { break }
+             // Each catalog's primary channel runs alongside the other's; a fallback, or a channel
+             // cooling down, only runs alone, after what came before it failed.
+@@ -405,8 +405,7 @@ public struct MusicResolver: Sendable {
+             queue.removeFirst(wave.count)
+             let winner: Found? = await withTaskGroup(of: (MusicCandidate, Result<(ResolvedMusicStream, MusicProbeResult), MusicProviderError>, Double).self) { group in
+                 for candidate in wave {
+-                    // `track` is mutable above (companion widening): hand each task its own copy.
+-                    group.addTask { [track] in await self.attempt(candidate, track: track, quality: quality, timeout: remaining, cache: cache) }
++                    group.addTask { await self.attempt(candidate, track: track, quality: quality, timeout: remaining, cache: cache) }
+                 }
+                 for await (candidate, result, seconds) in group {
+                     switch result {
+@@ -487,8 +486,15 @@ public struct MusicResolver: Sendable {
+     }
+ 
+     private func selection(_ track: MusicTrack, _ found: Found, degraded: Bool, attempts: [MusicAttempt], untried: [MusicCandidate]) -> MusicPlaybackSelection {
+-        MusicPlaybackSelection(track: track, candidate: found.candidate, stream: found.stream, probe: found.probe,
+-                               degraded: degraded, attempts: attempts, untried: untried)
++        // The combined LX channel answered: name the script that played it (the stream says which), after the fact,
++        // so the channels page shows the script and lists the others without any of it sitting on the start-up path.
++        var found = found
++        if found.candidate.provider == .lx, let upstream = found.stream.upstream, upstream.hasPrefix("lx:") {
++            found.candidate.provider = MusicProviderID(rawValue: upstream)
++        }
++        let untried = untried + scriptCandidates(for: track).filter { $0 != found.candidate && !untried.contains($0) }
++        return MusicPlaybackSelection(track: track, candidate: found.candidate, stream: found.stream, probe: found.probe,
++                                      degraded: degraded, attempts: attempts, untried: untried)
+     }
+ 
+     /// Complete first, then the kind of audio asked for, then the best within it, then what answered first.
+diff --git a/Tests/TVCoreTests/MusicTests.swift b/Tests/TVCoreTests/MusicTests.swift
+index 5945a0de..f8f6f1db 100644
+--- a/Tests/TVCoreTests/MusicTests.swift
++++ b/Tests/TVCoreTests/MusicTests.swift
+@@ -771,23 +771,25 @@ private struct FakeCatalog: MusicCatalogSource {
+     #expect(await provider.ordered(for: .qq).map(\.info.name) == ["first", "second", "third"])
+ }
+ 
+-/// Each LX Music script is its own channel: the channels page names the script that plays, lists the others
+-/// underneath, and the one the viewer picks plays on its own.
+-@Test func lxScriptsAreSeparateChannels() async throws {
++/// Starting a song asks the LX Music sources as one channel (a dead first script must not cost a wait per catalog).
++/// After it answers, the channels page names the script that played and lists the others to switch to.
++@Test func lxStartsAsOneChannelThenNamesTheScript() async throws {
+     let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-split")
++    var played = stream("/mp3/271"); played.upstream = "lx:墨澜聚合音源"
++    let all = FakeProvider(id: .lx, platforms: [.netease]) { _ in played }
+     let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease]) { _ in stream("/mp3/271") }
+     let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease]) { _ in stream("/mp3/272") }
+-    let both = resolver([molan, anni])
+-    let lx = both.candidates(for: track).filter { $0.provider.lxScript != nil }
+-    // One candidate per script, named by it and the catalog, in the listener's order.
+-    #expect(lx.map(\.provider) == [.lx(script: "墨澜聚合音源"), .lx(script: "安妮独家音源")])
+-    #expect(lx.first?.name == "墨澜聚合音源 · " + MusicPlatform.netease.name)
+-    // The first script plays; the other stays listed to switch to.
++    let both = resolver([all, molan, anni])
++    // Only the combined channel is asked at start-up; the scripts are listed, never asked.
++    #expect(both.candidates(for: track).filter { $0.provider.lxScript != nil }.isEmpty)
++    let scripts = both.scriptCandidates(for: track)
++    #expect(scripts.map(\.provider) == [.lx(script: "墨澜聚合音源"), .lx(script: "安妮独家音源")])
+     let selection = try await both.select(track, preference: .high)
+     #expect(selection.candidate.provider == .lx(script: "墨澜聚合音源"))
++    #expect(selection.attempts.count == 1)
+     #expect(selection.untried.contains { $0.provider == .lx(script: "安妮独家音源") })
+-    // Switching to it plays that script alone.
+-    let switched = try await both.refresh(lx[1], track: track, preference: .high, cache: MusicStreamCache())
++    // Switching to a script plays that script alone.
++    let switched = try await both.refresh(scripts[1], track: track, preference: .high, cache: MusicStreamCache())
+     #expect(switched.stream.url.path() == "/mp3/272")
+ }
+ 
+@@ -831,24 +833,6 @@ private struct FakeCatalog: MusicCatalogSource {
+     #expect(Date().timeIntervalSince(start) >= 2)
+ }
+ 
+-@Test func lxFallbackStaysWithinAScriptBeforeTheNext() async throws {
+-    let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-order")
+-    // The first script cannot play the song from the catalog it was found in, but has it from another.
+-    let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease, .kuwo]) { songID in
+-        if songID == "k-companion" { return stream("/mp3/271") }
+-        throw MusicProviderError.noResource
+-    }
+-    let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease, .kuwo]) { _ in stream("/mp3/272") }
+-    let kuwo = FakeCatalog(platform: .kuwo) { _ in [MusicTrack(platform: .kuwo, songID: "k-companion", title: "倒带", artists: ["五月天"], duration: 271)] }
+-    let ordered = MusicResolver(routes: .test, providers: [molan, anni], prober: MusicProber(transport: audioTransport(), inspector: nil),
+-                                health: MusicHealth(file: nil), companions: MusicCompanionFinder(catalogs: [kuwo]))
+-    let selection = try await ordered.select(track, preference: .high)
+-    // The same script's other catalog plays before the next script is asked at all.
+-    #expect(selection.candidate.provider == .lx(script: "墨澜聚合音源"))
+-    #expect(selection.candidate.platform == .kuwo)
+-    #expect(selection.attempts.allSatisfy { $0.candidate.provider == .lx(script: "墨澜聚合音源") })
+-}
+-
+ @Test func musicListingComesOnlyFromSubscriptions() throws {
+     // Music is built into the app like video; only a subscription supplies a channel listing.
+     CloudSources.current = nil
