@@ -244,6 +244,13 @@ import TVCore
             } catch { print(String(format: "failed in %.1fs: ", Date().timeIntervalSince(started)) + MusicProviderError(error).detail) }
             return
         }
+        if args[1] == "--music-timing" {
+            // --music-timing <script path> <query> <label>: cold start to a song's first bytes through the
+            // Music page's entry paths, with the extension on and off. See MusicTiming.swift.
+            guard args.count >= 5 else { throw TVError.invalidConfiguration }
+            try await musicTiming(script: args[2], query: args[3], label: args[4])
+            return
+        }
         if args[1] == "--account", args.count > 3 {
             // --account <site key> start | poll <token> | check: a recommended source's sign-in, as Settings runs it.
             // Never prints the sign-in itself.
