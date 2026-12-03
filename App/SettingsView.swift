@@ -520,6 +520,7 @@ struct FormSettingsView: View {
     @AppStorage(ErrorReports.key) private var sendsErrorReports = true
     @AppStorage(TMDBMatch.key) private var looksUpTMDB = true
     @AppStorage(MediaBadgeSetting.key) private var showsMediaBadges = true
+    @AppStorage(VideoEnhancement.hdrKey) private var convertsToHDR = false
     @AppStorage(CloudSync.enabledKey) private var syncsWithICloud = true
     #if os(macOS)
     @State private var choosesFile = false
@@ -850,6 +851,19 @@ struct FormSettingsView: View {
             } header: {
                 Text(L10n.text("Playback"))
             }
+            // SDR to HDR (T270c): the fork's only Picture switch.
+            if VideoEnhancement.canConvertHDR {
+                Section {
+                    Toggle(isOn: $convertsToHDR) {
+                        FormLabel(symbol: "sun.max", tint: .orange, title: L10n.text("SDR to HDR"), subtitle: VideoEnhancement.hdrNote)
+                    }
+                    .settingsSwitch()
+                    .settingsAnchor(.sdrToHDR)
+                    if convertsToHDR { HDRStrengthPicker(note: VideoEnhancement.hdrStrengthNote) }
+                } header: {
+                    Text(L10n.text("Picture"))
+                }
+            }
             #endif
 
             Section {
@@ -1157,6 +1171,7 @@ private enum SettingsSearchTarget: Hashable, Sendable {
     case skipIntroOutro
     case subtitleStyle
     case subtitleSources
+    case sdrToHDR
     case localCache
     case jarRuntime
     case diagnostics
@@ -1321,6 +1336,10 @@ private extension FormSettingsView {
         #if os(iOS)
         add(.playback, title: L10n.text("Playback"), section: secPlayback,
             keywords: ["playback", "player", "pip", "subtitle", "skip", "intro", "outro", "speed", "播放", "字幕", "画中画", "倍速", "跳过", "片头", "片尾"])
+        if VideoEnhancement.canConvertHDR {
+            add(.sdrToHDR, title: L10n.text("SDR to HDR"), section: secPlayback, subtitle: VideoEnhancement.hdrNote,
+                keywords: ["hdr", "sdr", "hlg", "brightness", "highlight", "高动态", "亮度", "转换"])
+        }
         add(.playURL, title: L10n.text("Play a URL"), section: secPlayback,
             keywords: ["url", "stream", "link", "播放链接", "串流"])
         add(.editTabBar, title: L10n.text("Edit Tab Bar"), section: secGeneral, subtitle: L10n.text("Choose your tabs and their order."),
@@ -1453,6 +1472,7 @@ private struct PressableStyle: ButtonStyle {
 /// Playback on iPhone and iPad: the player's gestures and picture, each note under the group it explains.
 struct PlaybackSettingsView: View {
     @Environment(Store.self) private var store
+    @AppStorage(VideoEnhancement.hdrKey) private var convertsToHDR = false
     @AppStorage(SpeedBoost.key) private var holdSpeed = SpeedBoost.standard
     @AppStorage(PictureLevel.key) private var slidesLevels = true
     @AppStorage(PictureDoubleTap.key) private var doubleTapSkips = PictureDoubleTap.standard
@@ -1576,6 +1596,17 @@ struct PlaybackSettingsView: View {
                     FormLabel(symbol: "forward.end.fill", tint: .red, title: L10n.text("Skip Ad Segments"))
                 }
                 .settingsSwitch()
+            }
+            // SDR to HDR (T270c).
+            if VideoEnhancement.canConvertHDR {
+                SettingsGroup(title: L10n.text("Picture"), footer: VideoEnhancement.note) {
+                    Toggle(isOn: $convertsToHDR) {
+                        FormLabel(symbol: "sun.max", tint: .orange, title: L10n.text("SDR to HDR"))
+                    }
+                    .settingsSwitch()
+                    .settingsAnchor(.sdrToHDR)
+                    if convertsToHDR { HDRStrengthPicker() }
+                }
             }
         }
     }
@@ -2303,6 +2334,7 @@ struct TVSettingsView: View {
     @AppStorage(BilibiliCastController.key) private var receivesCasts = true
     @AppStorage(PlayOnController.key) private var receivesPlayOn = true
     @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
+    @AppStorage(VideoEnhancement.hdrKey) private var convertsToHDR = false
     @AppStorage(ErrorReports.key) private var sendsErrorReports = true
     @AppStorage(TMDBMatch.key) private var looksUpTMDB = true
     @AppStorage(CloudSync.enabledKey) private var syncsWithICloud = true
@@ -2359,6 +2391,13 @@ struct TVSettingsView: View {
                         if on { PlayOnController.shared.start(store) } else { PlayOnController.shared.stop() }
                     }
                 TVSettingsLink(title: L10n.text("Play a URL")) { TVPlayURLPage() }
+            }
+            // SDR to HDR (T270c): the strength row shows while the switch is on.
+            if VideoEnhancement.canConvertHDR {
+                TVSettingsSection(title: L10n.text("Picture"), footer: VideoEnhancement.note) {
+                    TVSettingsToggle(title: L10n.text("SDR to HDR"), isOn: $convertsToHDR)
+                    if convertsToHDR { TVHDRStrengthRow() }
+                }
             }
             // Where people look for it first (#1284): the switch, and where each title's times are set.
             TVSettingsSection(footer: L10n.text("Each series and audiobook keeps its own times. While one plays, open the menu in the playback controls, choose Skip intro / outro, and pick Intro Ends Here when the intro ends.")) {

@@ -40,6 +40,7 @@ struct PlaybackView: View {
     @State private var showsChannels = false
     #if os(tvOS)
     @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
+    @AppStorage(VideoEnhancement.hdrKey) private var convertsToHDR = false
     @State private var playbackSpeed: Float = 1
     @State private var fillsScreen = false
     @State private var transportBar = TransportBarVisibility()
@@ -96,7 +97,7 @@ struct PlaybackView: View {
                                  audio: session.audioChoices, audioChoice: session.audioChoice, chooseAudio: { session.chooseAudio($0) },
                                  live: session.isLive, previous: episodeAction(store.step(back: true, from: channel, session: session)),
                                  next: episodeAction(store.step(back: false, from: channel, session: session)), waiting: waitContent,
-                                 info: $showsPlaybackInfo,
+                                 enhancer: session.enhancer, hdr: $convertsToHDR, info: $showsPlaybackInfo,
                                  speed: playbackSpeed, setSpeed: { playbackSpeed = $0; session.setSpeed($0) }, fills: $fillsScreen,
                                  external: session.externalSubtitles, ownSubtitles: session.hasOwnSubtitles, chooseSubtitle: { session.chooseNativeSubtitle($0, in: $1) }, skip: session.skipOffer, skipSource: { session.skipSourceSegment() },
                                  skipping: session.canSkip ? session.skipSettings : nil, setSkipping: { session.applySkipSettings($0) },
@@ -887,6 +888,9 @@ private struct NativePlayerView: UIViewControllerRepresentable {
     var previous: EpisodeAction? = nil
     var next: EpisodeAction? = nil
     var waiting: PlaybackWaitContent? = nil
+    /// SDR to HDR (T270c): the session's converter, and the switch for the Picture menu.
+    var enhancer: VideoEnhancer? = nil
+    var hdr: Binding<Bool> = .constant(false)
     var info: Binding<Bool> = .constant(false)
     /// The speed picked in the Playback Speed menu, which `setSpeed` makes the player's default rate.
     var speed: Float = 1
@@ -1086,6 +1090,16 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         let controller = TitleSafePlayerController()
         controller.player = player
         controller.delegate = context.coordinator
+        // SDR to HDR (T270c): while frames are converted, the TV is asked for the converted stream's HLG mode;
+        // AVKit keeps applying its own criteria the rest of the time.
+        if VideoEnhancement.supportsHDRConversion, let enhancer {
+            enhancer.onDisplayChange = {
+                Task { @MainActor in
+                    if let request = enhancer.displayRequest { HDRDisplay.switchToConverted(rate: request.rate, format: request.format) }
+                    else { HDRDisplay.resetConverted() }
+                }
+            }
+        }
         // User 21:34: hide Picture in Picture. The documented switch turns the feature off, not only its button.
         controller.allowsPictureInPicturePlayback = false
         controller.barVisible = { [weak coordinator = context.coordinator] in coordinator?.transportBar?.visible ?? true }
@@ -1242,7 +1256,11 @@ private struct NativePlayerView: UIViewControllerRepresentable {
                 UIAction(title: L10n.text("Fill Screen"), image: UIImage(systemName: "arrow.up.left.and.arrow.down.right"),
                          state: fills.wrappedValue ? .on : .off) { _ in fills.wrappedValue.toggle() },
             ]
-            pictureItem.append(UIMenu(title: L10n.text("Picture"), image: UIImage(systemName: "aspectratio"), children: options))
+            // SDR to HDR (T270c): Off and the strengths, read when the menu opens.
+            if VideoEnhancement.canConvertHDR {
+                options.append(UIDeferredMenuElement.uncached { $0([PlayerHDR.menuElement()]) })
+            }
+            pictureItem.append(UIMenu(title: L10n.text("Picture"), image: UIImage(systemName: VideoEnhancement.offered ? "wand.and.sparkles" : "aspectratio"), children: options))
         }
         items.append(SleepTimer.shared.uiMenu(item: .episode, offersEnd: !live))
         let info = info
@@ -1350,6 +1368,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
 
     private var overlay: AnyView {
         AnyView(ZStack {
+            if let enhancer { EnhancedVideoSurface(enhancer: enhancer, fills: fills.wrappedValue) }
             if let subtitles { SubtitleOverlay(cues: subtitles, fills: fills.wrappedValue) }
             if let titleRow { titleRow }
             if let waiting { waiting.view.transition(PlaybackWaitContent.transition) }
@@ -1869,6 +1888,8 @@ private struct DesktopPlaybackView: View {
                 DesktopNativePlayer(player: session.player, fillsFrame: fillsFrame, live: bare, waiting: waitContent,
                                     subtitles: session.subtitles)
                     .id(bare)
+                // The SDR to HDR picture covers AVKit's own, under the overlays (T270c).
+                EnhancedVideoSurface(enhancer: session.enhancer, fills: fillsFrame)
                 SubtitleOverlay(cues: session.subtitles, fills: fillsFrame).ignoresSafeArea()
                 SourceSkipButton(session: session)
                 DesktopBoostLabel(session: session)
@@ -2071,6 +2092,8 @@ private struct DesktopOptionsMenu: View, Equatable {
             if session.qualities.count > 1 {
                 Menu(L10n.text("Quality")) { QualityPicker(session: session) }
             }
+            // SDR to HDR (T270c).
+            if VideoEnhancement.canConvertHDR { PlayerHDRMenu() }
             Menu(L10n.text("Subtitle Files")) {
                 MacSubtitleFiles(subtitles: session.externalSubtitles, addFile: { importsSubtitleFile = true }, addAddress: { asksSubtitleAddress = true },
                                  searchOnline: { searchesSubtitles = true })

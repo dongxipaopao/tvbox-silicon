@@ -2368,3 +2368,12 @@
 "Media Badges" = "媒体徽章";
 "Shows badges such as 4K, Dolby Vision and Dolby Atmos on episodes, files and video pages when their names or the source's notes mention them." = "当文件名或片源备注中写有相关信息时，在剧集、文件和视频页上显示 4K、杜比视界、杜比全景声等徽章。";
 "Disc" = "原盘";
+
+// SDR to HDR (#296 T270c)
+"SDR to HDR" = "SDR 转 HDR";
+"Shows SDR video in HDR on an HDR screen, with brighter highlights. Uses more battery." = "在支持 HDR 的屏幕上以 HDR 显示 SDR 视频，高光更明亮。会更耗电。";
+"HDR Strength sets how much brighter the highlights get; faces and other midtones stay as they are." = "“HDR 强度”决定高光提亮多少；人脸等中间调保持不变。";
+"HDR Strength" = "HDR 强度";
+"Low" = "低";
+"Medium" = "中";
+"High" = "高";

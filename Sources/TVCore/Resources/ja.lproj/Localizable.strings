@@ -2480,3 +2480,12 @@
 "Media Badges" = "メディアバッジ";
 "Shows badges such as 4K, Dolby Vision and Dolby Atmos on episodes, files and video pages when their names or the source's notes mention them." = "ファイル名やソースの備考に書かれているとき、エピソード、ファイル、ビデオのページに 4K、Dolby Vision、Dolby Atmos などのバッジを表示します。";
 "Disc" = "ディスク";
+
+// SDR to HDR (#296 T270c)
+"SDR to HDR" = "SDR を HDR に変換";
+"Shows SDR video in HDR on an HDR screen, with brighter highlights. Uses more battery." = "HDR 対応の画面で SDR の動画を HDR で表示し、明るい部分をより明るくします。電池の消費が増えます。";
+"HDR Strength sets how much brighter the highlights get; faces and other midtones stay as they are." = "「HDR の強さ」でハイライトをどれだけ明るくするかを選べます。顔などの中間調はそのままです。";
+"HDR Strength" = "HDR の強さ";
+"Low" = "弱";
+"Medium" = "中";
+"High" = "強";

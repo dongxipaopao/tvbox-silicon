@@ -2368,3 +2368,12 @@
 "Media Badges" = "Media Badges";
 "Shows badges such as 4K, Dolby Vision and Dolby Atmos on episodes, files and video pages when their names or the source's notes mention them." = "Shows badges such as 4K, Dolby Vision and Dolby Atmos on episodes, files and video pages when their names or the source's notes mention them.";
 "Disc" = "Disc";
+
+// SDR to HDR (#296 T270c)
+"SDR to HDR" = "SDR to HDR";
+"Shows SDR video in HDR on an HDR screen, with brighter highlights. Uses more battery." = "Shows SDR video in HDR on an HDR screen, with brighter highlights. Uses more battery.";
+"HDR Strength sets how much brighter the highlights get; faces and other midtones stay as they are." = "HDR Strength sets how much brighter the highlights get; faces and other midtones stay as they are.";
+"HDR Strength" = "HDR Strength";
+"Low" = "Low";
+"Medium" = "Medium";
+"High" = "High";

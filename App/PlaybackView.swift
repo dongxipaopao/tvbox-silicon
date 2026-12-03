@@ -9,6 +9,8 @@ import IOKit.pwr_mgt
 @MainActor @Observable final class PlaybackSession: SkipTimesEditing {
     /// A queue, so the next episode can wait behind this one and play straight on.
     let player: AVQueuePlayer
+    /// SDR to HDR: converts frames on the GPU and draws them over AVKit's picture while the switch is on (T270c).
+    let enhancer: VideoEnhancer
     /// The video player's volume, remembered across launches. Every change goes through the KVO observer below:
     /// AVKit's own slider, the Mac wheel and arrow keys, and the Sleep Timer's fade (which restores its starting level).
     private static func storedVolume() -> Float {
@@ -679,6 +681,7 @@ import IOKit.pwr_mgt
            let style = try? JSONDecoder().decode(SubtitleStyle.self, from: Data(json.utf8)) { style.save() }
         #endif
         self.player = player
+        enhancer = VideoEnhancer(player: player)
         queueObservation = player.observe(\.currentItem, options: [.new]) { [weak self] _, _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -2282,10 +2285,32 @@ final class DisplayAwake {
         Diagnostics.shared.record(.info, "player", "display hdr matching=\(manager.isDisplayCriteriaMatchingEnabled) transfer=\(picture.transfer) dv=\(picture.dolbyVision) rate=\(picture.frameRate) switched=\(began) ms=\(Int(Date().timeIntervalSince(start) * 1000))")
     }
 
+    /// The converted-to-HDR picture's display mode, asked while SDR to HDR draws (T270c): rate and size, since
+    /// AVDisplayCriteria has no equality. The rate is the video's own, so only the dynamic range changes.
+    private static var converted: (rate: Double, width: Int, height: Int)?
+
+    /// SDR to HDR conversion started or its picture changed: the TV goes to the converted frames' HLG mode.
+    static func switchToConverted(rate: Double, format: CMFormatDescription) {
+        guard let manager, manager.isDisplayCriteriaMatchingEnabled else { return }
+        let dimensions = CMVideoFormatDescriptionGetDimensions(format)
+        if let current = converted, current.rate == rate, current.width == Int(dimensions.width), current.height == Int(dimensions.height) { return }
+        converted = (rate, Int(dimensions.width), Int(dimensions.height))
+        manager.preferredDisplayCriteria = AVDisplayCriteria(refreshRate: Float(rate), formatDescription: format)
+        Diagnostics.shared.record(.info, "player", "display sdr-to-hdr criteria rate=\(rate) size=\(dimensions.width)x\(dimensions.height)")
+    }
+
+    /// SDR to HDR conversion stopped: back to the mode chosen in Settings, unless a native HDR request stands.
+    static func resetConverted() {
+        guard converted != nil else { return }
+        converted = nil
+        if requested == nil { manager?.preferredDisplayCriteria = nil }
+    }
+
     /// Back to the mode chosen in Settings.
     static func reset() {
-        guard requested != nil else { return }
+        guard requested != nil || converted != nil else { return }
         requested = nil
+        converted = nil
         manager?.preferredDisplayCriteria = nil
     }
 

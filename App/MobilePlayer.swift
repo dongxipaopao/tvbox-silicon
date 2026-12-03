@@ -124,6 +124,8 @@ struct MobilePlayerView: View {
                 // A connected display (USB-C, HDMI) takes the same Picture Size: Fill covers a monitor of another
                 // shape, as asked in #1151.
                 .onChange(of: videoFill, initial: true) { _, fill in ExternalDisplay.shared.gravity = fill.gravity }
+            // The SDR to HDR picture covers the layer's own, under everything else (T270c).
+            EnhancedVideoSurface(enhancer: session.enhancer, fills: videoFill == .fill, stretches: videoFill == .stretch, bleeds: !inline)
             SubtitleOverlay(cues: session.subtitles, fills: videoFill == .fill, stretches: videoFill == .stretch).playerBleed(!inline)
             // The artwork dissolves into the first frame.
             if let waiting {
@@ -816,6 +818,13 @@ struct MobilePlayerView: View {
     private var optionsMenu: some View {
         Menu {
             if session.qualities.count > 1 { Menu(L10n.text("Quality")) { QualityPicker(session: session) } }
+            // SDR to HDR (T270c): the only Picture switch the fork carries.
+            if VideoEnhancement.canConvertHDR {
+                Section(L10n.text("Picture")) {
+                    PlayerHDRMenu()
+                }
+                .menuActionDismissBehavior(.disabled)
+            }
             if let audio = tracks.audio, audio.options.count > 1 {
                 Menu(L10n.text("Audio")) {
                     Picker(L10n.text("Audio"), selection: Binding(get: { tracks.selected(in: audio) }, set: { tracks.select($0, in: audio) })) {
