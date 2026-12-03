@@ -78,7 +78,8 @@ private func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { $0 << 8 | UI
     info.bitrate = nil
     info.videoCodec = code("av01"); info.hardwareDecoding = false; info.transferFunction = "ITU_R_2100_HLG"
     info.width = 1280; info.height = 720; info.frameRate = 29.97
-    #expect(info.badges == ["SW", "HLG", "AV1", "720P", "30FPS"])
+    // The decode badge went with #T75: range, format, size and rate remain.
+    #expect(info.badges == ["HLG", "AV1", "720P", "30FPS"])
     info.frameRate = 60
     #expect(info.badges.last == "60FPS")
     info.videoCodec = code("avc1"); info.hardwareDecoding = nil; info.transferFunction = nil
@@ -95,6 +96,7 @@ private func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { $0 << 8 | UI
     #expect(info.badges == ["H264", "2K", "4Mbps"])
     info.download = nil
     #expect(info.badges.allSatisfy { $0 != "HW" && $0 != "SW" })
+    info.bitrate = nil
     info.width = 854; info.height = 480
     #expect(info.badges == ["H264", "480P"])
     // No decoding tag without a video format to tell it from.

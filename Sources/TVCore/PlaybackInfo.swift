@@ -71,8 +71,8 @@ public struct PlaybackInfo: Equatable, Sendable {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    /// The tags over the seek bar, in MiraPlay's order: how the video is decoded, its range, its format, its size,
-    /// its frame rate and its bitrate. ["HW", "DV P8", "H265", "4K", "24FPS", "25Mbps"];
+    /// The tags over the seek bar, in MiraPlay's order: the video's range, its format, its size, its frame
+    /// rate and its bitrate. ["DV P8", "H265", "4K", "24FPS", "25Mbps"];
     /// profile 7 played as 8.1 "DV P7→P8.1", as its HDR10 base "DV P7→HDR10".
     public var badges: [String] { taggedBadges.map(\.text) }
 

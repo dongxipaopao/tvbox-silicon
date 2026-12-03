@@ -2,14 +2,21 @@ import Foundation
 import Testing
 @testable import TVCore
 
-@Test func diskCachePersistsExpiresAndRejectsDownloadsFromBeforeDeletion() throws {
+@Test func diskCachePersistsExpiresAndRejectsDownloadsFromBeforeDeletion() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: root) }
     let cache = MediaCache(root: root, budget: 100)
     let now = Date()
     let old = cache.ticket()
     #expect(cache.store(Data([1,2,3]), for: "episode1", kind: .catalog, scope: "series", ttl: 60, ticket: old, now: now))
-    #expect(MediaCache(root: root, budget: 100).data(for: "episode1", kind: .catalog, scope: "series", now: now) == Data([1,2,3]))
+    // The index lands on disk off the lock on purpose; a fresh instance reads it once the write is in.
+    var persisted: Data?
+    for _ in 0..<100 {
+        persisted = MediaCache(root: root, budget: 100).data(for: "episode1", kind: .catalog, scope: "series", now: now)
+        if persisted != nil { break }
+        try await Task.sleep(for: .milliseconds(20))
+    }
+    #expect(persisted == Data([1,2,3]))
     cache.remove(scope: "series")
     #expect(cache.data(for: "episode1", kind: .catalog, scope: "series") == nil)
     #expect(!cache.store(Data([4]), for: "late", kind: .catalog, scope: "series", ttl: 60, ticket: old))

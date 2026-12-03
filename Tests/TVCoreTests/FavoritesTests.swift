@@ -241,8 +241,9 @@ private func episode(_ id: String, flag: String, name: String, episodeID: String
     favorites.toggle(.music(MusicTrack(platform: .qq, songID: "song1", title: "Song", artists: ["Singer"])))
     favorites.toggle(TMDBCatalog.Item(id: 7, mediaType: .movie, name: "Found", originalName: "Found", year: 2024,
                                       overview: "", poster: nil, backdrop: nil, rating: nil, genreIDs: []))
-    #expect(favorites.listed.count == 4)
-    #expect(favorites.filmsAndSeries.map(\.kind) == [.video, .episode])
+    // The Discover title is kept apart in discoverTitles; `listed` carries the song, newest first.
+    #expect(favorites.listed.count == 3)
+    #expect(favorites.filmsAndSeries.map(\.kind) == [.episode, .video])
     #expect(favorites.filmsAndSeriesCount == 3)
     #expect(Favorites(defaults: defaults).filmsAndSeriesCount == 3)
     favorites.toggle(.video(video("film", origin: origin)))

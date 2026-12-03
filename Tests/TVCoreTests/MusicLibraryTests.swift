@@ -285,7 +285,8 @@ private struct PagedSongs: MusicCatalogSource {
     #expect(noughties.admits(album) && !noughties.admits(undated) && noughties.admits(list))
     #expect(!MusicSearchFilter(decade: .d2010).admits(album))
     #expect(MusicSearchFilter.facets(for: .albums) == [.decade] && MusicSearchFilter.facets(for: .playlists).isEmpty)
-    #expect(MusicSearchFilter.facets(for: .artists) == [.decade, .genre, .language])
+    // Artists list people, not songs: no song facets for them (#T253).
+    #expect(MusicSearchFilter.facets(for: .artists).isEmpty)
     #expect(MusicDecade.earlier.contains(1974) && MusicDecade.d1980.contains(1989) && !MusicDecade.d1980.contains(1990))
 
     // Another catalog's copy of a song takes QQ's labels when the two merge.
