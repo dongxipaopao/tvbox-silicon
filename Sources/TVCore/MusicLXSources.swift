@@ -39,7 +39,7 @@ public struct LXSourceInfo: Codable, Hashable, Sendable {
     }
 }
 
-/// LX Music's names for the catalogs. Kugou ("kg") has no catalog here, so its entries are ignored.
+/// LX Music's names for the catalogs.
 public enum LXSourceKey {
     public static func platform(_ key: String) -> MusicPlatform? {
         switch key {
@@ -47,6 +47,7 @@ public enum LXSourceKey {
         case "wy": .netease
         case "kw": .kuwo
         case "mg": .migu
+        case "kg": .kugou
         default: nil
         }
     }
@@ -57,6 +58,7 @@ public enum LXSourceKey {
         case .netease: "wy"
         case .kuwo: "kw"
         case .migu: "mg"
+        case .kugou: "kg"
         case .ext: ""
         }
     }
@@ -89,6 +91,7 @@ public enum LXSourceKey {
             }
         case .qq: info["strMediaMid"] = .string(songID)
         case .kuwo: info["rid"] = .string(songID)
+        case .kugou: info["hash"] = .string(songID)
         case .netease, .ext: break
         }
         info["name"] = .string(track?.title ?? "")
@@ -208,7 +211,7 @@ public final class LXSourceLibrary: @unchecked Sendable {
         source.sources = declared.filter { LXSourceKey.platform($0.key) != nil }
         guard !source.sources.isEmpty else {
             await runtime.close(source.id)
-            throw TVError.unsupported(L10n.text("This source plays none of the catalogs Yingxia searches (QQ Music, NetEase Cloud Music, Kuwo, Migu)."))
+            throw TVError.unsupported(L10n.text("This source plays none of the catalogs Yingxia searches (QQ Music, NetEase Cloud Music, Kugou, Kuwo, Migu)."))
         }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         try Data(script.utf8).write(to: file(source.id), options: .atomic)

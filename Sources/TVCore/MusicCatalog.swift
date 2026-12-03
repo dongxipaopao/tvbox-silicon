@@ -17,6 +17,15 @@ public struct QQMusicCatalog: MusicCatalogSource {
     public init(transport: MusicTransport = URLSessionMusicTransport()) { self.transport = transport }
 
     public func search(_ query: String, page: Int) async throws -> [MusicTrack] {
+        // An anonymous or busy caller can draw code 2001; one retry with a fresh search ID often passes.
+        do { return try await searchOnce(query, page: page) }
+        catch {
+            try await Task.sleep(for: .milliseconds(800))
+            return try await searchOnce(query, page: page)
+        }
+    }
+
+    private func searchOnce(_ query: String, page: Int) async throws -> [MusicTrack] {
         let body: [String: Any] = [
             "comm": ["ct": 11, "cv": "1003006", "uin": "0"],
             "req": ["module": "music.search.SearchCgiService", "method": "DoSearchForQQMusicMobile",
@@ -33,7 +42,8 @@ public struct QQMusicCatalog: MusicCatalogSource {
 
     static func parse(_ json: JSONValue) throws -> [MusicTrack] {
         let code = json[path: "req", "code"]?.int ?? json["code"]?.int
-        guard code == 0 else { throw MusicProviderError.invalidResponse("QQ search code \(code.map(String.init) ?? "-")") }
+        // Code 2001 answers anonymous or busy callers; it lifts on its own, like a rate limit.
+        guard code == 0 else { throw code == 2001 ? MusicProviderError.rateLimited(until: nil) : MusicProviderError.invalidResponse("QQ search code \(code.map(String.init) ?? "-")") }
         let songs = json[path: "req", "data", "body", "item_song"]?.array ?? json[path: "req", "data", "body", "song", "list"]?.array ?? []
         return songs.compactMap(track)
     }

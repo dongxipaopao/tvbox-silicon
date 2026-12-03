@@ -93,7 +93,7 @@ public struct MusicRoutes: Sendable {
     /// the channels before them found nothing better.
     public static var current: MusicRoutes {
         var routes = CloudMusic.current?.routes ?? MusicRoutes(order: [], primaries: 0)
-        routes.order += [MusicPlatform.qq, .netease, .kuwo, .migu].map { Route($0, .lx) }
+        routes.order += [MusicPlatform.qq, .netease, .kuwo, .migu, .kugou].map { Route($0, .lx) }
         return routes
     }
 

@@ -125,6 +125,8 @@ public enum MusicExtensionItems {
             if let rid = native(["rid", "songmid", "id"]) { track.ids[.kuwo] = rid }
         case "mg", "migu":
             if let copyright = native(["copyrightId"]), let content = native(["contentId"]) { track.ids[.migu] = content + "_" + copyright }
+        case "kg", "kugou":
+            if let hash = native(["hash", "songmid", "id"]) { track.ids[.kugou] = hash }
         default: break
         }
         return track

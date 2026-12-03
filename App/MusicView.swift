@@ -262,13 +262,22 @@ struct MusicView: View {
         .tvFocusSection()
     }
 
-    /// The filters get a row of their own, so one that is on stays in sight.
+    /// The platform chips get a row of their own: one catalog, or every catalog at once.
     @ViewBuilder private func filters(_ search: MusicSearchModel) -> some View {
-        if !MusicSearchFilter.facets(for: search.kind).isEmpty {
-            ChipRow { HStack(spacing: 8) { MusicFilterMenus(search: search) }.padding(.vertical, 4) }
-                .padding(.bottom, 8)
-                .tvFocusSection()
+        ChipRow {
+            GlassGroup(spacing: 8) {
+                HStack(spacing: 8) {
+                    Chip(title: L10n.text("All"), selected: search.platform == nil) { search.setPlatform(nil) }
+                        .accessibilityIdentifier("music.filter.platform.all")
+                    ForEach(MusicSearchModel.platformFilters, id: \.self) { platform in
+                        Chip(title: platform.name, selected: search.platform == platform) { search.setPlatform(platform) }
+                            .accessibilityIdentifier("music.filter.platform." + platform.rawValue)
+                    }
+                }
+            }.padding(.vertical, 4)
         }
+        .padding(.bottom, 8)
+        .tvFocusSection()
     }
 
     @ViewBuilder private func content(_ search: MusicSearchModel) -> some View {
@@ -286,8 +295,8 @@ struct MusicView: View {
                 .padding(.vertical, 24).tvFocusSection()
         } else if search.kind == .artists {
             // The Artists kind lists people, not their songs; a song's filters don't narrow it.
-            ForEach(search.failures.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { platform in
-                StatusNotice(text: L10n.text("%@ didn't answer, so these results are from the other catalog.", platform.name))
+            ForEach(search.failures.sorted { $0.key.rawValue < $1.key.rawValue }, id: \.key) { platform, error in
+                StatusNotice(text: failureNotice(platform, error))
                     .padding(.bottom, 10)
             }
             if search.artistHits.isEmpty {
@@ -302,8 +311,8 @@ struct MusicView: View {
         } else if search.empty {
             EmptyResults(symbol: "music.note", title: L10n.text("No Matching Songs"), message: L10n.text("Try the song's full name, or add the artist."))
         } else {
-            ForEach(search.failures.keys.sorted { $0.rawValue < $1.rawValue }, id: \.self) { platform in
-                StatusNotice(text: L10n.text("%@ didn't answer, so these results are from the other catalog.", platform.name))
+            ForEach(search.failures.sorted { $0.key.rawValue < $1.key.rawValue }, id: \.key) { platform, error in
+                StatusNotice(text: failureNotice(platform, error))
                     .padding(.bottom, 10)
             }
             if search.kind == .top {
@@ -325,68 +334,18 @@ struct MusicView: View {
         store.music.play(MusicQueue(tracks: results, start: index))
     }
 
+    /// One catalog's failure, worded by cause: risk control and rate limits lift on their own.
+    private func failureNotice(_ platform: MusicPlatform, _ error: MusicProviderError) -> String {
+        switch error {
+        case .rateLimited, .upstreamRisk:
+            L10n.text("%@ is limiting requests, so these results are from the other catalogs. Try again in a few minutes.", platform.name)
+        default:
+            L10n.text("%@ didn't answer, so these results are from the other catalogs.", platform.name)
+        }
+    }
+
     private func failureDetails(_ search: MusicSearchModel) -> String {
         search.failures.map { "\($0.key.name): \($0.value.localizedDescription) (\($0.value.detail))" }.sorted().joined(separator: "\n")
-    }
-}
-
-/// Year, genre and language menus after the kind chips (#649), as many as the kind's results can be narrowed by.
-/// A menu names its choice once one is made; the cross clears them all.
-private struct MusicFilterMenus: View {
-    let search: MusicSearchModel
-
-    var body: some View {
-        let filter = search.filter
-        ForEach(MusicSearchFilter.facets(for: search.kind), id: \.self) { facet in
-            switch facet {
-            case .decade: menu("decade", L10n.text("Year"), filter.decade, MusicDecade.allCases, \.name) { $0.decade = $1 }
-            case .genre: menu("genre", L10n.text("Genre"), filter.genre, MusicGenre.allCases, \.name) { $0.genre = $1 }
-            case .language: menu("language", L10n.text("Language"), filter.language, MusicLanguage.allCases, \.name) { $0.language = $1 }
-            }
-        }
-        if !filter.isEmpty, !MusicSearchFilter.facets(for: search.kind).isEmpty {
-            Button { search.setFilter(MusicSearchFilter()) } label: {
-                #if os(tvOS)
-                Label(L10n.text("Reset Filters"), systemImage: "xmark")
-                #elseif os(macOS)
-                Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)).frame(width: 30, height: 30)
-                    .background(.primary.opacity(0.07), in: Circle()).contentShape(Circle())
-                #else
-                Image(systemName: "xmark").frame(width: 38, height: 38).glassSurface(.regular, in: Circle())
-                #endif
-            }
-            #if os(tvOS)
-            .buttonStyle(DiscoverTVChipStyle(active: false))
-            #else
-            .buttonStyle(.plain)
-            #endif
-            .accessibilityLabel(L10n.text("Reset Filters")).accessibilityIdentifier("music.filter.reset")
-        }
-    }
-
-    private func menu<Value: Hashable>(_ id: String, _ title: String, _ current: Value?, _ values: [Value], _ name: @escaping (Value) -> String,
-                                       set: @escaping (inout MusicSearchFilter, Value?) -> Void) -> some View {
-        let choose = { (value: Value?) in var next = search.filter; set(&next, value); search.setFilter(next) }
-        return Menu {
-            Button { choose(nil) } label: { checked(L10n.text("Any"), current == nil) }
-            ForEach(values, id: \.self) { value in Button { choose(value) } label: { checked(name(value), current == value) } }
-        } label: {
-            #if os(tvOS)
-            Text(current.map(name) ?? title)
-            #else
-            FilterChipLabel(title: current.map(name) ?? title, open: current != nil)
-            #endif
-        }
-        #if os(tvOS)
-        .menuStyle(.button).buttonStyle(DiscoverTVChipStyle(active: current != nil))
-        #else
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        #endif
-        .accessibilityIdentifier("music.filter." + id)
-    }
-
-    @ViewBuilder private func checked(_ text: String, _ on: Bool) -> some View {
-        if on { Label(text, systemImage: "checkmark") } else { Text(text) }
     }
 }
 

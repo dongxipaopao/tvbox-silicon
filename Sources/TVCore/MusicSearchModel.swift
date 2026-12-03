@@ -17,6 +17,8 @@ public struct MusicArtistHit: Identifiable, Hashable, Sendable {
     public private(set) var kind: MusicSearchKind = .songs
     /// Narrows what shows, and stays on for the next query until changed (#649).
     public private(set) var filter = MusicSearchFilter()
+    /// The one catalog searches ask, or nil for every catalog at once.
+    public private(set) var platform: MusicPlatform?
     /// What shows: the catalogs' answers that pass the filter.
     public private(set) var results: [MusicTrack] = []
     public private(set) var collections: [MusicCollection] = []
@@ -39,9 +41,9 @@ public struct MusicArtistHit: Identifiable, Hashable, Sendable {
     /// The catalogs found something, and the filter hides all of it.
     public var filteredOut: Bool { !query.isEmpty && !nothingFound && results.isEmpty && collections.isEmpty }
     /// The search finished and no catalog found anything.
-    public var empty: Bool { !busy && !query.isEmpty && nothingFound && failures.count < catalogs.count }
+    public var empty: Bool { !busy && !query.isEmpty && nothingFound && failures.count < activeCatalogs.count }
     /// Every catalog failed: the search itself could not run.
-    public var failed: Bool { !busy && !query.isEmpty && nothingFound && failures.count == catalogs.count }
+    public var failed: Bool { !busy && !query.isEmpty && nothingFound && failures.count == activeCatalogs.count }
 
     private let catalogs: [any MusicCatalogSource]
     private let health: MusicHealth
@@ -59,7 +61,16 @@ public struct MusicArtistHit: Identifiable, Hashable, Sendable {
     }
 
     /// Catalogs searched mainly so their channels can play what the others list.
-    nonisolated static let supplementary: Set<MusicPlatform> = [.migu, .kuwo]
+    nonisolated static let supplementary: Set<MusicPlatform> = [.migu, .kuwo, .kugou]
+
+    /// The platform chips' order, as the listener listed them: NetEase, QQ, Kugou, Kuwo, Migu.
+    public nonisolated static let platformFilters: [MusicPlatform] = [.netease, .qq, .kugou, .kuwo, .migu]
+
+    /// The catalogs a search asks: the chosen platform's, or all of them.
+    private var activeCatalogs: [any MusicCatalogSource] {
+        guard let platform else { return catalogs }
+        return catalogs.filter { $0.platform == platform }
+    }
 
     /// Migu and Kuwo list many unlabelled versions of a song (concert recordings, re-uploads),
     /// most without a cover, which only repeated the title in the results. A song found only in
@@ -75,7 +86,7 @@ public struct MusicArtistHit: Identifiable, Hashable, Sendable {
 
     public nonisolated static func defaultCatalogs(transport: MusicTransport = URLSessionMusicTransport(), health: MusicHealth = .shared) -> [any MusicCatalogSource] {
         [QQMusicCatalog(transport: transport), NeteaseMusicCatalog(transport: transport, health: health),
-         MiguMusicCatalog(transport: transport), KuwoMusicCatalog(transport: transport)]
+         MiguMusicCatalog(transport: transport), KuwoMusicCatalog(transport: transport), KugouMusicCatalog(transport: transport)]
     }
 
     /// Where to fetch a collection's tracks.
@@ -94,7 +105,7 @@ public struct MusicArtistHit: Identifiable, Hashable, Sendable {
         query = trimmed; self.kind = kind; directHit = nil; failures = [:]
         guard !trimmed.isEmpty else { allResults = []; allCollections = []; busy = false; return }
         let deep = Self.searchesDeep(kind, filter)
-        let key = kind.rawValue + "|" + MusicMatching.normalize(trimmed) + "|" + MusicMatching.tags(inQuery: trimmed).map(\.rawValue).sorted().joined()
+        let key = (platform?.rawValue ?? "all") + "|" + kind.rawValue + "|" + MusicMatching.normalize(trimmed) + "|" + MusicMatching.tags(inQuery: trimmed).map(\.rawValue).sorted().joined()
             + (deep ? "|deep" : "")
         // An artist's songs are a list to choose from, not one song the query means.
         let findsSongs = kind == .songs || kind == .top
@@ -171,6 +182,16 @@ public struct MusicArtistHit: Identifiable, Hashable, Sendable {
         else if kind == .songs || kind == .top { directHit = busy || !failures.isEmpty ? nil : MusicMatching.directHit(results, query: query) }
     }
 
+    /// Asks only one catalog from now on, or every catalog again. The showing answers stay
+    /// until the new search's arrive, as they do for a new query.
+    public func setPlatform(_ newPlatform: MusicPlatform?) {
+        guard newPlatform != platform else { return }
+        platform = newPlatform
+        guard !query.isEmpty else { return }
+        allResults = []; allCollections = []
+        search(query, immediately: true)
+    }
+
     /// Songs come two pages per catalog for an artist, and while a filter narrows them.
     nonisolated static func searchesDeep(_ kind: MusicSearchKind, _ filter: MusicSearchFilter) -> Bool {
         switch kind {
@@ -183,7 +204,7 @@ public struct MusicArtistHit: Identifiable, Hashable, Sendable {
     private func searchSongs(_ query: String, byArtist: Bool, deep: Bool, run: UUID) async {
         var lists: [MusicPlatform: [MusicTrack]] = [:]
         await withTaskGroup(of: (MusicPlatform, Result<[MusicTrack], MusicProviderError>).self) { group in
-            for catalog in catalogs {
+            for catalog in activeCatalogs {
                 group.addTask {
                     do {
                         let first = try await catalog.search(query, page: 1)
@@ -209,7 +230,7 @@ public struct MusicArtistHit: Identifiable, Hashable, Sendable {
     private func searchCollections(_ query: String, kind: MusicCollection.Kind, run: UUID) async {
         var lists: [MusicPlatform: [MusicCollection]] = [:]
         await withTaskGroup(of: (MusicPlatform, Result<[MusicCollection], MusicProviderError>).self) { group in
-            for catalog in catalogs {
+            for catalog in activeCatalogs {
                 guard let source = catalog as? any MusicCollectionSource else { continue }
                 group.addTask {
                     do { return (source.platform, .success(try await source.searchCollections(query, kind: kind, page: 1))) }

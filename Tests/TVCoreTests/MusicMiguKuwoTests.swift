@@ -55,3 +55,16 @@ private func json(_ text: String) throws -> JSONValue { try JSONDecoder().decode
     let twice = MusicTrack(platform: .migu, songID: "5_6", title: "软弱", artists: ["前倍注"], duration: 201)
     #expect(MusicSearchModel.withoutEchoes([main, concert, upload, onlyKuwo, twice]).map(\.id) == ["qq:q", "kuwo:4"])
 }
+
+@Test func kugouSearch() throws {
+    // The shape mobilecdn answers with (2026-12-03): "songname"/"singername" carry the clean
+    // fields; older answers name the song only in "filename", as "artist - title".
+    let answer = try json(#"{"status":1,"data":{"info":[{"hash":"A1B2C3","filename":"周杰伦 - 晴天","songname":"晴天","singername":"周杰伦","album_name":"叶惠美","duration":269},{"songname":"no hash"}],"total":1}}"#)
+    let tracks = try KugouMusicCatalog.parse(answer)
+    #expect(tracks.map(\.id) == ["kugou:A1B2C3"])
+    #expect(tracks[0].title == "晴天" && tracks[0].artists == ["周杰伦"] && tracks[0].album == "叶惠美" && tracks[0].duration == 269)
+    #expect(throws: MusicProviderError.self) { try KugouMusicCatalog.parse(json(#"{"status":0}"#)) }
+    let old = try json(#"{"status":1,"data":{"info":[{"hash":"FFEE","filename":"周杰伦、费玉清 - 千里之外"}]}}"#)
+    let legacy = try #require(try KugouMusicCatalog.parse(old).first)
+    #expect(legacy.title == "千里之外" && legacy.artists == ["周杰伦", "费玉清"] && legacy.id == "kugou:FFEE")
+}

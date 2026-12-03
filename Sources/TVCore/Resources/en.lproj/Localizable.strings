@@ -750,7 +750,8 @@
 "No Recently Played Playlists" = "No Recently Played Playlists";
 "Play an album or playlist, and it waits here." = "Play an album or playlist, and it waits here.";
 "Try the song's full name, or add the artist." = "Try the song's full name, or add the artist.";
-"%@ didn't answer, so these results are from the other catalog." = "%@ didn't answer, so these results are from the other catalog.";
+"%@ didn't answer, so these results are from the other catalogs." = "%@ didn't answer, so these results are from the other catalogs.";
+"%@ is limiting requests, so these results are from the other catalogs. Try again in a few minutes." = "%@ is limiting requests, so these results are from the other catalogs. Try again in a few minutes.";
 "Finding the best channel…" = "Finding the best channel…";
 "Quality to be confirmed" = "Quality to be confirmed";
 "Lossy quality" = "Lossy quality";
@@ -838,6 +839,7 @@
 "Up to Date" = "Up to Date";
 "Migu Music" = "Migu Music";
 "Kuwo Music" = "Kuwo Music";
+"Kugou Music" = "Kugou Music";
 "None of the catalogs has lyrics for this song." = "None of the catalogs has lyrics for this song.";
 "Nothing Up Next" = "Nothing Up Next";
 "Play a song from search results, an album or a playlist, and the songs after it play next." = "Play a song from search results, an album or a playlist, and the songs after it play next.";
@@ -1363,7 +1365,7 @@
 "LX Music Sources" = "LX Music Sources";
 "LX Music Source" = "LX Music Source";
 "This file is not an LX Music source." = "This file is not an LX Music source.";
-"This source plays none of the catalogs Yingxia searches (QQ Music, NetEase Cloud Music, Kuwo, Migu)." = "This source plays none of the catalogs XiPlayer searches (QQ Music, NetEase Cloud Music, Kuwo, Migu).";
+"This source plays none of the catalogs Yingxia searches (QQ Music, NetEase Cloud Music, Kugou, Kuwo, Migu)." = "This source plays none of the catalogs XiPlayer searches (QQ Music, NetEase Cloud Music, Kugou, Kuwo, Migu).";
 "The LX Music source did not start: %@" = "The LX Music source did not start: %@";
 "Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Yingxia includes none: add only sources you trust." = "Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. XiPlayer includes none: add only sources you trust.";
 "Added “%@”." = "Added “%@”.";

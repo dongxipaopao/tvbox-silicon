@@ -58,7 +58,7 @@ private func temporaryLibrary() throws -> (LXSourceLibrary, URL, UserDefaults) {
 
 @Test func lxKeysMapToCatalogsAndInfoMatchesLXFormat() throws {
     #expect(LXSourceKey.platform("tx") == .qq && LXSourceKey.platform("wy") == .netease)
-    #expect(LXSourceKey.platform("kw") == .kuwo && LXSourceKey.platform("mg") == .migu && LXSourceKey.platform("kg") == nil)
+    #expect(LXSourceKey.platform("kw") == .kuwo && LXSourceKey.platform("mg") == .migu && LXSourceKey.platform("kg") == .kugou)
     for platform in MusicPlatform.allCases where platform != .ext { #expect(LXSourceKey.platform(LXSourceKey.key(platform)) == platform) }
     #expect(LXSourceKey.quality(from: ["128k", "320k", "flac", "flac24bit"], for: .lossless) == "flac")
     #expect(LXSourceKey.quality(from: ["128k", "320k", "flac", "flac24bit"], for: .high) == "320k")
@@ -74,6 +74,8 @@ private func temporaryLibrary() throws -> (LXSourceLibrary, URL, UserDefaults) {
     #expect(migu["name"] == .string("晴天") && migu["singer"] == .string("周杰伦、费玉清") && migu["albumName"] == .string("叶惠美") && migu["interval"] == .string("04:29"))
     let qq = LXSourceKey.musicInfo(songID: "0039MnYb0qxYhV", platform: .qq, track: nil)
     #expect(qq["source"] == .string("tx") && qq["songmid"] == .string("0039MnYb0qxYhV") && qq["name"] == .string("") && qq["interval"] == .string(""))
+    let kg = LXSourceKey.musicInfo(songID: "A1B2C3", platform: .kugou, track: nil)
+    #expect(kg["source"] == .string("kg") && kg["songmid"] == .string("A1B2C3") && kg["hash"] == .string("A1B2C3"))
 }
 
 @Test func lxSourceImportsRunsAndResolves() async throws {
@@ -81,14 +83,14 @@ private func temporaryLibrary() throws -> (LXSourceLibrary, URL, UserDefaults) {
     defer { try? FileManager.default.removeItem(at: folder) }
     let runtime = LXSourceRuntime()
     let source = try await library.add(script: fakeSource, origin: URL(string: "https://example.com/lx.js"), runtime: runtime)
-    // Kugou has no catalog here, and NetEase only declared lyrics.
-    #expect(source.sources == ["tx": ["128k", "320k", "flac"], "mg": ["128k", "320k"]])
-    #expect(source.platforms == [.qq, .migu] && source.info.name == "测试音源" && source.enabled)
+    // NetEase only declared lyrics: it stays out. Kugou's musicUrl action counts now that it has a catalog.
+    #expect(source.sources == ["tx": ["128k", "320k", "flac"], "mg": ["128k", "320k"], "kg": ["128k"]])
+    #expect(source.platforms == [.qq, .migu, .kugou] && source.info.name == "测试音源" && source.enabled)
     #expect(library.sources.map(\.id) == [source.id])
 
     let health = MusicHealth(file: nil)
     let provider = try #require(LXMusicProvider(sources: library.enabled, library: library, runtime: runtime, health: health))
-    #expect(provider.id == .lx && provider.platforms == [.qq, .migu])
+    #expect(provider.id == .lx && provider.platforms == [.qq, .migu, .kugou])
     let track = MusicTrack(platform: .qq, songID: "0039MnYb0qxYhV", title: "晴天", artists: ["周杰伦"])
     let stream = try await provider.resolve("0039MnYb0qxYhV", platform: .qq, track: track, quality: .lossless)
     let query = try #require(URLComponents(url: stream.url, resolvingAgainstBaseURL: false)?.queryItems)
@@ -118,8 +120,11 @@ private func temporaryLibrary() throws -> (LXSourceLibrary, URL, UserDefaults) {
     let (library, folder, _) = try temporaryLibrary()
     defer { try? FileManager.default.removeItem(at: folder) }
     let runtime = LXSourceRuntime()
+    // Kugou has a catalog now: a Kugou-only source is accepted.
     let kugouOnly = "globalThis.lx.on('request', async () => 'https://a.example/1.mp3'); globalThis.lx.send('inited', { sources: { kg: { type: 'music', actions: ['musicUrl'], qualitys: ['128k'] } } })"
-    await #expect(throws: TVError.self) { try await library.add(script: kugouOnly, origin: nil, runtime: runtime) }
+    let kugou = try await library.add(script: kugouOnly, origin: nil, runtime: runtime)
+    #expect(kugou.platforms == [.kugou])
+    library.remove(kugou.id)
     let silent = "globalThis.lx.on('request', async () => 'https://a.example/1.mp3')"
     await #expect(throws: TVError.self) { try await library.add(script: silent, origin: nil, runtime: runtime) }
     let broken = "globalThis.lx.send('inited', { sources: { tx: { type: 'music', actions: ['musicUrl'], qualitys: ['320k'] } } }); throw new Error('boom')"

@@ -891,3 +891,38 @@ private struct FakeCatalog: MusicCatalogSource {
     #expect(await library.ensureBundled() == false)
     #expect(library.sources.isEmpty)
 }
+
+@MainActor @Test func aChosenPlatformSearchesOnlyItsCatalog() async throws {
+    actor Calls { private(set) var list: [String] = []; func add(_ name: String) { list.append(name) } }
+    let calls = Calls()
+    let qq = FakeCatalog(platform: .qq) { _ in await calls.add("qq"); return [qqTrack("晴天", ["周杰伦"], duration: 269, id: "q")] }
+    let netease = FakeCatalog(platform: .netease) { _ in await calls.add("netease"); return [neteaseTrack("晴天", ["周杰伦"], duration: 269, id: "n")] }
+    let model = MusicSearchModel(catalogs: [qq, netease], health: MusicHealth(file: nil))
+    model.search("晴天", immediately: true)
+    try await settle(model)
+    #expect(await calls.list.sorted() == ["netease", "qq"])
+    #expect(model.results.first?.ids == [.qq: "q", .netease: "n"])
+    model.setPlatform(.qq)
+    try await settle(model)
+    #expect(model.results.map(\.id) == ["qq:q"])
+    let asked = await calls.list
+    #expect(asked.filter { $0 == "qq" }.count == 2 && asked.filter { $0 == "netease" }.count == 1)
+    // Back to all platforms: the first search's cached answers return without asking again.
+    model.setPlatform(nil)
+    try await settle(model)
+    #expect(await calls.list.count == 3)
+    #expect(model.results.first?.ids == [.qq: "q", .netease: "n"])
+}
+
+@MainActor @Test func theChosenPlatformFailingFailsTheSearch() async throws {
+    let qq = FakeCatalog(platform: .qq) { _ in throw MusicProviderError.rateLimited(until: nil) }
+    let netease = FakeCatalog(platform: .netease) { _ in [neteaseTrack("晴天", ["周杰伦"], duration: 269, id: "n")] }
+    let model = MusicSearchModel(catalogs: [qq, netease], health: MusicHealth(file: nil))
+    model.setPlatform(.netease)
+    model.search("晴天", immediately: true)
+    try await settle(model)
+    #expect(model.results.map(\.id) == ["netease:n"] && !model.failed && !model.empty)
+    model.setPlatform(.qq)
+    try await settle(model)
+    #expect(model.failed && model.failures[.qq] == .rateLimited(until: nil) && model.results.isEmpty)
+}

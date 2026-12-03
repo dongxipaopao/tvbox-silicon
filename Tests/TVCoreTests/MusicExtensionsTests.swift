@@ -109,11 +109,11 @@ private func library() throws -> (MusicExtensionLibrary, URL) {
     let kw = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"123","name":"倒带","ext":{"source":"kw","songmid":"123","rid":"123"}}"#.utf8))
     let kwTrack = try #require(MusicExtensionItems.track(kw, extensionID: "E1"))
     #expect(kwTrack.ids[.kuwo] == "123")
-    // No source, an unknown one (kugou has no catalog here), or an empty ID: the extension stays the only channel.
+    // No source or an empty ID: the extension stays the only channel. A Kugou hash names its catalog.
     let plain = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"x","name":"y"}"#.utf8))
     #expect(try #require(MusicExtensionItems.track(plain, extensionID: "E1")).ids.count == 1)
     let kg = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"h","name":"z","ext":{"source":"kg","hash":"h"}}"#.utf8))
-    #expect(try #require(MusicExtensionItems.track(kg, extensionID: "E1")).ids.count == 1)
+    #expect(try #require(MusicExtensionItems.track(kg, extensionID: "E1")).ids[.kugou] == "h")
     let empty = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"","name":"w","ext":{"source":"tx","songmid":""}}"#.utf8))
     #expect(try #require(MusicExtensionItems.track(empty, extensionID: "E1")).ids[.qq] == nil)
 }

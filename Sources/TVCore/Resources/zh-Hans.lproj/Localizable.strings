@@ -749,7 +749,8 @@
 "No Recently Played Playlists" = "还没有最近播放的歌单";
 "Play an album or playlist, and it waits here." = "播放一张专辑或一张歌单，它就会留在这里。";
 "Try the song's full name, or add the artist." = "试试完整歌名，或加上歌手。";
-"%@ didn't answer, so these results are from the other catalog." = "%@ 没有响应，以下结果来自另一个曲库。";
+"%@ didn't answer, so these results are from the other catalogs." = "%@ 没有响应，以下结果来自其他曲库。";
+"%@ is limiting requests, so these results are from the other catalogs. Try again in a few minutes." = "%@ 正在限制请求，以下结果来自其他曲库。请稍等几分钟再试。";
 "Finding the best channel…" = "正在寻找最佳渠道…";
 "Quality to be confirmed" = "音质待确认";
 "Lossy quality" = "当前使用有损音质";
@@ -837,6 +838,7 @@
 "Up to Date" = "已是最新";
 "Migu Music" = "咪咕音乐";
 "Kuwo Music" = "酷我音乐";
+"Kugou Music" = "酷狗音乐";
 "None of the catalogs has lyrics for this song." = "各曲库都没有这首歌的歌词。";
 "Nothing Up Next" = "没有待播歌曲";
 "Play a song from search results, an album or a playlist, and the songs after it play next." = "从搜索结果、专辑或歌单中播放一首歌，之后的歌曲会接着播放。";
@@ -1363,7 +1365,7 @@
 "LX Music Sources" = "洛雪音乐自定义源";
 "LX Music Source" = "洛雪音源";
 "This file is not an LX Music source." = "这不是洛雪音乐的自定义源脚本。";
-"This source plays none of the catalogs Yingxia searches (QQ Music, NetEase Cloud Music, Kuwo, Migu)." = "这个音源不支持XiPlayer搜索的任何曲库（QQ 音乐、网易云音乐、酷我、咪咕）。";
+"This source plays none of the catalogs Yingxia searches (QQ Music, NetEase Cloud Music, Kugou, Kuwo, Migu)." = "这个音源不支持XiPlayer搜索的任何曲库（QQ 音乐、网易云音乐、酷狗、酷我、咪咕）。";
 "The LX Music source did not start: %@" = "洛雪音源无法启动：%@";
 "Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Yingxia includes none: add only sources you trust." = "为洛雪音乐“自定义源”编写的脚本。上面的通道之后才会向它们获取歌曲音频，适用于 QQ 音乐、网易云音乐、酷我和咪咕的歌曲。XiPlayer不自带任何音源，请只添加你信任的音源。";
 "Added “%@”." = "已添加“%@”。";

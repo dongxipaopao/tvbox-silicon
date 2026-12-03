@@ -248,7 +248,12 @@ import TVCore
             // --music-timing <script path> <query> <label>: cold start to a song's first bytes through the
             // Music page's entry paths, with the extension on and off. See MusicTiming.swift.
             guard args.count >= 5 else { throw TVError.invalidConfiguration }
-            try await musicTiming(script: args[2], query: args[3], label: args[4])
+            // One failed run prints and exits 1; the workflow's loop still runs the rest.
+            do { try await musicTiming(script: args[2], query: args[3], label: args[4]) }
+            catch {
+                print("timing[\(args[4])] fatal=\(MusicProviderError(error).detail)")
+                exit(1)
+            }
             return
         }
         if args[1] == "--account", args.count > 3 {

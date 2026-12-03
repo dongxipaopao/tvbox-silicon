@@ -29,7 +29,9 @@ extension Probe {
         print("timing[\(label)] query-length=\(query.count)")
         // The subscription's music channels, as the app lists them; without one only the entry loads are timed.
         if CloudSources.current == nil, let address = ProcessInfo.processInfo.environment["SOURCES_URL"].flatMap(URL.init(string:)) {
-            CloudSources.current = try await CloudSources.fetch(http: HTTPClient(), address: address)
+            // A wrong or unreadable address never stops the timing: the bundled sources still run.
+            do { CloudSources.current = try await CloudSources.fetch(http: HTTPClient(), address: address) }
+            catch { print("timing[\(label)] channels-error=\(mkind(error))") }
         }
         print("timing[\(label)] channels=\(CloudMusic.current?.channels.count ?? 0)")
 
