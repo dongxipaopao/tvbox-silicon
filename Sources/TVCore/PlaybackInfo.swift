@@ -23,8 +23,9 @@ public struct PlaybackInfo: Equatable, Sendable {
     public var download: Double?
     /// The Dolby Vision profile the playing picture carries (its dvcC/dvvC box: 5, 8, …), else nil.
     public var dolbyVisionProfile: Int?
-    /// The source's Dolby Vision profile when the repackager served its picture without it: profile 7's two
-    /// layers, which Apple devices don't decode, play as their HDR10 base.
+    /// The source's Dolby Vision profile when the repackager served its picture without it or as another profile:
+    /// profile 7's two layers, which Apple devices don't decode, play as profile 8.1 (the base layer and Dolby's
+    /// metadata), or as their HDR10 base when the picture is converted.
     public var droppedDolbyVisionProfile: Int?
     /// Whether this device decodes the video's format in hardware; nil when unknown.
     public var hardwareDecoding: Bool?
@@ -72,7 +73,7 @@ public struct PlaybackInfo: Equatable, Sendable {
 
     /// The tags over the seek bar, in MiraPlay's order: how the video is decoded, its range, its format, its size,
     /// its frame rate and its bitrate. ["HW", "DV P8", "H265", "4K", "24FPS", "25Mbps"];
-    /// profile 7 played as its HDR10 base "DV P7→HDR10".
+    /// profile 7 played as 8.1 "DV P7→P8.1", as its HDR10 base "DV P7→HDR10".
     public var badges: [String] { taggedBadges.map(\.text) }
 
     /// What a tag tells, for its colour (the groups of the badge style the user supplied: resolution, HDR / Dolby Vision,
@@ -82,7 +83,9 @@ public struct PlaybackInfo: Equatable, Sendable {
     public var taggedBadges: [(text: String, kind: BadgeKind)] {
         var tags: [(text: String, kind: BadgeKind)] = []
         let code = videoCodec.map(Self.fourCC)
-        if let dolbyVisionProfile { tags.append(("DV P\(dolbyVisionProfile)", .range)) }
+        if let dolbyVisionProfile, let source = droppedDolbyVisionProfile, source != dolbyVisionProfile {
+            tags.append(("DV P\(source)→P\(dolbyVisionProfile).1", .range))
+        } else if let dolbyVisionProfile { tags.append(("DV P\(dolbyVisionProfile)", .range)) }
         else if let code, Self.dolbyVision.contains(code) { tags.append(("DV", .range)) }
         else if let range = transferFunction.flatMap(Self.dynamicRange) {
             tags.append((droppedDolbyVisionProfile.map { "DV P\($0)→" + range } ?? range, .range))

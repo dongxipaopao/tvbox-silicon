@@ -65,6 +65,10 @@ private func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { $0 << 8 | UI
     // Profile 8 rides on hvc1 with Dolby Vision's box; MiraPlay's "HW DV P8 H265 4K 24FPS 25Mbps".
     info.videoCodec = code("hvc1"); info.dolbyVisionProfile = 8; info.bitrate = 25_200_000
     #expect(info.badges == ["DV P8", "H265", "4K", "24FPS", "25Mbps"])
+    // Profile 7 served as 8.1.
+    info.droppedDolbyVisionProfile = 7
+    #expect(info.badges == ["DV P7→P8.1", "H265", "4K", "24FPS", "25Mbps"])
+    info.droppedDolbyVisionProfile = nil
     #expect(info.video == "Dolby Vision 8 (HEVC) · 3840×1600 · 23.98 fps")
     // Profile 7 served as its HDR10 base.
     info.dolbyVisionProfile = nil; info.droppedDolbyVisionProfile = 7; info.bitrate = 2_460_000
