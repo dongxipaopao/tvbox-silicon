@@ -775,8 +775,8 @@ private struct FakeCatalog: MusicCatalogSource {
 /// underneath, and the one the viewer picks plays on its own.
 @Test func lxScriptsAreSeparateChannels() async throws {
     let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-split")
-    let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease]) { _ in stream("/mp3/molan") }
-    let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease]) { _ in stream("/mp3/anni") }
+    let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease]) { _ in stream("/mp3/271") }
+    let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease]) { _ in stream("/mp3/272") }
     let both = resolver([molan, anni])
     let lx = both.candidates(for: track).filter { $0.provider.lxScript != nil }
     // One candidate per script, named by it and the catalog, in the listener's order.
@@ -788,7 +788,25 @@ private struct FakeCatalog: MusicCatalogSource {
     #expect(selection.untried.contains { $0.provider == .lx(script: "安妮独家音源") })
     // Switching to it plays that script alone.
     let switched = try await both.refresh(lx[1], track: track, preference: .high, cache: MusicStreamCache())
-    #expect(switched.stream.url.path() == "/mp3/anni")
+    #expect(switched.stream.url.path() == "/mp3/272")
+}
+
+@Test func lxFallbackStaysWithinAScriptBeforeTheNext() async throws {
+    let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-order")
+    // The first script cannot play the song from the catalog it was found in, but has it from another.
+    let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease, .kuwo]) { songID in
+        if songID == "k-companion" { return stream("/mp3/271") }
+        throw MusicProviderError.noResource
+    }
+    let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease, .kuwo]) { _ in stream("/mp3/272") }
+    let kuwo = FakeCatalog(platform: .kuwo) { _ in [MusicTrack(platform: .kuwo, songID: "k-companion", title: "倒带", artists: ["五月天"], duration: 271)] }
+    let ordered = MusicResolver(routes: .test, providers: [molan, anni], prober: MusicProber(transport: audioTransport(), inspector: nil),
+                                health: MusicHealth(file: nil), companions: MusicCompanionFinder(catalogs: [kuwo]))
+    let selection = try await ordered.select(track, preference: .high)
+    // The same script's other catalog plays before the next script is asked at all.
+    #expect(selection.candidate.provider == .lx(script: "墨澜聚合音源"))
+    #expect(selection.candidate.platform == .kuwo)
+    #expect(selection.attempts.allSatisfy { $0.candidate.provider == .lx(script: "墨澜聚合音源") })
 }
 
 @Test func musicListingComesOnlyFromSubscriptions() throws {

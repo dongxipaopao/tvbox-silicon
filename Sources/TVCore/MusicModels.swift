@@ -178,9 +178,9 @@ public struct MusicProviderID: RawRepresentable, Codable, Sendable, Hashable {
     public var name: String {
         if let lxScript { return lxScript }
         switch self {
-        case .extension: L10n.text("Extension")
-        case .lx: L10n.text("LX Music Sources")
-        default: CloudMusic.current?.channel(self)?.name ?? rawValue
+        case .extension: return L10n.text("Extension")
+        case .lx: return L10n.text("LX Music Sources")
+        default: return CloudMusic.current?.channel(self)?.name ?? rawValue
         }
     }
 }

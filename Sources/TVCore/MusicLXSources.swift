@@ -242,6 +242,22 @@ public final class LXSourceLibrary: @unchecked Sendable {
         }
     }
 
+    /// The list's order is the playback priority: the first source is asked first, a source that fails hands
+    /// the song to the next.
+    public func move(fromOffsets: IndexSet, toOffset: Int) {
+        update { $0.move(fromOffsets: fromOffsets, toOffset: toOffset) }
+    }
+
+    /// One step up or down, where a remote has no drag: Apple TV's settings rows.
+    public func move(_ id: String, by offset: Int) {
+        update { list in
+            guard let index = list.firstIndex(where: { $0.id == id }) else { return }
+            let target = index + offset
+            guard list.indices.contains(target) else { return }
+            list.move(fromOffsets: IndexSet(integer: index), toOffset: target > index ? target + 1 : target)
+        }
+    }
+
     public func remove(_ id: String) {
         update { $0.removeAll { $0.id == id } }
         try? FileManager.default.removeItem(at: file(id))

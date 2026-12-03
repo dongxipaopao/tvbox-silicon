@@ -324,17 +324,23 @@ public struct MusicResolver: Sendable {
     }
 
     public func candidates(for track: MusicTrack) -> [MusicCandidate] {
-        let listed = routes.order.flatMap { route -> [MusicCandidate] in
+        var listed: [MusicCandidate] = []
+        for route in routes.order where route.provider != .lx {
             let platform = route.platform, provider = route.provider
-            guard let songID = track.ids[platform] else { return [] }
-            // Each LX Music script is its own channel, so the channels page names the script that plays and
-            // lists the others to switch to.
-            if provider == .lx {
-                return lxProviders.filter { $0.platforms.contains(platform) }
-                    .map { MusicCandidate(platform: platform, songID: songID, provider: $0.id) }
+            guard let songID = track.ids[platform],
+                  let resolver = providers[provider], resolver.platforms.contains(platform) else { continue }
+            listed.append(MusicCandidate(platform: platform, songID: songID, provider: provider))
+        }
+        // Each LX Music script is its own channel, so the channels page names the script that plays and lists
+        // the others to switch to. The sources are asked in the listener's order: a script that cannot play
+        // the song hands it to the same recording in its other catalogs before the next script is asked.
+        let lxPlatforms = routes.order.filter { $0.provider == .lx }.map(\.platform)
+        let lxChannels = lxProviders.isEmpty ? providers[.lx].map { [$0] } ?? [] : lxProviders
+        for channel in lxChannels {
+            for platform in lxPlatforms where channel.platforms.contains(platform) {
+                guard let songID = track.ids[platform] else { continue }
+                listed.append(MusicCandidate(platform: platform, songID: songID, provider: channel.id))
             }
-            guard let resolver = providers[provider], resolver.platforms.contains(platform) else { return [] }
-            return [MusicCandidate(platform: platform, songID: songID, provider: provider)]
         }
         // A music extension's own song plays from what the extension gives; after the other channels when the
         // song was also found in a catalog.
@@ -353,6 +359,7 @@ public struct MusicResolver: Sendable {
                        cache: MusicStreamCache = MusicStreamCache()) async throws -> MusicPlaybackSelection {
         let deadline = Date().addingTimeInterval(budget)
         let quality = preference.requested
+        var track = track, widened = false
         var ready: [MusicCandidate] = [], cooling: [MusicCandidate] = []
         for candidate in candidates(for: track) where !excluding.contains(candidate.id) {
             let key = MusicHealth.key(candidate.provider.rawValue, candidate.platform, .resolve)
@@ -369,6 +376,23 @@ public struct MusicResolver: Sendable {
         while !queue.isEmpty {
             let remaining = deadline.timeIntervalSinceNow
             guard remaining > 0.5 else { break }
+            // A script that failed hands the song to the same recording in its other catalogs before the next
+            // script is asked: look the recording up once, then ask what is left in the listener's order.
+            if !widened, attempts.contains(where: { $0.candidate.provider.lxScript != nil || $0.candidate.provider == .lx }),
+               queue.first.map({ $0.provider.lxScript != nil || $0.provider == .lx }) == true {
+                widened = true
+                if let companions, let wider = await companions.find(track) {
+                    track = wider
+                    let tried = Set(attempts.map(\.candidate.id)).union(excluding)
+                    var again: [MusicCandidate] = []
+                    for candidate in candidates(for: wider) where !tried.contains(candidate.id) {
+                        let key = MusicHealth.key(candidate.provider.rawValue, candidate.platform, .resolve)
+                        if await health.failing(key) { cooling.append(candidate) } else { again.append(candidate) }
+                    }
+                    queue = again + cooling.filter { !tried.contains($0.id) }
+                    continue
+                }
+            }
             if !found.isEmpty, let first = queue.first, cooling.contains(first) { break }
             // Each catalog's primary channel runs alongside the other's; a fallback, or a channel
             // cooling down, only runs alone, after what came before it failed.

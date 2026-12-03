@@ -695,7 +695,20 @@ struct MusicScrubber: View {
         withAnimation(.smooth) { sources = LXSourceLibrary.shared.sources }
     }
 
+    /// The list's order is the playback priority: drag a source to where it should be asked.
+    func move(fromOffsets: IndexSet, toOffset: Int) {
+        LXSourceLibrary.shared.move(fromOffsets: fromOffsets, toOffset: toOffset)
+        withAnimation(.smooth) { sources = LXSourceLibrary.shared.sources }
+    }
+
+    /// One step up or down, where a remote has no drag: Apple TV's settings rows.
+    func move(_ source: LXSource, by offset: Int) {
+        LXSourceLibrary.shared.move(source.id, by: offset)
+        withAnimation(.smooth) { sources = LXSourceLibrary.shared.sources }
+    }
+
     func isFirst(_ source: LXSource) -> Bool { sources.first?.id == source.id }
+    func isLast(_ source: LXSource) -> Bool { sources.last?.id == source.id }
 
     static func detail(_ source: LXSource) -> String {
         ([source.info.version] + [source.platforms.map(\.name).joined(separator: ", ")]).filter { !$0.isEmpty }.joined(separator: " · ")
@@ -730,7 +743,11 @@ struct MusicLXSourcesSection: View {
             ForEach(model.sources) { source in
                 TVSettingsToggle(title: source.info.name, detail: MusicLXSourcesModel.detail(source), isOn: model.enabled(source))
                 if !model.isFirst(source) {
+                    TVSettingsAction(title: L10n.text("Move Up")) { model.move(source, by: -1) }
                     TVSettingsAction(title: L10n.text("Move “%@” to Top", source.info.name)) { model.moveToTop(source) }
+                }
+                if !model.isLast(source) {
+                    TVSettingsAction(title: L10n.text("Move Down")) { model.move(source, by: 1) }
                 }
                 TVSettingsAction(title: L10n.text("Remove “%@”", source.info.name), destructive: true) { model.remove(source) }
             }
@@ -776,6 +793,9 @@ struct MusicLXSourcesSection: View {
                 .accessibilityAction(named: L10n.text("Remove “%@”", source.info.name)) { model.remove(source) }
                 .accessibilityAction(named: L10n.text("Move to Top")) { model.moveToTop(source) }
             }
+            #if os(iOS)
+            .onMove { model.move(fromOffsets: $0, toOffset: $1) }
+            #endif
             HStack {
                 TextField(L10n.text("Source address"), text: $address)
                     .autocorrectionDisabled()
@@ -799,7 +819,7 @@ struct MusicLXSourcesSection: View {
                     #if os(macOS)
                     Text(L10n.text("They are asked from the top down. Control-click one to move it to the top."))
                     #else
-                    Text(L10n.text("They are asked from the top down. Touch and hold one to move it to the top."))
+                    Text(L10n.text("They are asked from the top down. Drag one to change the order."))
                     #endif
                 }
             }
@@ -807,6 +827,10 @@ struct MusicLXSourcesSection: View {
         .fileImporter(isPresented: $importing, allowedContentTypes: [.javaScript, .plainText, .data]) { result in
             if case .success(let file) = result { model.add(file: file) }
         }
+        #if os(iOS)
+        // Drag to reorder needs edit mode; the section is always in it, so the handles stay visible.
+        .environment(\.editMode, .constant(.active))
+        #endif
     }
 
     private func add() {
