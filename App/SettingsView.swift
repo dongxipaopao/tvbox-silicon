@@ -2337,6 +2337,7 @@ struct TVSettingsView: View {
     @AppStorage(ErrorReports.key) private var sendsErrorReports = true
     @AppStorage(TMDBMatch.key) private var looksUpTMDB = true
     @AppStorage(CloudSync.enabledKey) private var syncsWithICloud = true
+    @AppStorage(MediaBadgeSetting.key) private var showsMediaBadges = true
     @State private var skipsIntros = false
 
     var body: some View {
