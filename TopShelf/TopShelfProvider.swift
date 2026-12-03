@@ -4,19 +4,16 @@ import TVServices
 /// Self-contained on purpose: no App Group or shared container (signing services rename those, which
 /// left other sideloaded apps' shelves "Unavailable"), and no TVCore link, whose decoders an extension
 /// must not load. When every feed fails the shelf keeps the app's static Top Shelf image.
-final class TopShelfProvider: NSObject, TVTopShelfProvider {
+final class TopShelfProvider: TVTopShelfContentProvider {
     /// TMDBMatch's catalog endpoint (Sources/TVCore/TMDBMatch.swift). Duplicated rather than shared:
     /// the file it lives in pulls in the whole core.
     private static let endpoint = URL(string: "https://yingxia-tmdb.getmegaportal.com/v1/catalog")!
 
-    /// Carousel items ride the inset style: a flat list of full-width backdrops the shelf rotates.
-    var topShelfStyle: TVTopShelfContentStyle { .inset }
-
-    func loadTopShelfContent(completionHandler: @escaping (TVTopShelfContent?) -> Void) {
+    override func loadTopShelfContent(completionHandler: @escaping @Sendable ((any TVTopShelfContent)?) -> Void) {
         Task { completionHandler(await content()) }
     }
 
-    private func content() async -> TVTopShelfContent? {
+    private func content() async -> (any TVTopShelfContent)? {
         // The featured charts first, trending as the carousel's fallback, like Discover's own (#631).
         for feed in ["featured", "trending"] {
             let entries = ((try? await Self.items(feed)) ?? []).filter { $0.backdrop != nil }.prefix(10).map(Self.entry)
