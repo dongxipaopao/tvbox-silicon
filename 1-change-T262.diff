@@ -45,7 +45,7 @@ index 6a0f634f..104b939b 100644
 +    defer { defaults.removePersistentDomain(forName: suite) }
 +    let favorites = Favorites(defaults: defaults)
 +    favorites.toggle(.video(video("film", origin: origin)))
-+    favorites.toggle(.episode(episode("show", flag: "line", name: "ç¬¬1é", episodeID: "0-0")))
++    favorites.toggle(.episode(episode("show", flag: "line", name: "第1集", episodeID: "0-0")))
 +    favorites.toggle(.music(MusicTrack(platform: .qq, songID: "song1", title: "Song", artists: ["Singer"])))
 +    favorites.toggle(TMDBCatalog.Item(id: 7, mediaType: .movie, name: "Found", originalName: "Found", year: 2024,
 +                                      overview: "", poster: nil, backdrop: nil, rating: nil, genreIDs: []))
