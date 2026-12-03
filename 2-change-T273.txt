@@ -1,7 +1,1 @@
-Music: LX source order is the playback priority, with drag to reorder and same-script fallback
 
-- Settings: LX sources can be reordered — drag on iPhone/iPad (the section is always in edit mode), Move Up/Move Down actions on Apple TV; the order persists in LXSourceLibrary.
-- Playback: a script that cannot play a song hands it to the same recording in its other catalogs before the next script is asked. Candidates are grouped script-first (the listener's source order) instead of catalog-first, and after a script's first failure the resolver looks the recording up in the other catalogs once (MusicCompanionFinder) and re-queues what is left in source order.
-- Fixes T268's interception of plain .lx providers in candidates(for:) (lxChannelComesAfterTheSubscriptionsChannels) and gives lxScriptsAreSeparateChannels numeric /mp3 paths so its fake transport cannot crash.
-- New test: lxFallbackStaysWithinAScriptBeforeTheNext.
-- Compile fix: T268's per-script branch in MusicProviderID.name left the switch as a statement in a two-statement getter (MusicModels.swift:185 missing return) — the switch cases now return explicitly.
