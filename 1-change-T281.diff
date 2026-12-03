@@ -1,0 +1,78 @@
+diff --git a/Sources/TVCore/MusicDownloads.swift b/Sources/TVCore/MusicDownloads.swift
+index 7fdd318a..a07fb58a 100644
+--- a/Sources/TVCore/MusicDownloads.swift
++++ b/Sources/TVCore/MusicDownloads.swift
+@@ -52,6 +52,11 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
+     /// How often one song waits out a channel's rate limit before it fails like any other error.
+     static let limitRetriesAllowed = 5
+ 
++    /// Between one download starting and the next: two to six seconds, jittered (`random` in [0, 1]).
++    static func startGap(_ random: Double = Double.random(in: 0..<1)) -> TimeInterval {
++        2 + 4 * min(max(random, 0), 1)
++    }
++
+     /// When a failed download may run again: only a rate limit waits — as long as the channel said, a
+     /// minute when it did not — and only a few times per song; anything else fails at once.
+     static func rateLimitWait(_ error: Error, retries: Int, now: Date = Date()) -> Date? {
+@@ -74,6 +79,10 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
+     /// Each song starts one channel later than the last: a playlist's requests spread over the channels
+     /// instead of all asking the favourite first (#1385).
+     @ObservationIgnored private var rotation = 0
++    /// Starts are paced a few seconds apart, jittered, so a playlist's requests do not land on a channel
++    /// in the machine-steady rhythm its risk control looks for.
++    @ObservationIgnored private var lastStartedAt: Date?
++    @ObservationIgnored private var pacingTimer: Task<Void, Never>?
+     /// Called each time a download starts running. The iOS app uses it to keep downloads going in the background.
+     @ObservationIgnored public var onStart: (@MainActor () -> Void)?
+ 
+@@ -215,10 +224,24 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
+             }
+             return
+         }
+-        for item in items where item.status == .queued {
+-            guard running.count < Self.simultaneous else { break }
+-            start(item.id)
++        guard let next = items.first(where: { $0.status == .queued }), running.count < Self.simultaneous else { return }
++        // One start at a time, a jittered few seconds after the last: the timer re-enters here when it is
++        // time, so concurrency still builds to `simultaneous`, just never as a burst.
++        if let last = lastStartedAt {
++            let earliest = last.addingTimeInterval(Self.startGap())
++            if earliest > Date() {
++                pacingTimer?.cancel()
++                pacingTimer = Task { [weak self] in
++                    try? await Task.sleep(for: .seconds(earliest.timeIntervalSinceNow))
++                    guard !Task.isCancelled else { return }
++                    self?.schedule()
++                }
++                return
++            }
+         }
++        lastStartedAt = Date()
++        start(next.id)
++        schedule()
+         if running.isEmpty { ticker?.cancel(); ticker = nil }
+         else if ticker == nil {
+             ticker = Task { [weak self] in
+diff --git a/Tests/TVCoreTests/MusicTests.swift b/Tests/TVCoreTests/MusicTests.swift
+index b32f8eb6..2832d80e 100644
+--- a/Tests/TVCoreTests/MusicTests.swift
++++ b/Tests/TVCoreTests/MusicTests.swift
+@@ -814,6 +814,18 @@ private struct FakeCatalog: MusicCatalogSource {
+     #expect(MusicResolver.rotated([], by: 2).isEmpty)
+ }
+ 
++@Test func downloadStartsArePacedWithJitter() {
++    // Two to six seconds between one download starting and the next; the jitter's ends clamp.
++    #expect(MusicDownloadLibrary.startGap(0) == 2)
++    #expect(MusicDownloadLibrary.startGap(0.5) == 4)
++    #expect(MusicDownloadLibrary.startGap(1) == 6)
++    #expect(MusicDownloadLibrary.startGap(-1) == 2 && MusicDownloadLibrary.startGap(2) == 6)
++    for _ in 0..<20 {
++        let gap = MusicDownloadLibrary.startGap()
++        #expect(gap >= 2 && gap <= 6)
++    }
++}
++
+ @Test func lxFallbackStaysWithinAScriptBeforeTheNext() async throws {
+     let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-order")
+     // The first script cannot play the song from the catalog it was found in, but has it from another.
