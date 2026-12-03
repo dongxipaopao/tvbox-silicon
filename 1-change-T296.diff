@@ -1,0 +1,130 @@
+diff --git a/App/MusicNowPlayingScreen.swift b/App/MusicNowPlayingScreen.swift
+index d5ecd8d7..716eb6e3 100644
+--- a/App/MusicNowPlayingScreen.swift
++++ b/App/MusicNowPlayingScreen.swift
+@@ -44,7 +44,7 @@ struct MusicNowPlayingScreen: View {
+             quality(music)
+             transport(music)
+             MusicVolumeSlider().padding(.top, 4)
+-            bottomBar
++            bottomBar(music)
+         }
+         .overlay { artwork(music) }
+         .padding(.horizontal, 28).padding(.top, 30).padding(.bottom, 6)
+@@ -238,11 +238,13 @@ struct MusicNowPlayingScreen: View {
+         .accessibilityLabel(L10n.text(label))
+     }
+ 
+-    private var bottomBar: some View {
++    private func bottomBar(_ music: MusicPlaybackSession) -> some View {
+         HStack {
+             Spacer()
+             toggle(.lyrics, symbol: "quote.bubble", label: "Lyrics")
+             Spacer()
++            playMode(music)
++            Spacer()
+             MusicRoutePicker().frame(width: 40, height: 40)
+             Spacer()
+             toggle(.queue, symbol: "list.bullet", label: "Up Next")
+@@ -251,6 +253,21 @@ struct MusicNowPlayingScreen: View {
+         .frame(height: 50)
+     }
+ 
++    /// The play-mode button right after Lyrics (#296): one tap cycles Repeat One, Repeat All and
++    /// Shuffle, drawn like the panel toggles and lit in every mode but Repeat Off.
++    private func playMode(_ music: MusicPlaybackSession) -> some View {
++        let mode = music.playMode
++        return Button { music.cyclePlayMode() } label: {
++            Image(systemName: mode.symbol).font(.body.weight(.semibold))
++                .foregroundStyle(mode.on ? AnyShapeStyle(tint.blend(with: .black, by: 0.4)) : AnyShapeStyle(.secondary))
++                .frame(width: 40, height: 40)
++                .background(mode.on ? Color.white.opacity(0.9) : .clear, in: Circle())
++        }
++        .buttonStyle(.plain)
++        .accessibilityLabel(mode.label)
++        .accessibilityAddTraits(mode.on ? .isSelected : [])
++    }
++
+     private func toggle(_ target: Panel, symbol: String, label: String) -> some View {
+         let on = panel == target
+         return Button {
+diff --git a/App/MusicPlaybackSession.swift b/App/MusicPlaybackSession.swift
+index 5bbc142b..e4ba687b 100644
+--- a/App/MusicPlaybackSession.swift
++++ b/App/MusicPlaybackSession.swift
+@@ -248,6 +248,15 @@ typealias MusicTrack = TVCore.MusicTrack
+ 
+     func cycleRepeat() { setRepeat(repeatMode.next) }
+ 
++    /// The Now Playing bottom bar's mode button (#296): one tap cycles Repeat One, Repeat All and
++    /// Shuffle. Repeat Off is not in the cycle; from it the first tap starts at Repeat One.
++    var playMode: MusicPlayMode { MusicPlayMode(repeating: repeatMode, shuffled: shuffled) }
++    func cyclePlayMode() {
++        let next = playMode.next
++        setShuffle(next.shuffled)
++        setRepeat(next.repeating)
++    }
++
+     func setRepeat(_ mode: MusicRepeatMode) {
+         repeatMode = mode
+         UserDefaults.standard.set(mode.rawValue, forKey: "musicRepeat")
+diff --git a/Sources/TVCore/MusicQueue.swift b/Sources/TVCore/MusicQueue.swift
+index 7d837db0..3793a12a 100644
+--- a/Sources/TVCore/MusicQueue.swift
++++ b/Sources/TVCore/MusicQueue.swift
+@@ -114,6 +114,26 @@ public enum MusicRepeatMode: String, CaseIterable, Sendable {
+     }
+ }
+ 
++/// The Now Playing mode button's state (#296): Repeat One, Repeat All or Shuffle, one tap cycling
++/// one to all to shuffle and back. Shuffle keeps Repeat All so a shuffled list loops. Repeat Off
++/// stays reachable from Up Next, the Mac player and the tvOS menu; from it the cycle starts at one.
++public struct MusicPlayMode: Equatable, Sendable {
++    public var repeating: MusicRepeatMode
++    public var shuffled: Bool
++    public init(repeating: MusicRepeatMode, shuffled: Bool) { self.repeating = repeating; self.shuffled = shuffled }
++    public var next: MusicPlayMode {
++        if shuffled { return MusicPlayMode(repeating: .one, shuffled: false) }
++        switch repeating {
++        case .one: return MusicPlayMode(repeating: .all, shuffled: false)
++        case .all: return MusicPlayMode(repeating: .all, shuffled: true)
++        case .off: return MusicPlayMode(repeating: .one, shuffled: false)
++        }
++    }
++    public var symbol: String { shuffled ? "shuffle" : repeating.symbol }
++    public var label: String { shuffled ? L10n.text("Shuffle") : repeating.label }
++    public var on: Bool { shuffled || repeating != .off }
++}
++
+ /// Where listening stopped, to continue from: the queue and the second within its current song.
+ public struct MusicResumePoint: Codable, Equatable, Sendable {
+     public var queue: MusicQueue
+diff --git a/Tests/TVCoreTests/MusicLibraryTests.swift b/Tests/TVCoreTests/MusicLibraryTests.swift
+index 079367e3..bcd60d5f 100644
+--- a/Tests/TVCoreTests/MusicLibraryTests.swift
++++ b/Tests/TVCoreTests/MusicLibraryTests.swift
+@@ -326,6 +326,24 @@ private struct PagedSongs: MusicCatalogSource {
+     #expect(MusicRepeatMode.off.next == .all && MusicRepeatMode.all.next == .one && MusicRepeatMode.one.next == .off)
+ }
+ 
++// MARK: - Play Mode Button (#296)
++
++@Test func playModeCyclesOneAllShuffleAndStartsAtOneFromOff() {
++    let off = MusicPlayMode(repeating: .off, shuffled: false)
++    #expect(!off.on && off.symbol == "repeat" && off.label == L10n.text("Repeat Off"))
++    let one = off.next
++    #expect(one == MusicPlayMode(repeating: .one, shuffled: false) && one.on && one.symbol == "repeat.1")
++    let all = one.next
++    #expect(all == MusicPlayMode(repeating: .all, shuffled: false) && all.symbol == "repeat")
++    // Shuffle keeps Repeat All so a shuffled list loops, and shows the shuffle symbol and label.
++    let shuffle = all.next
++    #expect(shuffle == MusicPlayMode(repeating: .all, shuffled: true))
++    #expect(shuffle.symbol == "shuffle" && shuffle.label == L10n.text("Shuffle") && shuffle.on)
++    #expect(shuffle.next == one)
++    // A stray Repeat One with Shuffle on, reachable from the other controls, still cycles on.
++    #expect(MusicPlayMode(repeating: .one, shuffled: true).next == one)
++}
++
+ // MARK: - Searching Liked Songs (#1854)
+ 
+ @Test func likedSongsMatchEveryWordInTheTitleArtistsOrAlbum() {
