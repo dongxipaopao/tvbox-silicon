@@ -326,6 +326,24 @@ private struct PagedSongs: MusicCatalogSource {
     #expect(MusicRepeatMode.off.next == .all && MusicRepeatMode.all.next == .one && MusicRepeatMode.one.next == .off)
 }
 
+// MARK: - Play Mode Button (#296)
+
+@Test func playModeCyclesOneAllShuffleAndStartsAtOneFromOff() {
+    let off = MusicPlayMode(repeating: .off, shuffled: false)
+    #expect(!off.on && off.symbol == "repeat" && off.label == L10n.text("Repeat Off"))
+    let one = off.next
+    #expect(one == MusicPlayMode(repeating: .one, shuffled: false) && one.on && one.symbol == "repeat.1")
+    let all = one.next
+    #expect(all == MusicPlayMode(repeating: .all, shuffled: false) && all.symbol == "repeat")
+    // Shuffle keeps Repeat All so a shuffled list loops, and shows the shuffle symbol and label.
+    let shuffle = all.next
+    #expect(shuffle == MusicPlayMode(repeating: .all, shuffled: true))
+    #expect(shuffle.symbol == "shuffle" && shuffle.label == L10n.text("Shuffle") && shuffle.on)
+    #expect(shuffle.next == one)
+    // A stray Repeat One with Shuffle on, reachable from the other controls, still cycles on.
+    #expect(MusicPlayMode(repeating: .one, shuffled: true).next == one)
+}
+
 // MARK: - Searching Liked Songs (#1854)
 
 @Test func likedSongsMatchEveryWordInTheTitleArtistsOrAlbum() {

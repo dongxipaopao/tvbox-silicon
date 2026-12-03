@@ -248,6 +248,15 @@ typealias MusicTrack = TVCore.MusicTrack
 
     func cycleRepeat() { setRepeat(repeatMode.next) }
 
+    /// The Now Playing bottom bar's mode button (#296): one tap cycles Repeat One, Repeat All and
+    /// Shuffle. Repeat Off is not in the cycle; from it the first tap starts at Repeat One.
+    var playMode: MusicPlayMode { MusicPlayMode(repeating: repeatMode, shuffled: shuffled) }
+    func cyclePlayMode() {
+        let next = playMode.next
+        setShuffle(next.shuffled)
+        setRepeat(next.repeating)
+    }
+
     func setRepeat(_ mode: MusicRepeatMode) {
         repeatMode = mode
         UserDefaults.standard.set(mode.rawValue, forKey: "musicRepeat")

@@ -44,7 +44,7 @@ struct MusicNowPlayingScreen: View {
             quality(music)
             transport(music)
             MusicVolumeSlider().padding(.top, 4)
-            bottomBar
+            bottomBar(music)
         }
         .overlay { artwork(music) }
         .padding(.horizontal, 28).padding(.top, 30).padding(.bottom, 6)
@@ -238,10 +238,12 @@ struct MusicNowPlayingScreen: View {
         .accessibilityLabel(L10n.text(label))
     }
 
-    private var bottomBar: some View {
+    private func bottomBar(_ music: MusicPlaybackSession) -> some View {
         HStack {
             Spacer()
             toggle(.lyrics, symbol: "quote.bubble", label: "Lyrics")
+            Spacer()
+            playMode(music)
             Spacer()
             MusicRoutePicker().frame(width: 40, height: 40)
             Spacer()
@@ -249,6 +251,21 @@ struct MusicNowPlayingScreen: View {
             Spacer()
         }
         .frame(height: 50)
+    }
+
+    /// The play-mode button right after Lyrics (#296): one tap cycles Repeat One, Repeat All and
+    /// Shuffle, drawn like the panel toggles and lit in every mode but Repeat Off.
+    private func playMode(_ music: MusicPlaybackSession) -> some View {
+        let mode = music.playMode
+        return Button { music.cyclePlayMode() } label: {
+            Image(systemName: mode.symbol).font(.body.weight(.semibold))
+                .foregroundStyle(mode.on ? AnyShapeStyle(tint.blend(with: .black, by: 0.4)) : AnyShapeStyle(.secondary))
+                .frame(width: 40, height: 40)
+                .background(mode.on ? Color.white.opacity(0.9) : .clear, in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(mode.label)
+        .accessibilityAddTraits(mode.on ? .isSelected : [])
     }
 
     private func toggle(_ target: Panel, symbol: String, label: String) -> some View {

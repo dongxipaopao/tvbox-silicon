@@ -114,6 +114,26 @@ public enum MusicRepeatMode: String, CaseIterable, Sendable {
     }
 }
 
+/// The Now Playing mode button's state (#296): Repeat One, Repeat All or Shuffle, one tap cycling
+/// one to all to shuffle and back. Shuffle keeps Repeat All so a shuffled list loops. Repeat Off
+/// stays reachable from Up Next, the Mac player and the tvOS menu; from it the cycle starts at one.
+public struct MusicPlayMode: Equatable, Sendable {
+    public var repeating: MusicRepeatMode
+    public var shuffled: Bool
+    public init(repeating: MusicRepeatMode, shuffled: Bool) { self.repeating = repeating; self.shuffled = shuffled }
+    public var next: MusicPlayMode {
+        if shuffled { return MusicPlayMode(repeating: .one, shuffled: false) }
+        switch repeating {
+        case .one: return MusicPlayMode(repeating: .all, shuffled: false)
+        case .all: return MusicPlayMode(repeating: .all, shuffled: true)
+        case .off: return MusicPlayMode(repeating: .one, shuffled: false)
+        }
+    }
+    public var symbol: String { shuffled ? "shuffle" : repeating.symbol }
+    public var label: String { shuffled ? L10n.text("Shuffle") : repeating.label }
+    public var on: Bool { shuffled || repeating != .off }
+}
+
 /// Where listening stopped, to continue from: the queue and the second within its current song.
 public struct MusicResumePoint: Codable, Equatable, Sendable {
     public var queue: MusicQueue
