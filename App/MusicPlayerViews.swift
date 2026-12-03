@@ -27,6 +27,10 @@ private struct MusicPlayerInset: ViewModifier {
                         MusicMiniPlayer().frame(height: 56)
                             .glassSurface(.regular.interactive(), in: Capsule())
                             .padding(.horizontal, Layout.gutter).padding(.bottom, 8)
+                    } else {
+                        // iOS 26's tab bar draws the strip in its accessory slot: keep the same room
+                        // free, or the page's last row sits under it.
+                        Color.clear.frame(height: 56).padding(.bottom, 8)
                     }
                 } else {
                     MusicNowPlaying().padding(.horizontal, Layout.gutter).padding(.bottom, 10)

@@ -743,6 +743,11 @@
 "Unable to Search Music" = "無法搜尋音樂";
 "Check your network connection and try again." = "請檢查網路連線後重試。";
 "No Matching Songs" = "沒有相符的歌曲";
+"Search Recently Played" = "搜尋最近播放";
+"No Recently Played Songs" = "還沒有最近播放的歌曲";
+"Play a song, and it waits here." = "播放一首歌曲，它就會留在這裡。";
+"No Recently Played Playlists" = "還沒有最近播放的歌單";
+"Play an album or playlist, and it waits here." = "播放一張專輯或一張歌單，它就會留在這裡。";
 "Try the song's full name, or add the artist." = "試試完整歌名，或加上歌手。";
 "%@ didn't answer, so these results are from the other catalog." = "%@ 沒有回應，以下結果來自另一個曲庫。";
 "Finding the best channel…" = "正在尋找最佳渠道…";

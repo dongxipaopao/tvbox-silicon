@@ -541,7 +541,7 @@ public struct MusicExtensionCatalog: MusicCatalogSource, MusicCollectionSource, 
                       let first = MusicExtensionItems.list(answer).first else { continue }
                 collections = [MusicCollection(kind: .playlist, platform: .ext,
                                                collectionID: MusicExtensionReference.encode(extensionID: item.id, ext: MusicExtensionItems.text(group.ext)),
-                                               title: group.name, subtitle: item.name, artwork: MusicExtensionItems.track(first, extensionID: item.id)?.artwork)]
+                                               title: group.name, artwork: MusicExtensionItems.track(first, extensionID: item.id)?.artwork)]
             default:
                 let function = group.type == "album" ? "getAlbums" : group.type == "artist" ? "getArtists" : "getPlaylists"
                 guard item.has(function), let answer = try? await runtime.call(item, function, argument, seconds: Self.seconds) else { continue }
@@ -550,7 +550,8 @@ public struct MusicExtensionCatalog: MusicCatalogSource, MusicCollectionSource, 
                 }
             }
             guard !collections.isEmpty else { continue }
-            sections.append(MusicBrowseSection(id: "ext:\(item.id):\(index)", title: item.name + " · " + group.name, collections: collections))
+            // The shelf is the group's own name; the extension named itself on the settings page already.
+            sections.append(MusicBrowseSection(id: "ext:\(item.id):\(index)", title: group.name, collections: collections))
         }
         return sections
     }

@@ -148,9 +148,9 @@ private func library() throws -> (MusicExtensionLibrary, URL) {
     #expect(item.name == "Fake FM" && item.has("getSongInfo") && item.has("getConfig") && library.enabled.map(\.id) == [item.id])
     let catalog = MusicExtensionCatalog(library: library, runtime: runtime)
 
-    // Library groups become shelves named with the extension; an empty group is left out.
+    // Library groups become shelves under the group's own name; an empty group is left out.
     let shelves = try await catalog.browseSections()
-    #expect(shelves.map(\.title) == ["Fake FM · 排行榜", "Fake FM · 热门歌手", "Fake FM · 每日推荐"])
+    #expect(shelves.map(\.title) == ["排行榜", "热门歌手", "每日推荐"])
     #expect(shelves[0].collections.map(\.title) == ["Chart index"] && shelves[0].collections[0].platform == .ext)
     #expect(shelves[2].collections.first?.artwork?.absoluteString == "https://img.example/s.jpg")
 

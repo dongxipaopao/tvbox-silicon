@@ -743,6 +743,11 @@
 "Unable to Search Music" = "无法搜索音乐";
 "Check your network connection and try again." = "请检查网络连接后重试。";
 "No Matching Songs" = "没有匹配的歌曲";
+"Search Recently Played" = "搜索最近播放";
+"No Recently Played Songs" = "还没有最近播放的歌曲";
+"Play a song, and it waits here." = "播放一首歌曲，它就会留在这里。";
+"No Recently Played Playlists" = "还没有最近播放的歌单";
+"Play an album or playlist, and it waits here." = "播放一张专辑或一张歌单，它就会留在这里。";
 "Try the song's full name, or add the artist." = "试试完整歌名，或加上歌手。";
 "%@ didn't answer, so these results are from the other catalog." = "%@ 没有响应，以下结果来自另一个曲库。";
 "Finding the best channel…" = "正在寻找最佳渠道…";

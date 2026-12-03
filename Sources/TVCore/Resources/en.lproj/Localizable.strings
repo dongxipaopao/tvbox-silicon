@@ -744,6 +744,11 @@
 "Unable to Search Music" = "Unable to Search Music";
 "Check your network connection and try again." = "Check your network connection and try again.";
 "No Matching Songs" = "No Matching Songs";
+"Search Recently Played" = "Search Recently Played";
+"No Recently Played Songs" = "No Recently Played Songs";
+"Play a song, and it waits here." = "Play a song, and it waits here.";
+"No Recently Played Playlists" = "No Recently Played Playlists";
+"Play an album or playlist, and it waits here." = "Play an album or playlist, and it waits here.";
 "Try the song's full name, or add the artist." = "Try the song's full name, or add the artist.";
 "%@ didn't answer, so these results are from the other catalog." = "%@ didn't answer, so these results are from the other catalog.";
 "Finding the best channel…" = "Finding the best channel…";

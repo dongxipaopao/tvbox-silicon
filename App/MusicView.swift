@@ -419,6 +419,7 @@ private struct MusicHome: View {
         let playlists = store.playlists.playlists.count
         if playlists > 0 { MusicPlaylistsLink(count: playlists).padding(.bottom, 20) }
         if downloads { MusicDownloadsLink().padding(.bottom, 20) }
+        if !library.history.isEmpty { MusicRecentLink(count: library.history.count).padding(.bottom, 20) }
         if !browse.sections.isEmpty {
             MusicBrowseShelves(sections: browse.sections, focusScope: focusScope, pageFocus: pageFocus).padding(.bottom, 28)
         } else if browse.loading {
@@ -449,23 +450,7 @@ private struct MusicHome: View {
                 .padding(.top, 8).padding(.bottom, 20)
         }
         #endif
-        if !library.history.isEmpty {
-            HStack {
-                SectionHeader(title: L10n.text("Recently Played"))
-                Spacer()
-                Button(L10n.text("Clear")) { library.clearHistory() }.controlButton()
-            }
-            .padding(.bottom, 8)
-            .tvFocusSection()
-            ForEach(library.history.prefix(100)) { entry in
-                // One entry can go on its own, from its menu, besides Clear for all of them (#1742).
-                if let collection = entry.collection {
-                    MusicCollectionRow(collection: collection) { library.remove(entry) }
-                } else if let track = entry.track {
-                    MusicTrackRow(track: track, removeFromHistory: { library.remove(entry) }) { store.music.play(track) }
-                }
-            }
-        } else if empty {
+        if empty {
             EmptyPage(symbol: "music.note", title: L10n.text("Search for a Song"),
                       message: L10n.text("Type a song's name, or its name and the artist. Yingxia finds the recording and plays it from the best channel available, lossless first."),
                       action: L10n.text("Music Settings"), actionSymbol: "slider.horizontal.3", perform: openSettings)
@@ -1141,3 +1126,149 @@ struct MusicLikedView: View {
         }
     }
 }
+
+/// The Recently Played page, from under Cached Songs on the Music home.
+struct MusicRecentLink: View {
+    let count: Int
+
+    var body: some View {
+        RouteLink { MusicRecentView() } label: {
+            HStack(spacing: MusicLayout.gap) {
+                Image(systemName: "clock.arrow.circlepath")
+                    .font(.system(size: MusicLayout.art * 0.46, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: MusicLayout.art, height: MusicLayout.art)
+                    .background(Brand.amber.gradient, in: RoundedRectangle(cornerRadius: MusicLayout.art * 0.3, style: .continuous))
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(MusicRecentView.title).font(.headline).lineLimit(1).foregroundStyle(.primary)
+                    Text(L10n.text("%lld items", count)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+        }
+        .glassRow()
+    }
+}
+
+/// What played recently, newest first: the songs as one playable list, and the albums and playlists
+/// their plays came from, switched under the search. Play and Shuffle treat the songs as one list.
+struct MusicRecentView: View {
+    @Environment(Store.self) private var store
+
+    static var title: String { L10n.text("Recently Played") }
+    /// Narrows what the chosen kind shows; on Songs, Play and Shuffle then take what shows.
+    @State private var filter = ""
+    /// The chip chosen: songs, or the albums and playlists.
+    @State private var kind = MusicSearchKind.songs
+    /// The chips, Songs first.
+    private static let kinds: [MusicSearchKind] = [.songs, .playlists]
+
+    var body: some View {
+        let history = store.music.library.history
+        let songs = history.filter { $0.track != nil }
+        let shownSongs = filter.isEmpty ? songs : songs.filter { $0.track?.matches(filter) ?? false }
+        let lists = history.filter { $0.collection != nil }
+        let shownLists = filter.isEmpty ? lists : lists.filter {
+            ($0.collection?.title ?? "").localizedCaseInsensitiveContains(filter) || ($0.collection?.subtitle ?? "").localizedCaseInsensitiveContains(filter)
+        }
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
+                chips.padding(.bottom, 12)
+                switch kind {
+                case .songs: songs(all: songs, shown: shownSongs)
+                default: collections(all: lists, shown: shownLists)
+                }
+            }
+            .glassRowInsets()
+            .pageContainer()
+        }
+        // Not on Apple TV: the system search there takes the top of the page for its keyboard row.
+        #if !os(tvOS)
+        .catalogSearchable(text: $filter, prompt: L10n.text("Search Recently Played"), endsWhenIdle: true)
+        #endif
+        .screenBackdrop()
+        .screenTitle(Self.title)
+        #if os(macOS)
+        // The header names it in large type, as on the other Music pages.
+        .toolbar(removing: .title)
+        #endif
+        .musicPlayerInset()
+        #if os(tvOS)
+        .onPlayPauseCommand { store.music.toggle() }
+        #endif
+    }
+
+    private var chips: some View {
+        ChipRow {
+            GlassGroup(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(Self.kinds, id: \.self) { item in
+                        Chip(title: item.name, selected: kind == item) { kind = item }
+                    }
+                }
+            }.padding(.vertical, 4)
+        }
+        .tvFocusSection()
+    }
+
+    @ViewBuilder private func songs(all: [MusicHistoryEntry], shown: [MusicHistoryEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            #if os(macOS)
+            Text(Self.title).font(.largeTitle.weight(.bold))
+            #endif
+            Text(L10n.text("%lld songs", shown.count))
+                .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Group {
+                    Button { store.music.play(MusicQueue(tracks: shown.compactMap(\.track), start: 0, source: Self.title)) } label: {
+                        Label(L10n.text("Play"), systemImage: "play.fill")
+                    }
+                    .controlButton(prominent: true)
+                    Button { store.music.play(MusicQueue.shuffled(shown.compactMap(\.track), source: Self.title)) } label: {
+                        Label(L10n.text("Shuffle"), systemImage: "shuffle")
+                    }
+                    .controlButton()
+                }
+                .disabled(shown.isEmpty)
+                Button(L10n.text("Clear")) { store.music.library.clearHistory() }
+                    .controlButton()
+            }
+            .fixedSize()
+            .tvFocusSection()
+        }
+        .padding(.bottom, 20)
+        if all.isEmpty {
+            EmptyResults(symbol: "clock", title: L10n.text("No Recently Played Songs"),
+                         message: L10n.text("Play a song, and it waits here."))
+        } else if shown.isEmpty {
+            EmptyResults(symbol: "magnifyingglass", title: L10n.text("No Matching Songs"))
+        }
+        ForEach(Array(shown.enumerated()), id: \.element.id) { index, entry in
+            if let track = entry.track {
+                MusicTrackRow(track: track, removeFromHistory: { store.music.library.remove(entry) }) {
+                    store.music.play(MusicQueue(tracks: shown.compactMap(\.track), start: index, source: Self.title))
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func collections(all: [MusicHistoryEntry], shown: [MusicHistoryEntry]) -> some View {
+        Text(L10n.text("%lld playlists", shown.count))
+            .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+        if all.isEmpty {
+            EmptyResults(symbol: "music.note.list", title: L10n.text("No Recently Played Playlists"),
+                         message: L10n.text("Play an album or playlist, and it waits here."))
+        } else if shown.isEmpty {
+            EmptyResults(symbol: "magnifyingglass", title: L10n.text("No Matches"))
+        }
+        ForEach(shown) { entry in
+            if let collection = entry.collection {
+                MusicCollectionRow(collection: collection) { store.music.library.remove(entry) }
+            }
+        }
+    }
+}
+

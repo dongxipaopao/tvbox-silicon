@@ -743,6 +743,11 @@
 "Unable to Search Music" = "音楽を検索できません";
 "Check your network connection and try again." = "ネットワーク接続を確認して、もう一度お試しください。";
 "No Matching Songs" = "一致する曲はありません";
+"Search Recently Played" = "最近の再生を検索";
+"No Recently Played Songs" = "最近再生した曲はありません";
+"Play a song, and it waits here." = "曲を再生すると、ここに残ります。";
+"No Recently Played Playlists" = "最近再生したプレイリストはありません";
+"Play an album or playlist, and it waits here." = "アルバムやプレイリストを再生すると、ここに残ります。";
 "Try the song's full name, or add the artist." = "曲名を正確に入力するか、アーティスト名を加えてください。";
 "%@ didn't answer, so these results are from the other catalog." = "%@ が応答しなかったため、もう一方のカタログの結果を表示しています。";
 "Finding the best channel…" = "最適なチャンネルを探しています…";
