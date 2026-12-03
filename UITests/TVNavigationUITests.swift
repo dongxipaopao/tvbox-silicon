@@ -144,6 +144,44 @@ final class TVNavigationUITests: XCTestCase {
 
     /// A source page searches from the remote: the search keyboard has no return key, so a Search
     /// button below it runs the query that was typed, and typing alone does not search.
+    /// The source page's poster button (#T264) switches its covers between tall posters and wide 16:9 tiles, and
+    /// the choice is remembered for that source across a relaunch.
+    func testSourcePagePosterLayoutButtonSwitchesCovers() throws {
+        let args = ["-qaSection", "sites", "-qaPage", "site:qa-standard", "-qaIsolatedData", "1",
+                    "-qaSubscription", "http://127.0.0.1:8776/config.json", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let app = XCUIApplication()
+        app.launchArguments = args
+        app.launch()
+        let remote = XCUIRemote.shared
+        XCTAssertTrue(shown("测试影片 01", in: app).waitForExistence(timeout: 60), "The source page did not load")
+        let toggle = app.buttons["source.posterLayout.qa-standard"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 15), "The source page has no poster layout button")
+        note("poster button label=\(toggle.label)")
+        XCTAssertEqual(toggle.label, "Landscape covers", "The source page did not start on tall posters")
+        enterContent(app)
+        for _ in 0..<8 where !toggle.hasFocus { remote.press(.up); sleep(1) }
+        note("poster button hasFocus=\(toggle.hasFocus) focus=\(focusInfo(app))")
+        snap(app, "poster-layout-focus")
+        XCTAssertTrue(toggle.hasFocus, "The remote did not reach the poster layout button")
+        remote.press(.select); sleep(2)
+        snap(app, "poster-layout-wide")
+        XCTAssertEqual(toggle.label, "Portrait covers", "The poster button did not switch to wide covers")
+        // The choice survives a relaunch.
+        app.terminate()
+        let again = XCUIApplication()
+        again.launchArguments = args
+        again.launch()
+        XCTAssertTrue(shown("测试影片 01", in: again).waitForExistence(timeout: 60), "The source page did not load again")
+        let toggle2 = again.buttons["source.posterLayout.qa-standard"]
+        XCTAssertTrue(toggle2.waitForExistence(timeout: 15), "The source page has no poster layout button after a relaunch")
+        XCTAssertEqual(toggle2.label, "Portrait covers", "The wide-covers choice did not survive a relaunch")
+        // Back to tall posters, for the tests after this one.
+        enterContent(again)
+        for _ in 0..<8 where !toggle2.hasFocus { remote.press(.up); sleep(1) }
+        if toggle2.hasFocus { remote.press(.select); sleep(2) }
+        XCTAssertEqual(toggle2.label, "Landscape covers", "The poster button did not switch back to tall posters")
+    }
+
     func testSourcePageSearchesWithTheSearchButton() throws {
         let app = XCUIApplication()
         app.launchArguments = ["-qaSection", "sites", "-qaPage", "site:qa-standard", "-qaSearchDraft", "hello", "-qaIsolatedData", "1",

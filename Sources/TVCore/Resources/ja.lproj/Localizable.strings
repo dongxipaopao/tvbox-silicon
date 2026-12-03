@@ -592,6 +592,8 @@
 "Pinned" = "固定済み";
 "Pin source" = "ソースを固定";
 "Unpin source" = "固定を解除";
+"Landscape covers" = "横向きカバー";
+"Portrait covers" = "縦向きカバー";
 "Pinned Group" = "固定";
 "Hide Source" = "ソースを隠す";
 "Open Subscription" = "元の配信設定を開く";

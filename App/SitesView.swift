@@ -647,6 +647,20 @@ struct PinSourceButton: View {
     }
 }
 
+/// The source page's covers (#T264): tall posters (the default) or wide 16:9 covers with fewer per row.
+/// The choice is remembered for this source only.
+struct PosterLayoutButton: View {
+    @Environment(Store.self) private var store
+    let site: Site
+    let origin: URL
+    var body: some View {
+        let wide = store.landscapePosterSources.contains(site, origin: origin)
+        Button { store.landscapePosterSources.toggle(site, origin: origin) } label: {
+            Label(L10n.text(wide ? "Portrait covers" : "Landscape covers"), systemImage: wide ? "rectangle.portrait" : "rectangle.ratio.16.to.9")
+        }.accessibilityIdentifier("source.posterLayout." + site.key)
+    }
+}
+
 struct HideSourceButton: View {
     @Environment(Store.self) private var store
     let site: Site
@@ -1385,7 +1399,9 @@ struct SiteBrowseView: View {
                             .padding(.vertical, browser.videos.isEmpty ? 24 : 8)
                         }
                         if browser.videos.isEmpty && browser.loaded && !browser.busy && browser.error == nil { EmptyResults(symbol: "film", title: L10n.text("No Videos"), message: L10n.text("Try selecting a category or searching.")) }
-                        let landscape = showsBilibiliTiles
+                        // The viewer's per-source wide-covers choice (#T264); an index page names titles and a
+                        // drive's folders have their own cards, so neither switches.
+                        let landscape = showsBilibiliTiles || (widePosters && !isIndex && !site.isCloudFiles)
                         LazyVGrid(columns: landscape ? Self.bilibiliColumns : Layout.posterColumns, spacing: Layout.gridRowSpacing) {
                             ForEach(browser.videos) { video in
                                 let first = video.id == browser.videos.first?.id
@@ -1485,6 +1501,9 @@ struct SiteBrowseView: View {
                 ToolbarItemGroup(placement: .automatic) {
                     PinSourceButton(site: site, origin: origin).environment(store)
                     HideSourceButton(site: site, origin: origin).environment(store)
+                    if !isIndex && !site.isCloudFiles {
+                        PosterLayoutButton(site: site, origin: origin).environment(store)
+                    }
                 }
             }
         }
@@ -4775,6 +4794,9 @@ extension SiteBrowseView {
         site.isBilibili && browser.videos.first.map { BilibiliAPI.isVideo($0.id) } == true
         #endif
     }
+
+    /// The viewer's own choice of wide 16:9 covers on this source's page (#T264), from the toolbar's poster button.
+    var widePosters: Bool { store.landscapePosterSources.contains(site, origin: origin) }
 
     static var bilibiliColumns: [GridItem] {
         #if os(tvOS)
