@@ -74,9 +74,9 @@ private func candidate(_ provider: String, _ song: String) -> MusicCandidate {
     let limited = MusicProviderError.rateLimited(until: now.addingTimeInterval(90))
     #expect(MusicDownloadLibrary.rateLimitWait(limited, retries: 0, now: now) == now.addingTimeInterval(90))
     // A pause in the past still means at least now.
-    #expect(MusicDownloadLibrary.rateLimitWait(.rateLimited(until: now.addingTimeInterval(-5)), retries: 0, now: now) == now)
+    #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.rateLimited(until: now.addingTimeInterval(-5)), retries: 0, now: now) == now)
     // No pause named: a minute.
-    #expect(MusicDownloadLibrary.rateLimitWait(.rateLimited(until: nil), retries: 0, now: now) == now.addingTimeInterval(60))
+    #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.rateLimited(until: nil), retries: 0, now: now) == now.addingTimeInterval(60))
     // Only so many waits per song, and only rate limits wait at all.
     #expect(MusicDownloadLibrary.rateLimitWait(limited, retries: MusicDownloadLibrary.limitRetriesAllowed, now: now) == nil)
     #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.timeout, retries: 0, now: now) == nil)

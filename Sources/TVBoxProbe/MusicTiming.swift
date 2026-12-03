@@ -72,7 +72,7 @@ extension Probe {
             outer: for shelf in shelves.prefix(4) {
                 for collection in shelf.collections.prefix(3) {
                     let t1 = ContinuousClock.now
-                    guard let songs = try? await mlimited(60) { try await catalog.tracks(of: collection) } else { continue }
+                    guard let songs = try? await mlimited(60, { try await catalog.tracks(of: collection) }) else { continue }
                     tracks += mseconds(t1.duration(to: .now))
                     if let found = songs.first(where: match) { song = found; break outer }
                 }
