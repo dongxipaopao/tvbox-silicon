@@ -45,5 +45,5 @@ jobs:
         env:
           SOURCES_URL: ${{ secrets.TIMING_SUB_A }}
         run: |
-          [ -n "$SOURCES_URL" ] || echo "TIMING_SUB_A not set: subscription channels untimed, bundled sources only"
-          for i in 1 2 3; do .build/release/TVBoxProbe --music-timing Fixtures/AllinOneCatch.js "${{ inputs.query }}" "run$i" 2>&1 | grep '^timing\[' | while read -r l; do echo "$l"; echo "::notice title=music-timing::$l"; done; done
+          [ -n "$SOURCES_URL" ] || { echo "TIMING_SUB_A not set: subscription channels untimed, bundled sources only"; unset SOURCES_URL; }
+          for i in 1 2 3; do echo "== run$i =="; .build/release/TVBoxProbe --music-timing Fixtures/AllinOneCatch.js "${{ inputs.query }}" "run$i" 2>&1; done
