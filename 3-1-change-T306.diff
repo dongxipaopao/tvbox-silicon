@@ -1,0 +1,112 @@
+diff --git a/App/MusicMacBrowse.swift b/App/MusicMacBrowse.swift
+index a0de6216..1d670368 100644
+--- a/App/MusicMacBrowse.swift
++++ b/App/MusicMacBrowse.swift
+@@ -153,7 +153,7 @@ struct MusicCollectionTile: View {
+ /// opens all of it as a grid. The shelves come from `MusicBrowseModel`, whatever catalog filled them.
+ struct MusicBrowseShelves: View {
+     let sections: [MusicBrowseSection]
+-    /// The listener's imported playlists, as a card row right under the first (charts) shelf (#290).
++    /// The listener's imported playlists, as a card row above every other shelf (charts and the rest).
+     var importedPlaylists: [MusicPlaylist] = []
+     /// Apple TV: the page's focus scope, whose first focus is the first cover of the first shelf.
+     var focusScope: Namespace.ID?
+@@ -167,37 +167,32 @@ struct MusicBrowseShelves: View {
+         #if os(tvOS)
+         // Watch Now's rails: a heading, covers that lift, and See All waiting left of the first cover.
+         VStack(alignment: .leading, spacing: 6) {
++            if !importedPlaylists.isEmpty {
++                MusicImportedPlaylistsShelf(playlists: importedPlaylists, focusScope: focusScope, pageFocus: pageFocus)
++            }
+             ForEach(Array(sections.enumerated()), id: \.element.id) { shelf, section in
+                 let all = Route { AnyView(MusicCollectionsPage(title: section.title, collections: section.collections)) }
+                 WatchNowTVRail(title: section.title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.width, route: all),
+                                gutter: MusicBrowseMetrics.inset) {
+                     ForEach(Array(section.collections.enumerated()), id: \.element.id) { index, collection in
+-                        MusicCollectionTile(collection: collection, firstFocusIn: shelf == 0 && index == 0 ? focusScope : nil,
+-                                            pageFocus: shelf == 0 && index == 0 ? pageFocus : nil)
++                        let first = shelf == 0 && index == 0 && importedPlaylists.isEmpty
++                        MusicCollectionTile(collection: collection, firstFocusIn: first ? focusScope : nil,
++                                            pageFocus: first ? pageFocus : nil)
+                     }
+                 }
+-                if shelf == 0 && !importedPlaylists.isEmpty {
+-                    MusicImportedPlaylistsShelf(playlists: importedPlaylists)
+-                }
+-            }
+-            if sections.isEmpty && !importedPlaylists.isEmpty {
+-                MusicImportedPlaylistsShelf(playlists: importedPlaylists)
+             }
+         }
+         .padding(.horizontal, -MusicBrowseMetrics.inset)
+         #else
+         VStack(alignment: .leading, spacing: MusicBrowseMetrics.sectionSpacing) {
++            if !importedPlaylists.isEmpty {
++                MusicImportedPlaylistsShelf(playlists: importedPlaylists)
++            }
+             ForEach(sections) { section in
+                 VStack(alignment: .leading, spacing: MusicBrowseMetrics.headerSpacing) {
+                     MusicSectionLink(title: section.title) { MusicCollectionsPage(title: section.title, collections: section.collections) }
+                     ScrollStrip(overlayArrows: true, arrowCenter: MusicBrowseMetrics.cover / 2) { tiles(section.collections) }
+                 }
+-                if section.id == sections.first?.id && !importedPlaylists.isEmpty {
+-                    MusicImportedPlaylistsShelf(playlists: importedPlaylists)
+-                }
+-            }
+-            if sections.isEmpty && !importedPlaylists.isEmpty {
+-                MusicImportedPlaylistsShelf(playlists: importedPlaylists)
+             }
+         }
+         #endif
+@@ -214,6 +209,11 @@ struct MusicBrowseShelves: View {
+ /// Apple TV, a titled strip whose title opens My Playlists elsewhere (#290).
+ struct MusicImportedPlaylistsShelf: View {
+     let playlists: [MusicPlaylist]
++    #if os(tvOS)
++    /// Apple TV: when this rail is the page's top one, its first cover is the page's first focus.
++    var focusScope: Namespace.ID?
++    var pageFocus: FocusState<String?>.Binding? = nil
++    #endif
+ 
+     static var title: String { L10n.text("Imported Playlists") }
+ 
+@@ -222,7 +222,10 @@ struct MusicImportedPlaylistsShelf: View {
+         let all = Route { AnyView(MusicPlaylistsView()) }
+         WatchNowTVRail(title: Self.title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.width, route: all),
+                        gutter: MusicBrowseMetrics.inset) {
+-            ForEach(playlists.prefix(24)) { MusicPlaylistTile(playlist: $0) }
++            ForEach(Array(playlists.prefix(24).enumerated()), id: \.element.id) { index, playlist in
++                MusicPlaylistTile(playlist: playlist, firstFocusIn: index == 0 ? focusScope : nil,
++                                  pageFocus: index == 0 ? pageFocus : nil)
++            }
+         }
+         #else
+         VStack(alignment: .leading, spacing: MusicBrowseMetrics.headerSpacing) {
+@@ -241,6 +244,10 @@ struct MusicImportedPlaylistsShelf: View {
+ struct MusicPlaylistTile: View {
+     let playlist: MusicPlaylist
+     var size: CGFloat?
++    #if os(tvOS)
++    var firstFocusIn: Namespace.ID?
++    var pageFocus: FocusState<String?>.Binding? = nil
++    #endif
+     @State private var hovering = false
+ 
+     /// The source's cover before any song art is in, then the first song's.
+@@ -248,11 +255,15 @@ struct MusicPlaylistTile: View {
+ 
+     var body: some View {
+         #if os(tvOS)
+-        RouteLink { MusicPlaylistView(id: playlist.id) } label: {
++        let card = RouteLink { MusicPlaylistView(id: playlist.id) } label: {
+             WatchNowTVCover(title: playlist.name, detail: L10n.text("%lld songs", playlist.tracks.count),
+                             poster: artwork, square: true, symbol: "music.note.list")
+         }
+         .cardButton()
++        if let firstFocusIn {
++            if let pageFocus { card.prefersDefaultFocus(true, in: firstFocusIn).focused(pageFocus, equals: "music.firstCover").accessibilityIdentifier("music.firstCover") }
++            else { card.prefersDefaultFocus(true, in: firstFocusIn) }
++        } else { card }
+         #else
+         RouteLink { MusicPlaylistView(id: playlist.id) } label: {
+             VStack(alignment: .leading, spacing: 7) {
