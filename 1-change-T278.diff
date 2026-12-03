@@ -1,0 +1,156 @@
+diff --git a/Sources/TVCore/MusicDownloads.swift b/Sources/TVCore/MusicDownloads.swift
+index eb2c624e..5c0734f6 100644
+--- a/Sources/TVCore/MusicDownloads.swift
++++ b/Sources/TVCore/MusicDownloads.swift
+@@ -49,6 +49,16 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
+     /// A song is one file, so a couple at a time is enough to keep the connection busy.
+     static let simultaneous = 2
+ 
++    /// How often one song waits out a channel's rate limit before it fails like any other error.
++    static let limitRetriesAllowed = 5
++
++    /// When a failed download may run again: only a rate limit waits — as long as the channel said, a
++    /// minute when it did not — and only a few times per song; anything else fails at once.
++    static func rateLimitWait(_ error: Error, retries: Int, now: Date = Date()) -> Date? {
++        guard retries < limitRetriesAllowed, case .rateLimited(let until) = MusicProviderError(error) else { return nil }
++        return max(until ?? now.addingTimeInterval(60), now)
++    }
++
+     public private(set) var items: [MusicDownload] = []
+     /// Albums and playlists downloaded from their pages, most recent first.
+     public private(set) var collections: [MusicDownloadedCollection] = []
+@@ -57,6 +67,10 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
+     @ObservationIgnored private var running: [String: (run: UUID, task: Task<Void, Never>, meter: DownloadMeter)] = [:]
+     @ObservationIgnored private var ticker: Task<Void, Never>?
+     @ObservationIgnored private var savedAt = Date.distantPast
++    /// A channel asked for a pause (429): nothing new starts until it ends. Per-song rate-limit retries.
++    @ObservationIgnored private var limitedUntil: Date?
++    @ObservationIgnored private var limitedTimer: Task<Void, Never>?
++    @ObservationIgnored private var limitRetries: [String: Int] = [:]
+     /// Called each time a download starts running. The iOS app uses it to keep downloads going in the background.
+     @ObservationIgnored public var onStart: (@MainActor () -> Void)?
+ 
+@@ -187,6 +201,17 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
+     public func wake() { schedule() }
+ 
+     private func schedule() {
++        if let until = limitedUntil, until > Date() {
++            // A channel is being given the pause it asked for; the queue runs again when it ends.
++            limitedTimer?.cancel()
++            limitedTimer = Task { [weak self] in
++                try? await Task.sleep(for: .seconds(until.timeIntervalSinceNow + 1))
++                guard !Task.isCancelled else { return }
++                self?.limitedUntil = nil
++                self?.schedule()
++            }
++            return
++        }
+         for item in items where item.status == .queued {
+             guard running.count < Self.simultaneous else { break }
+             start(item.id)
+@@ -222,9 +247,20 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
+                 }
+                 await Self.saveArtwork(track.artwork)
+                 let size = DownloadLibrary.allocatedSize(folder)
++                self?.limitRetries[id] = nil
+                 self?.finish(id, run: run) { $0.status = .completed; $0.media = media; $0.size = size; $0.finished = Date(); $0.received = size }
+             } catch {
+                 if Task.isCancelled || error is CancellationError { return }
++                // A channel limiting requests is not a failed song: wait out the pause and try again by
++                // itself, instead of failing every song of a playlist against it one by one.
++                if let wait = Self.rateLimitWait(error, retries: self?.limitRetries[id] ?? 0) {
++                    self?.limitRetries[id, default: 0] += 1
++                    if self?.limitedUntil.map({ wait > $0 }) ?? true { self?.limitedUntil = wait }
++                    Diagnostics.shared.record(.info, "music", "download waits out a rate limit")
++                    self?.finish(id, run: run) { $0.status = .queued; $0.failure = MusicProviderError(error).errorDescription }
++                    return
++                }
++                self?.limitRetries[id] = nil
+                 Diagnostics.shared.failure("music", "download failed", error)
+                 self?.finish(id, run: run) { $0.status = .failed; $0.failure = error.localizedDescription }
+             }
+diff --git a/Sources/TVCore/MusicExtensions.swift b/Sources/TVCore/MusicExtensions.swift
+index 806f7d6a..f76f5cb8 100644
+--- a/Sources/TVCore/MusicExtensions.swift
++++ b/Sources/TVCore/MusicExtensions.swift
+@@ -107,6 +107,26 @@ public enum MusicExtensionItems {
+                                title: title, artists: artists, album: album, duration: seconds, artwork: url(item["cover"]))
+         // The full reference stays in `ids`; the ID names files and settings, so it stays short.
+         track.id = "ext:" + extensionID + ":" + key(item["id"]?.string ?? text(ext))
++        // A song whose extension names its catalog plays from the app's own channels first, the extension
++        // kept as the last one: a catalog's API is one request, the script's getSongInfo a runtime call.
++        let source = (ext["source"]?.string ?? item["platform"]?.string ?? item["source"]?.string ?? "").lowercased()
++        func native(_ names: [String]) -> String? {
++            for name in names {
++                if let value = ext[name]?.string ?? item[name]?.string, !value.isEmpty { return value }
++            }
++            return nil
++        }
++        switch source {
++        case "wy", "netease", "163":
++            if let id = native(["songmid", "id"]) { track.ids[.netease] = id }
++        case "tx", "qq":
++            if let mid = native(["songmid", "mid", "id"]) { track.ids[.qq] = mid }
++        case "kw", "kuwo":
++            if let rid = native(["rid", "songmid", "id"]) { track.ids[.kuwo] = rid }
++        case "mg", "migu":
++            if let copyright = native(["copyrightId"]), let content = native(["contentId"]) { track.ids[.migu] = content + "_" + copyright }
++        default: break
++        }
+         return track
+     }
+ 
+diff --git a/Tests/TVCoreTests/MusicExtensionsTests.swift b/Tests/TVCoreTests/MusicExtensionsTests.swift
+index 0fe016c0..0044a975 100644
+--- a/Tests/TVCoreTests/MusicExtensionsTests.swift
++++ b/Tests/TVCoreTests/MusicExtensionsTests.swift
+@@ -97,6 +97,27 @@ private func library() throws -> (MusicExtensionLibrary, URL) {
+     #expect(MusicExtensionItems.stream(#"{"urls":[]}"#) == nil && MusicExtensionItems.stream(#"{"urls":["file:///etc/passwd"]}"#) == nil)
+ }
+ 
++@Test func musicExtensionSongsWithNativeIDsUseTheCatalogsFirst() throws {
++    // AllinOneCatch-style items name their catalog in ext.source, the native ID beside it: the song plays
++    // from the app's own channels first, the extension kept as the last one.
++    let wy = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"347230","name":"海阔天空","ext":{"source":"wy","songmid":"347230","singer":"Beyond"}}"#.utf8))
++    let wyTrack = try #require(MusicExtensionItems.track(wy, extensionID: "E1"))
++    #expect(wyTrack.ids[.netease] == "347230" && wyTrack.ids[.ext] != nil)
++    let tx = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"001abc","name":"晴天","ext":{"source":"tx","songmid":"001abc"}}"#.utf8))
++    let txTrack = try #require(MusicExtensionItems.track(tx, extensionID: "E1"))
++    #expect(txTrack.ids[.qq] == "001abc")
++    let kw = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"123","name":"倒带","ext":{"source":"kw","songmid":"123","rid":"123"}}"#.utf8))
++    let kwTrack = try #require(MusicExtensionItems.track(kw, extensionID: "E1"))
++    #expect(kwTrack.ids[.kuwo] == "123")
++    // No source, an unknown one (kugou has no catalog here), or an empty ID: the extension stays the only channel.
++    let plain = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"x","name":"y"}"#.utf8))
++    #expect(try #require(MusicExtensionItems.track(plain, extensionID: "E1")).ids.count == 1)
++    let kg = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"h","name":"z","ext":{"source":"kg","hash":"h"}}"#.utf8))
++    #expect(try #require(MusicExtensionItems.track(kg, extensionID: "E1")).ids.count == 1)
++    let empty = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"","name":"w","ext":{"source":"tx","songmid":""}}"#.utf8))
++    #expect(try #require(MusicExtensionItems.track(empty, extensionID: "E1")).ids[.qq] == nil)
++}
++
+ /// Songs, history and favorites saved before extensions existed still load, and an extension's song round-trips.
+ @Test func musicExtensionTracksKeepSavedDataReadable() throws {
+     // Saved as before: the catalogs' tracks encode exactly as they did.
+diff --git a/Tests/TVCoreTests/MusicTests.swift b/Tests/TVCoreTests/MusicTests.swift
+index 0a4643a8..41631586 100644
+--- a/Tests/TVCoreTests/MusicTests.swift
++++ b/Tests/TVCoreTests/MusicTests.swift
+@@ -791,6 +791,17 @@ private struct FakeCatalog: MusicCatalogSource {
+     #expect(switched.stream.url.path() == "/mp3/272")
+ }
+ 
++@Test func downloadWaitsOutARateLimitThenFails() {
++    let now = Date()
++    // A rate limit waits as long as the channel said...
++    #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.rateLimited(until: now.addingTimeInterval(120)), retries: 0, now: now) == now.addingTimeInterval(120))
++    // ...a minute when it did not say...
++    #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.rateLimited(until: nil), retries: 0, now: now) == now.addingTimeInterval(60))
++    // ...only a few times per song, and never for another kind of error.
++    #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.rateLimited(until: nil), retries: MusicDownloadLibrary.limitRetriesAllowed, now: now) == nil)
++    #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.noResource, retries: 0, now: now) == nil)
++}
++
+ @Test func lxFallbackStaysWithinAScriptBeforeTheNext() async throws {
+     let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-order")
+     // The first script cannot play the song from the catalog it was found in, but has it from another.
