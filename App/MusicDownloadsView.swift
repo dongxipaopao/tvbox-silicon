@@ -307,6 +307,7 @@ private struct MusicDownloadedTile: View {
     let entry: MusicDownloadedCollection
     let size: CGFloat
     @State private var hovering = false
+    @State private var confirmsRemove = false
 
     var body: some View {
         let collection = entry.collection
@@ -317,6 +318,8 @@ private struct MusicDownloadedTile: View {
                             square: true, symbol: collection.kind == .album ? "square.stack" : "music.note.list")
         }
         .cardButton()
+        .contextMenu { removeButton }
+        .confirmationDialog(collection.title, isPresented: $confirmsRemove, titleVisibility: .visible) { confirmButton }
         #else
         let link = RouteLink { MusicDownloadedCollectionView(id: entry.id) } label: {
             VStack(alignment: .leading, spacing: 7) {
@@ -334,7 +337,18 @@ private struct MusicDownloadedTile: View {
         link.buttonStyle(.plain)
             .onHover { hovering = $0 }
             .animation(.easeOut(duration: 0.15), value: hovering)
+            .contextMenu { removeButton }
+            .confirmationDialog(collection.title, isPresented: $confirmsRemove, titleVisibility: .visible) { confirmButton }
         #endif
+    }
+
+    /// A long press (a right click) offers removing this list's cache alone, with a confirmation (#291).
+    private var removeButton: some View {
+        Button(role: .destructive) { confirmsRemove = true } label: { Label(L10n.text("Remove from Cache"), systemImage: "trash") }
+    }
+
+    private var confirmButton: some View {
+        Button(L10n.text("Remove from Cache"), role: .destructive) { MusicDownloadLibrary.shared.remove(collection: entry.id) }
     }
 
     #if !os(tvOS)
