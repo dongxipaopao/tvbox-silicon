@@ -1,3 +1,43 @@
+diff --git a/App/HomeView.swift b/App/HomeView.swift
+index 061833cc..cbe96d5d 100644
+--- a/App/HomeView.swift
++++ b/App/HomeView.swift
+@@ -106,7 +106,7 @@ struct HomeView: View {
+         (showsContinueWatching && !store.playbackHistory.entries.isEmpty)
+             || (showsPinnedSources && !store.pinnedSources.isEmpty)
+             || showsRecommendations
+-            || (showsFavorites && !store.favorites.listed.isEmpty)
++            || (showsFavorites && !store.favorites.filmsAndSeries.isEmpty)
+     }
+ 
+     @ViewBuilder private var sections: some View {
+@@ -117,7 +117,7 @@ struct HomeView: View {
+                     pinnedSources(config)
+                 }
+                 if showsRecommendations { RecommendationsView(config: config) }
+-                if showsFavorites, !store.favorites.listed.isEmpty { favorites }
++                if showsFavorites, !store.favorites.filmsAndSeries.isEmpty { favorites }
+                 if !(showsContinueWatching || showsPinnedSources || showsRecommendations || showsFavorites) { allHidden }
+             } else {
+                 welcome
+@@ -141,7 +141,7 @@ struct HomeView: View {
+                 .accessibilityElement(children: .ignore)
+                 .accessibilityLabel(L10n.text("Loading…"))
+             }
+-            if showsFavorites, !store.favorites.listed.isEmpty {
++            if showsFavorites, !store.favorites.filmsAndSeries.isEmpty {
+                 loadingSection(HomeSection.favorites.title, action: { openSection(.favorites) }) { cardRow }
+             }
+         }
+@@ -301,7 +301,7 @@ struct HomeView: View {
+             SectionHeader(title: L10n.text("Favorites")) { openSection(.favorites) }
+             ChipRow {
+                 HStack(spacing: Layout.cardSpacing) {
+-                    ForEach(Array(store.favorites.listed.prefix(12))) { item in
++                    ForEach(Array(store.favorites.filmsAndSeries.prefix(12))) { item in
+                         HomeFavoriteCard(item: item).frame(width: Layout.cardMin)
+                     }
+                 }.padding(.vertical, 6)
 diff --git a/App/MoreView.swift b/App/MoreView.swift
 index 152329f3..355fd9dc 100644
 --- a/App/MoreView.swift
@@ -11,28 +51,62 @@ index 152329f3..355fd9dc 100644
          case .downloads: DownloadLibrary.shared.items.count
          default: nil
          }
+diff --git a/App/WatchNowPhone.swift b/App/WatchNowPhone.swift
+index 087d8d7d..c186a990 100644
+--- a/App/WatchNowPhone.swift
++++ b/App/WatchNowPhone.swift
+@@ -105,9 +105,9 @@ struct WatchNowPhonePage: View {
+             }
+         }
+         if sections.contains(.recommendations) { RecommendationsView(config: config, rails: true) }
+-        if sections.contains(.favorites), !store.favorites.listed.isEmpty {
++        if sections.contains(.favorites), !store.favorites.filmsAndSeries.isEmpty {
+             WatchNowPhoneShelf(title: L10n.text("Favorites"), action: { openSection(.favorites) }) {
+-                ForEach(Array(store.favorites.listed.prefix(20))) { WatchNowPhoneFavorite(item: $0) }
++                ForEach(Array(store.favorites.filmsAndSeries.prefix(20))) { WatchNowPhoneFavorite(item: $0) }
+             }
+         }
+     }
+diff --git a/App/WatchNowTV.swift b/App/WatchNowTV.swift
+index 0ebb6f26..7eeea9d5 100644
+--- a/App/WatchNowTV.swift
++++ b/App/WatchNowTV.swift
+@@ -84,9 +84,9 @@ struct WatchNowTVPage: View {
+             }
+         }
+         if sections.contains(.recommendations) { RecommendationsView(config: config, rails: true).id("recommendations") }
+-        if sections.contains(.favorites), !store.favorites.listed.isEmpty {
++        if sections.contains(.favorites), !store.favorites.filmsAndSeries.isEmpty {
+             WatchNowTVRail(title: L10n.text("Favorites"), seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.height) { store.section = .favorites }) {
+-                ForEach(Array(store.favorites.listed.prefix(20))) { WatchNowTVFavorite(item: $0) }
++                ForEach(Array(store.favorites.filmsAndSeries.prefix(20))) { WatchNowTVFavorite(item: $0) }
+             }
+             .id("favorites")
+         }
 diff --git a/Sources/TVCore/Favorites.swift b/Sources/TVCore/Favorites.swift
-index 29284103..72b783a8 100644
+index 29284103..d3430e9b 100644
 --- a/Sources/TVCore/Favorites.swift
 +++ b/Sources/TVCore/Favorites.swift
-@@ -279,6 +279,12 @@ struct FavoriteDocument: Codable {
+@@ -279,6 +279,14 @@ struct FavoriteDocument: Codable {
      /// What the app lists: live channels saved by an earlier version stay in the data but are not shown.
      public var listed: [FavoriteItem] { items.filter { $0.kind != .live } }
  
++    /// The Favorites page's items, as the Watch Now shelf and the More tile count them: films, series and single
++    /// episodes. Liked songs live on the Music page and stay out everywhere else (#T262).
++    public var filmsAndSeries: [FavoriteItem] { items.filter { $0.kind == .video || $0.kind == .episode } }
++
 +    /// What the Favorites page lists, as the More tile counts them: films, series, single episodes and saved
 +    /// Discover titles. Liked songs live on the Music page and stay out of the count (#T262).
-+    public var filmsAndSeriesCount: Int {
-+        items.reduce(0) { $0 + ($1.kind == .video || $1.kind == .episode ? 1 : 0) } + discoverTitles.count
-+    }
++    public var filmsAndSeriesCount: Int { filmsAndSeries.count + discoverTitles.count }
 +
      /// The songs saved with Like, newest first, which Liked Songs plays as one list.
      public var musicTracks: [MusicTrack] {
          items.compactMap { if case .music(let track) = $0 { track } else { nil } }
 diff --git a/Tests/TVCoreTests/FavoritesTests.swift b/Tests/TVCoreTests/FavoritesTests.swift
-index 6a0f634f..104b939b 100644
+index 6a0f634f..bfe07279 100644
 --- a/Tests/TVCoreTests/FavoritesTests.swift
 +++ b/Tests/TVCoreTests/FavoritesTests.swift
-@@ -228,3 +228,22 @@ private func episode(_ id: String, flag: String, name: String, episodeID: String
+@@ -228,3 +228,23 @@ private func episode(_ id: String, flag: String, name: String, episodeID: String
      #expect(!favorites.contains(title(1, .tv)) && favorites.contains(title(1, .movie)))
      #expect(Favorites(defaults: defaults).discoverTitles.map(\.key) == ["movie:2", "movie:1"])
  }
@@ -50,6 +124,7 @@ index 6a0f634f..104b939b 100644
 +    favorites.toggle(TMDBCatalog.Item(id: 7, mediaType: .movie, name: "Found", originalName: "Found", year: 2024,
 +                                      overview: "", poster: nil, backdrop: nil, rating: nil, genreIDs: []))
 +    #expect(favorites.listed.count == 4)
++    #expect(favorites.filmsAndSeries.map(\.kind) == [.video, .episode])
 +    #expect(favorites.filmsAndSeriesCount == 3)
 +    #expect(Favorites(defaults: defaults).filmsAndSeriesCount == 3)
 +    favorites.toggle(.video(video("film", origin: origin)))
