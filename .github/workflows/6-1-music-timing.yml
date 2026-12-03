@@ -4,7 +4,7 @@ on:
     inputs:
       query:
         description: a well-known song title to look up (public title, appears in the log)
-        default: æ´å¤©
+        default: 晴天
 jobs:
   timing:
     runs-on: xcode-27
