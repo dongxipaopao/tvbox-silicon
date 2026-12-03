@@ -105,9 +105,9 @@ struct WatchNowPhonePage: View {
             }
         }
         if sections.contains(.recommendations) { RecommendationsView(config: config, rails: true) }
-        if sections.contains(.favorites), !store.favorites.listed.isEmpty {
+        if sections.contains(.favorites), !store.favorites.filmsAndSeries.isEmpty {
             WatchNowPhoneShelf(title: L10n.text("Favorites"), action: { openSection(.favorites) }) {
-                ForEach(Array(store.favorites.listed.prefix(20))) { WatchNowPhoneFavorite(item: $0) }
+                ForEach(Array(store.favorites.filmsAndSeries.prefix(20))) { WatchNowPhoneFavorite(item: $0) }
             }
         }
     }

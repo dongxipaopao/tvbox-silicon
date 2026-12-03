@@ -228,3 +228,23 @@ private func episode(_ id: String, flag: String, name: String, episodeID: String
     #expect(!favorites.contains(title(1, .tv)) && favorites.contains(title(1, .movie)))
     #expect(Favorites(defaults: defaults).discoverTitles.map(\.key) == ["movie:2", "movie:1"])
 }
+
+/// The More tile's count matches the Favorites page (#T262): films, series, single episodes and Discover titles;
+/// a liked song is on the Music page and stays out of the count, though `listed` still carries it.
+@Test @MainActor func moreTileCountsOnlyWhatTheFavoritesPageLists() throws {
+    let suite = "favorites." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let favorites = Favorites(defaults: defaults)
+    favorites.toggle(.video(video("film", origin: origin)))
+    favorites.toggle(.episode(episode("show", flag: "line", name: "第1集", episodeID: "0-0")))
+    favorites.toggle(.music(MusicTrack(platform: .qq, songID: "song1", title: "Song", artists: ["Singer"])))
+    favorites.toggle(TMDBCatalog.Item(id: 7, mediaType: .movie, name: "Found", originalName: "Found", year: 2024,
+                                      overview: "", poster: nil, backdrop: nil, rating: nil, genreIDs: []))
+    #expect(favorites.listed.count == 4)
+    #expect(favorites.filmsAndSeries.map(\.kind) == [.video, .episode])
+    #expect(favorites.filmsAndSeriesCount == 3)
+    #expect(Favorites(defaults: defaults).filmsAndSeriesCount == 3)
+    favorites.toggle(.video(video("film", origin: origin)))
+    #expect(favorites.filmsAndSeriesCount == 2)
+}

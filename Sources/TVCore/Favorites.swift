@@ -279,6 +279,14 @@ struct FavoriteDocument: Codable {
     /// What the app lists: live channels saved by an earlier version stay in the data but are not shown.
     public var listed: [FavoriteItem] { items.filter { $0.kind != .live } }
 
+    /// The Favorites page's items, as the Watch Now shelf and the More tile count them: films, series and single
+    /// episodes. Liked songs live on the Music page and stay out everywhere else (#T262).
+    public var filmsAndSeries: [FavoriteItem] { items.filter { $0.kind == .video || $0.kind == .episode } }
+
+    /// What the Favorites page lists, as the More tile counts them: films, series, single episodes and saved
+    /// Discover titles. Liked songs live on the Music page and stay out of the count (#T262).
+    public var filmsAndSeriesCount: Int { filmsAndSeries.count + discoverTitles.count }
+
     /// The songs saved with Like, newest first, which Liked Songs plays as one list.
     public var musicTracks: [MusicTrack] {
         items.compactMap { if case .music(let track) = $0 { track } else { nil } }

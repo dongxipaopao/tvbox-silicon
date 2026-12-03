@@ -84,9 +84,9 @@ struct WatchNowTVPage: View {
             }
         }
         if sections.contains(.recommendations) { RecommendationsView(config: config, rails: true).id("recommendations") }
-        if sections.contains(.favorites), !store.favorites.listed.isEmpty {
+        if sections.contains(.favorites), !store.favorites.filmsAndSeries.isEmpty {
             WatchNowTVRail(title: L10n.text("Favorites"), seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.height) { store.section = .favorites }) {
-                ForEach(Array(store.favorites.listed.prefix(20))) { WatchNowTVFavorite(item: $0) }
+                ForEach(Array(store.favorites.filmsAndSeries.prefix(20))) { WatchNowTVFavorite(item: $0) }
             }
             .id("favorites")
         }
