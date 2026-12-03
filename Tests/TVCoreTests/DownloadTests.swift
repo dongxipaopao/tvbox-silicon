@@ -150,6 +150,34 @@ import Testing
     #expect(library.collections.isEmpty)
 }
 
+@MainActor @Test func removingAPlaylistKeepsOtherCachesAndSharedSongs() throws {
+    // The opened playlist's Remove button (`MusicDownloadedCollectionView`) confirms, then calls
+    // `MusicDownloadLibrary.remove(collection:)`: other caches stay, and a song another list shares stays (#295).
+    let root = FileManager.default.temporaryDirectory.appending(path: "music-remove-\(UUID().uuidString)")
+    defer { try? FileManager.default.removeItem(at: root) }
+    let songs = (1...3).map { MusicTrack(platform: .qq, songID: "r\($0)", title: "Song \($0)", artists: ["A"]) }
+    let first = MusicCollection(kind: .playlist, platform: .qq, collectionID: "rp1", title: "First")
+    let second = MusicCollection(kind: .playlist, platform: .qq, collectionID: "rp2", title: "Second")
+    let library = MusicDownloadLibrary(root: root)
+    library.download([songs[0], songs[1]], from: first)
+    library.download([songs[1], songs[2]], from: second)
+    // Until the removal is confirmed nothing changes: cancelling the dialog calls nothing.
+    #expect(library.collections.count == 2)
+    #expect(library.items.count == 3)
+
+    library.remove(collection: first.id)
+    // The other playlist, its cache entry and the shared song all stay; only the unshared song goes.
+    #expect(library.collections.map(\.id) == [second.id])
+    #expect(Set(library.items.map(\.id)) == [songs[1].id, songs[2].id])
+    let kept = try #require(library.collection(id: second.id))
+    #expect(library.items(in: kept).map(\.id) == [songs[1].id, songs[2].id])
+
+    // Removing the last list clears its songs and the list itself.
+    library.remove(collection: second.id)
+    #expect(library.collections.isEmpty)
+    #expect(library.items.isEmpty)
+}
+
 @MainActor @Test func downloadsWhoseFilesWereDeletedOrMovedAreForgotten() async throws {
     let root = FileManager.default.temporaryDirectory.appending(path: "downloads-\(UUID().uuidString)")
     defer { try? FileManager.default.removeItem(at: root) }

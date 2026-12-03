@@ -251,7 +251,7 @@ struct MusicDownloadedCollectionView: View {
             .musicPlayerInset()
             #if os(tvOS)
             .onPlayPauseCommand { store.music.toggle() }
-            #else
+            #elseif os(macOS)
             .toolbar {
                 Button { confirmsRemove = true } label: { Image(systemName: "trash") }
                     .help(L10n.text("Remove from Cache")).accessibilityLabel(L10n.text("Remove from Cache"))
@@ -288,13 +288,12 @@ struct MusicDownloadedCollectionView: View {
                     .controlButton()
                 }
                 .disabled(tracks.isEmpty)
-                #if os(tvOS)
-                // Apple TV hides the navigation bar, and the toolbar's trash with it.
+                // Next to Play and Shuffle on iPhone and Apple TV: the bar's trash is off in a corner on one and
+                // never rendered on the other, so the row the actions live in carries the removal (#295).
                 Button(role: .destructive) { confirmsRemove = true } label: {
                     Label(L10n.text("Remove from Cache"), systemImage: "trash")
                 }
                 .controlButton()
-                #endif
             }
             .fixedSize()
             .tvFocusSection()
