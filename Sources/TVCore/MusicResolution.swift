@@ -405,7 +405,8 @@ public struct MusicResolver: Sendable {
             queue.removeFirst(wave.count)
             let winner: Found? = await withTaskGroup(of: (MusicCandidate, Result<(ResolvedMusicStream, MusicProbeResult), MusicProviderError>, Double).self) { group in
                 for candidate in wave {
-                    group.addTask { await self.attempt(candidate, track: track, quality: quality, timeout: remaining, cache: cache) }
+                    // `track` is mutable above (companion widening): hand each task its own copy.
+                    group.addTask { [track] in await self.attempt(candidate, track: track, quality: quality, timeout: remaining, cache: cache) }
                 }
                 for await (candidate, result, seconds) in group {
                     switch result {
