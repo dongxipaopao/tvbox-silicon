@@ -52,6 +52,11 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
     /// How often one song waits out a channel's rate limit before it fails like any other error.
     static let limitRetriesAllowed = 5
 
+    /// Between one download starting and the next: two to six seconds, jittered (`random` in [0, 1]).
+    static func startGap(_ random: Double = Double.random(in: 0..<1)) -> TimeInterval {
+        2 + 4 * min(max(random, 0), 1)
+    }
+
     /// When a failed download may run again: only a rate limit waits — as long as the channel said, a
     /// minute when it did not — and only a few times per song; anything else fails at once.
     static func rateLimitWait(_ error: Error, retries: Int, now: Date = Date()) -> Date? {
@@ -74,6 +79,10 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
     /// Each song starts one channel later than the last: a playlist's requests spread over the channels
     /// instead of all asking the favourite first (#1385).
     @ObservationIgnored private var rotation = 0
+    /// Starts are paced a few seconds apart, jittered, so a playlist's requests do not land on a channel
+    /// in the machine-steady rhythm its risk control looks for.
+    @ObservationIgnored private var lastStartedAt: Date?
+    @ObservationIgnored private var pacingTimer: Task<Void, Never>?
     /// Called each time a download starts running. The iOS app uses it to keep downloads going in the background.
     @ObservationIgnored public var onStart: (@MainActor () -> Void)?
 
@@ -215,10 +224,24 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
             }
             return
         }
-        for item in items where item.status == .queued {
-            guard running.count < Self.simultaneous else { break }
-            start(item.id)
+        guard let next = items.first(where: { $0.status == .queued }), running.count < Self.simultaneous else { return }
+        // One start at a time, a jittered few seconds after the last: the timer re-enters here when it is
+        // time, so concurrency still builds to `simultaneous`, just never as a burst.
+        if let last = lastStartedAt {
+            let earliest = last.addingTimeInterval(Self.startGap())
+            if earliest > Date() {
+                pacingTimer?.cancel()
+                pacingTimer = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(earliest.timeIntervalSinceNow))
+                    guard !Task.isCancelled else { return }
+                    self?.schedule()
+                }
+                return
+            }
         }
+        lastStartedAt = Date()
+        start(next.id)
+        schedule()
         if running.isEmpty { ticker?.cancel(); ticker = nil }
         else if ticker == nil {
             ticker = Task { [weak self] in

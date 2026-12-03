@@ -814,6 +814,18 @@ private struct FakeCatalog: MusicCatalogSource {
     #expect(MusicResolver.rotated([], by: 2).isEmpty)
 }
 
+@Test func downloadStartsArePacedWithJitter() {
+    // Two to six seconds between one download starting and the next; the jitter's ends clamp.
+    #expect(MusicDownloadLibrary.startGap(0) == 2)
+    #expect(MusicDownloadLibrary.startGap(0.5) == 4)
+    #expect(MusicDownloadLibrary.startGap(1) == 6)
+    #expect(MusicDownloadLibrary.startGap(-1) == 2 && MusicDownloadLibrary.startGap(2) == 6)
+    for _ in 0..<20 {
+        let gap = MusicDownloadLibrary.startGap()
+        #expect(gap >= 2 && gap <= 6)
+    }
+}
+
 @Test func lxFallbackStaysWithinAScriptBeforeTheNext() async throws {
     let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-order")
     // The first script cannot play the song from the catalog it was found in, but has it from another.
