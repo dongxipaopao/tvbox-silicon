@@ -1,0 +1,275 @@
+diff --git a/App/MusicPlayerViews.swift b/App/MusicPlayerViews.swift
+index d8d57f95..38b8df62 100644
+--- a/App/MusicPlayerViews.swift
++++ b/App/MusicPlayerViews.swift
+@@ -695,7 +695,20 @@ struct MusicScrubber: View {
+         withAnimation(.smooth) { sources = LXSourceLibrary.shared.sources }
+     }
+ 
++    /// The list's order is the playback priority: drag a source to where it should be asked.
++    func move(fromOffsets: IndexSet, toOffset: Int) {
++        LXSourceLibrary.shared.move(fromOffsets: fromOffsets, toOffset: toOffset)
++        withAnimation(.smooth) { sources = LXSourceLibrary.shared.sources }
++    }
++
++    /// One step up or down, where a remote has no drag: Apple TV's settings rows.
++    func move(_ source: LXSource, by offset: Int) {
++        LXSourceLibrary.shared.move(source.id, by: offset)
++        withAnimation(.smooth) { sources = LXSourceLibrary.shared.sources }
++    }
++
+     func isFirst(_ source: LXSource) -> Bool { sources.first?.id == source.id }
++    func isLast(_ source: LXSource) -> Bool { sources.last?.id == source.id }
+ 
+     static func detail(_ source: LXSource) -> String {
+         ([source.info.version] + [source.platforms.map(\.name).joined(separator: ", ")]).filter { !$0.isEmpty }.joined(separator: " · ")
+@@ -730,8 +743,12 @@ struct MusicLXSourcesSection: View {
+             ForEach(model.sources) { source in
+                 TVSettingsToggle(title: source.info.name, detail: MusicLXSourcesModel.detail(source), isOn: model.enabled(source))
+                 if !model.isFirst(source) {
++                    TVSettingsAction(title: L10n.text("Move Up")) { model.move(source, by: -1) }
+                     TVSettingsAction(title: L10n.text("Move “%@” to Top", source.info.name)) { model.moveToTop(source) }
+                 }
++                if !model.isLast(source) {
++                    TVSettingsAction(title: L10n.text("Move Down")) { model.move(source, by: 1) }
++                }
+                 TVSettingsAction(title: L10n.text("Remove “%@”", source.info.name), destructive: true) { model.remove(source) }
+             }
+             // Apple TV has no files to pick: sources come from an address.
+@@ -776,6 +793,9 @@ struct MusicLXSourcesSection: View {
+                 .accessibilityAction(named: L10n.text("Remove “%@”", source.info.name)) { model.remove(source) }
+                 .accessibilityAction(named: L10n.text("Move to Top")) { model.moveToTop(source) }
+             }
++            #if os(iOS)
++            .onMove { model.move(fromOffsets: $0, toOffset: $1) }
++            #endif
+             HStack {
+                 TextField(L10n.text("Source address"), text: $address)
+                     .autocorrectionDisabled()
+@@ -799,7 +819,7 @@ struct MusicLXSourcesSection: View {
+                     #if os(macOS)
+                     Text(L10n.text("They are asked from the top down. Control-click one to move it to the top."))
+                     #else
+-                    Text(L10n.text("They are asked from the top down. Touch and hold one to move it to the top."))
++                    Text(L10n.text("They are asked from the top down. Drag one to change the order."))
+                     #endif
+                 }
+             }
+@@ -807,6 +827,10 @@ struct MusicLXSourcesSection: View {
+         .fileImporter(isPresented: $importing, allowedContentTypes: [.javaScript, .plainText, .data]) { result in
+             if case .success(let file) = result { model.add(file: file) }
+         }
++        #if os(iOS)
++        // Drag to reorder needs edit mode; the section is always in it, so the handles stay visible.
++        .environment(\.editMode, .constant(.active))
++        #endif
+     }
+ 
+     private func add() {
+diff --git a/Sources/TVCore/MusicLXSources.swift b/Sources/TVCore/MusicLXSources.swift
+index c61d5cc0..947524cc 100644
+--- a/Sources/TVCore/MusicLXSources.swift
++++ b/Sources/TVCore/MusicLXSources.swift
+@@ -242,6 +242,22 @@ public final class LXSourceLibrary: @unchecked Sendable {
+         }
+     }
+ 
++    /// The list's order is the playback priority: the first source is asked first, a source that fails hands
++    /// the song to the next.
++    public func move(fromOffsets: IndexSet, toOffset: Int) {
++        update { $0.move(fromOffsets: fromOffsets, toOffset: toOffset) }
++    }
++
++    /// One step up or down, where a remote has no drag: Apple TV's settings rows.
++    public func move(_ id: String, by offset: Int) {
++        update { list in
++            guard let index = list.firstIndex(where: { $0.id == id }) else { return }
++            let target = index + offset
++            guard list.indices.contains(target) else { return }
++            list.move(fromOffsets: IndexSet(integer: index), toOffset: target > index ? target + 1 : target)
++        }
++    }
++
+     public func remove(_ id: String) {
+         update { $0.removeAll { $0.id == id } }
+         try? FileManager.default.removeItem(at: file(id))
+diff --git a/Sources/TVCore/MusicModels.swift b/Sources/TVCore/MusicModels.swift
+index f1506191..61f45111 100644
+--- a/Sources/TVCore/MusicModels.swift
++++ b/Sources/TVCore/MusicModels.swift
+@@ -178,9 +178,9 @@ public struct MusicProviderID: RawRepresentable, Codable, Sendable, Hashable {
+     public var name: String {
+         if let lxScript { return lxScript }
+         switch self {
+-        case .extension: L10n.text("Extension")
+-        case .lx: L10n.text("LX Music Sources")
+-        default: CloudMusic.current?.channel(self)?.name ?? rawValue
++        case .extension: return L10n.text("Extension")
++        case .lx: return L10n.text("LX Music Sources")
++        default: return CloudMusic.current?.channel(self)?.name ?? rawValue
+         }
+     }
+ }
+diff --git a/Sources/TVCore/MusicResolution.swift b/Sources/TVCore/MusicResolution.swift
+index ac03981d..dd2b4c35 100644
+--- a/Sources/TVCore/MusicResolution.swift
++++ b/Sources/TVCore/MusicResolution.swift
+@@ -324,17 +324,23 @@ public struct MusicResolver: Sendable {
+     }
+ 
+     public func candidates(for track: MusicTrack) -> [MusicCandidate] {
+-        let listed = routes.order.flatMap { route -> [MusicCandidate] in
++        var listed: [MusicCandidate] = []
++        for route in routes.order where route.provider != .lx {
+             let platform = route.platform, provider = route.provider
+-            guard let songID = track.ids[platform] else { return [] }
+-            // Each LX Music script is its own channel, so the channels page names the script that plays and
+-            // lists the others to switch to.
+-            if provider == .lx {
+-                return lxProviders.filter { $0.platforms.contains(platform) }
+-                    .map { MusicCandidate(platform: platform, songID: songID, provider: $0.id) }
++            guard let songID = track.ids[platform],
++                  let resolver = providers[provider], resolver.platforms.contains(platform) else { continue }
++            listed.append(MusicCandidate(platform: platform, songID: songID, provider: provider))
++        }
++        // Each LX Music script is its own channel, so the channels page names the script that plays and lists
++        // the others to switch to. The sources are asked in the listener's order: a script that cannot play
++        // the song hands it to the same recording in its other catalogs before the next script is asked.
++        let lxPlatforms = routes.order.filter { $0.provider == .lx }.map(\.platform)
++        let lxChannels = lxProviders.isEmpty ? providers[.lx].map { [$0] } ?? [] : lxProviders
++        for channel in lxChannels {
++            for platform in lxPlatforms where channel.platforms.contains(platform) {
++                guard let songID = track.ids[platform] else { continue }
++                listed.append(MusicCandidate(platform: platform, songID: songID, provider: channel.id))
+             }
+-            guard let resolver = providers[provider], resolver.platforms.contains(platform) else { return [] }
+-            return [MusicCandidate(platform: platform, songID: songID, provider: provider)]
+         }
+         // A music extension's own song plays from what the extension gives; after the other channels when the
+         // song was also found in a catalog.
+@@ -353,6 +359,7 @@ public struct MusicResolver: Sendable {
+                        cache: MusicStreamCache = MusicStreamCache()) async throws -> MusicPlaybackSelection {
+         let deadline = Date().addingTimeInterval(budget)
+         let quality = preference.requested
++        var track = track, widened = false
+         var ready: [MusicCandidate] = [], cooling: [MusicCandidate] = []
+         for candidate in candidates(for: track) where !excluding.contains(candidate.id) {
+             let key = MusicHealth.key(candidate.provider.rawValue, candidate.platform, .resolve)
+@@ -369,6 +376,23 @@ public struct MusicResolver: Sendable {
+         while !queue.isEmpty {
+             let remaining = deadline.timeIntervalSinceNow
+             guard remaining > 0.5 else { break }
++            // A script that failed hands the song to the same recording in its other catalogs before the next
++            // script is asked: look the recording up once, then ask what is left in the listener's order.
++            if !widened, attempts.contains(where: { $0.candidate.provider.lxScript != nil || $0.candidate.provider == .lx }),
++               queue.first.map({ $0.provider.lxScript != nil || $0.provider == .lx }) == true {
++                widened = true
++                if let companions, let wider = await companions.find(track) {
++                    track = wider
++                    let tried = Set(attempts.map(\.candidate.id)).union(excluding)
++                    var again: [MusicCandidate] = []
++                    for candidate in candidates(for: wider) where !tried.contains(candidate.id) {
++                        let key = MusicHealth.key(candidate.provider.rawValue, candidate.platform, .resolve)
++                        if await health.failing(key) { cooling.append(candidate) } else { again.append(candidate) }
++                    }
++                    queue = again + cooling.filter { !tried.contains($0.id) }
++                    continue
++                }
++            }
+             if !found.isEmpty, let first = queue.first, cooling.contains(first) { break }
+             // Each catalog's primary channel runs alongside the other's; a fallback, or a channel
+             // cooling down, only runs alone, after what came before it failed.
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 9b87b13a..e024231d 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2265,7 +2265,7 @@
+ "Untitled Playlist" = "Untitled Playlist";
+ "Move “%@” to Top" = "Move “%@” to Top";
+ "They are asked from the top down. Control-click one to move it to the top." = "They are asked from the top down. Control-click one to move it to the top.";
+-"They are asked from the top down. Touch and hold one to move it to the top." = "They are asked from the top down. Touch and hold one to move it to the top.";
++"They are asked from the top down. Drag one to change the order." = "They are asked from the top down. Drag one to change the order.";
+ "Play Now" = "Play Now";
+ "Plays After Caching Finishes" = "Plays After Caching Finishes";
+ "This video can play once it has finished caching." = "This video can play once it has finished caching.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index ff8379f9..b86a4f6c 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2265,7 +2265,7 @@
+ "Untitled Playlist" = "名称未設定プレイリスト";
+ "Move “%@” to Top" = "「%@」を一番上へ移動";
+ "They are asked from the top down. Control-click one to move it to the top." = "上から順に使われます。Control キーを押しながらクリックすると一番上へ移動できます。";
+-"They are asked from the top down. Touch and hold one to move it to the top." = "上から順に使われます。長押しすると一番上へ移動できます。";
++"They are asked from the top down. Drag one to change the order." = "上から順に使われます。ドラッグで順番を変えられます。この順番で順に試します。";
+ "Play Now" = "今すぐ再生";
+ "Plays After Caching Finishes" = "キャッシュ完了後に再生できます";
+ "This video can play once it has finished caching." = "このビデオはキャッシュが完了すると再生できます。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 97770265..ce3da759 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2265,7 +2265,7 @@
+ "Untitled Playlist" = "未命名歌单";
+ "Move “%@” to Top" = "将“%@”移到最前";
+ "They are asked from the top down. Control-click one to move it to the top." = "音源从上往下依次使用。按住 Control 键点按一个音源，可将它移到最前。";
+-"They are asked from the top down. Touch and hold one to move it to the top." = "音源从上往下依次使用。长按一个音源，可将它移到最前。";
++"They are asked from the top down. Drag one to change the order." = "音源从上往下依次使用。拖动一个音源可调整顺序，播放时按此顺序逐个尝试。";
+ "Play Now" = "立即播放";
+ "Plays After Caching Finishes" = "缓存完成后才能播放";
+ "This video can play once it has finished caching." = "此视频缓存完成后才能播放。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 47d45f31..0512f388 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2265,7 +2265,7 @@
+ "Untitled Playlist" = "未命名歌單";
+ "Move “%@” to Top" = "將「%@」移到最前";
+ "They are asked from the top down. Control-click one to move it to the top." = "音源從上往下依序使用。按住 Control 鍵點按一個音源，可將它移到最前。";
+-"They are asked from the top down. Touch and hold one to move it to the top." = "音源從上往下依序使用。長按一個音源，可將它移到最前。";
++"They are asked from the top down. Drag one to change the order." = "音源從上往下依序使用。拖動一個音源可調整順序，播放時按此順序逐個嘗試。";
+ "Play Now" = "立即播放";
+ "Plays After Caching Finishes" = "快取完成後才能播放";
+ "This video can play once it has finished caching." = "此影片快取完成後才能播放。";
+diff --git a/Tests/TVCoreTests/MusicTests.swift b/Tests/TVCoreTests/MusicTests.swift
+index 1d1ad449..0a4643a8 100644
+--- a/Tests/TVCoreTests/MusicTests.swift
++++ b/Tests/TVCoreTests/MusicTests.swift
+@@ -775,8 +775,8 @@ private struct FakeCatalog: MusicCatalogSource {
+ /// underneath, and the one the viewer picks plays on its own.
+ @Test func lxScriptsAreSeparateChannels() async throws {
+     let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-split")
+-    let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease]) { _ in stream("/mp3/molan") }
+-    let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease]) { _ in stream("/mp3/anni") }
++    let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease]) { _ in stream("/mp3/271") }
++    let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease]) { _ in stream("/mp3/272") }
+     let both = resolver([molan, anni])
+     let lx = both.candidates(for: track).filter { $0.provider.lxScript != nil }
+     // One candidate per script, named by it and the catalog, in the listener's order.
+@@ -788,7 +788,25 @@ private struct FakeCatalog: MusicCatalogSource {
+     #expect(selection.untried.contains { $0.provider == .lx(script: "安妮独家音源") })
+     // Switching to it plays that script alone.
+     let switched = try await both.refresh(lx[1], track: track, preference: .high, cache: MusicStreamCache())
+-    #expect(switched.stream.url.path() == "/mp3/anni")
++    #expect(switched.stream.url.path() == "/mp3/272")
++}
++
++@Test func lxFallbackStaysWithinAScriptBeforeTheNext() async throws {
++    let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-order")
++    // The first script cannot play the song from the catalog it was found in, but has it from another.
++    let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease, .kuwo]) { songID in
++        if songID == "k-companion" { return stream("/mp3/271") }
++        throw MusicProviderError.noResource
++    }
++    let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease, .kuwo]) { _ in stream("/mp3/272") }
++    let kuwo = FakeCatalog(platform: .kuwo) { _ in [MusicTrack(platform: .kuwo, songID: "k-companion", title: "倒带", artists: ["五月天"], duration: 271)] }
++    let ordered = MusicResolver(routes: .test, providers: [molan, anni], prober: MusicProber(transport: audioTransport(), inspector: nil),
++                                health: MusicHealth(file: nil), companions: MusicCompanionFinder(catalogs: [kuwo]))
++    let selection = try await ordered.select(track, preference: .high)
++    // The same script's other catalog plays before the next script is asked at all.
++    #expect(selection.candidate.provider == .lx(script: "墨澜聚合音源"))
++    #expect(selection.candidate.platform == .kuwo)
++    #expect(selection.attempts.allSatisfy { $0.candidate.provider == .lx(script: "墨澜聚合音源") })
+ }
+ 
+ @Test func musicListingComesOnlyFromSubscriptions() throws {
