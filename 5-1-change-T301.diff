@@ -1,0 +1,36 @@
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index 7bd130a9..04883ed7 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -1130,8 +1130,8 @@ struct MusicRecentView: View {
+ 
+     var body: some View {
+         let history = store.music.library.history
+-        let songs = history.filter { $0.track != nil }
+-        let shownSongs = filter.isEmpty ? songs : songs.filter { $0.track?.matches(filter) ?? false }
++        let allSongs = history.filter { $0.track != nil }
++        let shownSongs = filter.isEmpty ? allSongs : allSongs.filter { $0.track?.matches(filter) ?? false }
+         let lists = history.filter { $0.collection != nil }
+         let shownLists = filter.isEmpty ? lists : lists.filter {
+             ($0.collection?.title ?? "").localizedCaseInsensitiveContains(filter) || ($0.collection?.subtitle ?? "").localizedCaseInsensitiveContains(filter)
+@@ -1140,7 +1140,7 @@ struct MusicRecentView: View {
+             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
+                 chips.padding(.bottom, 12)
+                 switch kind {
+-                case .songs: songs(all: songs, shown: shownSongs)
++                case .songs: songs(all: allSongs, shown: shownSongs)
+                 default: collections(all: lists, shown: shownLists)
+                 }
+             }
+diff --git a/App/SettingsView.swift b/App/SettingsView.swift
+index 94ecf747..06b509e9 100644
+--- a/App/SettingsView.swift
++++ b/App/SettingsView.swift
+@@ -530,7 +530,6 @@ struct FormSettingsView: View {
+     @State private var showsFeedback = false
+     @Environment(\.openURL) private var openURL
+     @AppStorage(PhoneTabs.labelsKey) private var showsTabLabels = true
+-    @AppStorage(MediaBadgeSetting.key) private var showsMediaBadges = true
+     @AppStorage(PhoneTabs.collapsesKey) private var collapsesTabBar = true
+     #endif
+     #if os(macOS)
