@@ -107,6 +107,26 @@ public enum MusicExtensionItems {
                                title: title, artists: artists, album: album, duration: seconds, artwork: url(item["cover"]))
         // The full reference stays in `ids`; the ID names files and settings, so it stays short.
         track.id = "ext:" + extensionID + ":" + key(item["id"]?.string ?? text(ext))
+        // A song whose extension names its catalog plays from the app's own channels first, the extension
+        // kept as the last one: a catalog's API is one request, the script's getSongInfo a runtime call.
+        let source = (ext["source"]?.string ?? item["platform"]?.string ?? item["source"]?.string ?? "").lowercased()
+        func native(_ names: [String]) -> String? {
+            for name in names {
+                if let value = ext[name]?.string ?? item[name]?.string, !value.isEmpty { return value }
+            }
+            return nil
+        }
+        switch source {
+        case "wy", "netease", "163":
+            if let id = native(["songmid", "id"]) { track.ids[.netease] = id }
+        case "tx", "qq":
+            if let mid = native(["songmid", "mid", "id"]) { track.ids[.qq] = mid }
+        case "kw", "kuwo":
+            if let rid = native(["rid", "songmid", "id"]) { track.ids[.kuwo] = rid }
+        case "mg", "migu":
+            if let copyright = native(["copyrightId"]), let content = native(["contentId"]) { track.ids[.migu] = content + "_" + copyright }
+        default: break
+        }
         return track
     }
 

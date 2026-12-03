@@ -791,6 +791,17 @@ private struct FakeCatalog: MusicCatalogSource {
     #expect(switched.stream.url.path() == "/mp3/272")
 }
 
+@Test func downloadWaitsOutARateLimitThenFails() {
+    let now = Date()
+    // A rate limit waits as long as the channel said...
+    #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.rateLimited(until: now.addingTimeInterval(120)), retries: 0, now: now) == now.addingTimeInterval(120))
+    // ...a minute when it did not say...
+    #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.rateLimited(until: nil), retries: 0, now: now) == now.addingTimeInterval(60))
+    // ...only a few times per song, and never for another kind of error.
+    #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.rateLimited(until: nil), retries: MusicDownloadLibrary.limitRetriesAllowed, now: now) == nil)
+    #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.noResource, retries: 0, now: now) == nil)
+}
+
 @Test func lxFallbackStaysWithinAScriptBeforeTheNext() async throws {
     let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-order")
     // The first script cannot play the song from the catalog it was found in, but has it from another.

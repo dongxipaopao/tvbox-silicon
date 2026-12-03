@@ -49,6 +49,16 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
     /// A song is one file, so a couple at a time is enough to keep the connection busy.
     static let simultaneous = 2
 
+    /// How often one song waits out a channel's rate limit before it fails like any other error.
+    static let limitRetriesAllowed = 5
+
+    /// When a failed download may run again: only a rate limit waits — as long as the channel said, a
+    /// minute when it did not — and only a few times per song; anything else fails at once.
+    static func rateLimitWait(_ error: Error, retries: Int, now: Date = Date()) -> Date? {
+        guard retries < limitRetriesAllowed, case .rateLimited(let until) = MusicProviderError(error) else { return nil }
+        return max(until ?? now.addingTimeInterval(60), now)
+    }
+
     public private(set) var items: [MusicDownload] = []
     /// Albums and playlists downloaded from their pages, most recent first.
     public private(set) var collections: [MusicDownloadedCollection] = []
@@ -57,6 +67,10 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
     @ObservationIgnored private var running: [String: (run: UUID, task: Task<Void, Never>, meter: DownloadMeter)] = [:]
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var savedAt = Date.distantPast
+    /// A channel asked for a pause (429): nothing new starts until it ends. Per-song rate-limit retries.
+    @ObservationIgnored private var limitedUntil: Date?
+    @ObservationIgnored private var limitedTimer: Task<Void, Never>?
+    @ObservationIgnored private var limitRetries: [String: Int] = [:]
     /// Called each time a download starts running. The iOS app uses it to keep downloads going in the background.
     @ObservationIgnored public var onStart: (@MainActor () -> Void)?
 
@@ -187,6 +201,17 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
     public func wake() { schedule() }
 
     private func schedule() {
+        if let until = limitedUntil, until > Date() {
+            // A channel is being given the pause it asked for; the queue runs again when it ends.
+            limitedTimer?.cancel()
+            limitedTimer = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(until.timeIntervalSinceNow + 1))
+                guard !Task.isCancelled else { return }
+                self?.limitedUntil = nil
+                self?.schedule()
+            }
+            return
+        }
         for item in items where item.status == .queued {
             guard running.count < Self.simultaneous else { break }
             start(item.id)
@@ -222,9 +247,20 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
                 }
                 await Self.saveArtwork(track.artwork)
                 let size = DownloadLibrary.allocatedSize(folder)
+                self?.limitRetries[id] = nil
                 self?.finish(id, run: run) { $0.status = .completed; $0.media = media; $0.size = size; $0.finished = Date(); $0.received = size }
             } catch {
                 if Task.isCancelled || error is CancellationError { return }
+                // A channel limiting requests is not a failed song: wait out the pause and try again by
+                // itself, instead of failing every song of a playlist against it one by one.
+                if let wait = Self.rateLimitWait(error, retries: self?.limitRetries[id] ?? 0) {
+                    self?.limitRetries[id, default: 0] += 1
+                    if self?.limitedUntil.map({ wait > $0 }) ?? true { self?.limitedUntil = wait }
+                    Diagnostics.shared.record(.info, "music", "download waits out a rate limit")
+                    self?.finish(id, run: run) { $0.status = .queued; $0.failure = MusicProviderError(error).errorDescription }
+                    return
+                }
+                self?.limitRetries[id] = nil
                 Diagnostics.shared.failure("music", "download failed", error)
                 self?.finish(id, run: run) { $0.status = .failed; $0.failure = error.localizedDescription }
             }

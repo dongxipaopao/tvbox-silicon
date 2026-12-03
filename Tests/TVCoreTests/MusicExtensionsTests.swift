@@ -97,6 +97,27 @@ private func library() throws -> (MusicExtensionLibrary, URL) {
     #expect(MusicExtensionItems.stream(#"{"urls":[]}"#) == nil && MusicExtensionItems.stream(#"{"urls":["file:///etc/passwd"]}"#) == nil)
 }
 
+@Test func musicExtensionSongsWithNativeIDsUseTheCatalogsFirst() throws {
+    // AllinOneCatch-style items name their catalog in ext.source, the native ID beside it: the song plays
+    // from the app's own channels first, the extension kept as the last one.
+    let wy = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"347230","name":"海阔天空","ext":{"source":"wy","songmid":"347230","singer":"Beyond"}}"#.utf8))
+    let wyTrack = try #require(MusicExtensionItems.track(wy, extensionID: "E1"))
+    #expect(wyTrack.ids[.netease] == "347230" && wyTrack.ids[.ext] != nil)
+    let tx = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"001abc","name":"晴天","ext":{"source":"tx","songmid":"001abc"}}"#.utf8))
+    let txTrack = try #require(MusicExtensionItems.track(tx, extensionID: "E1"))
+    #expect(txTrack.ids[.qq] == "001abc")
+    let kw = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"123","name":"倒带","ext":{"source":"kw","songmid":"123","rid":"123"}}"#.utf8))
+    let kwTrack = try #require(MusicExtensionItems.track(kw, extensionID: "E1"))
+    #expect(kwTrack.ids[.kuwo] == "123")
+    // No source, an unknown one (kugou has no catalog here), or an empty ID: the extension stays the only channel.
+    let plain = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"x","name":"y"}"#.utf8))
+    #expect(try #require(MusicExtensionItems.track(plain, extensionID: "E1")).ids.count == 1)
+    let kg = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"h","name":"z","ext":{"source":"kg","hash":"h"}}"#.utf8))
+    #expect(try #require(MusicExtensionItems.track(kg, extensionID: "E1")).ids.count == 1)
+    let empty = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"id":"","name":"w","ext":{"source":"tx","songmid":""}}"#.utf8))
+    #expect(try #require(MusicExtensionItems.track(empty, extensionID: "E1")).ids[.qq] == nil)
+}
+
 /// Songs, history and favorites saved before extensions existed still load, and an extension's song round-trips.
 @Test func musicExtensionTracksKeepSavedDataReadable() throws {
     // Saved as before: the catalogs' tracks encode exactly as they did.
