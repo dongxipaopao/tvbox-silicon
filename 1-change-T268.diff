@@ -1,0 +1,159 @@
+diff --git a/Sources/TVCore/MusicLXSources.swift b/Sources/TVCore/MusicLXSources.swift
+index a466b037..c61d5cc0 100644
+--- a/Sources/TVCore/MusicLXSources.swift
++++ b/Sources/TVCore/MusicLXSources.swift
+@@ -345,16 +345,18 @@ public actor LXSourceRuntime {
+ 
+ /// The enabled LX sources as one channel: each source that covers the catalog is asked in turn.
+ public struct LXMusicProvider: MusicStreamAlternatives {
+-    public let id = MusicProviderID.lx
++    public let id: MusicProviderID
+     public let platforms: Set<MusicPlatform>
+     let sources: [LXSource]
+     let library: LXSourceLibrary
+     let runtime: LXSourceRuntime
+     let health: MusicHealth
+ 
+-    public init?(sources: [LXSource], library: LXSourceLibrary = .shared, runtime: LXSourceRuntime = .shared, health: MusicHealth = .shared) {
++    /// One provider per script keeps the listener's order and cooldowns per source; pass `id` `.lx(script:)`
++    /// for that, or leave the default `.lx` for the sources as one channel.
++    public init?(sources: [LXSource], id: MusicProviderID = .lx, library: LXSourceLibrary = .shared, runtime: LXSourceRuntime = .shared, health: MusicHealth = .shared) {
+         guard !sources.isEmpty else { return nil }
+-        self.sources = sources; self.library = library; self.runtime = runtime; self.health = health
++        self.id = id; self.sources = sources; self.library = library; self.runtime = runtime; self.health = health
+         platforms = Set(sources.flatMap(\.platforms))
+     }
+ 
+@@ -372,6 +374,10 @@ public struct LXMusicProvider: MusicStreamAlternatives {
+         let key = LXSourceKey.key(platform)
+         let info = LXSourceKey.musicInfo(songID: songID, platform: platform, track: track)
+         var failure = MusicProviderError.noResource
++        // A provider of one source is the resolver's per-script channel: the resolver keeps that candidate's
++        // record under the very same key, so recording here too would count every answer twice. The request
++        // budget stays shared by all LX sources.
++        let recordHealth = sources.count > 1
+         for source in await ordered(for: platform) where !skipping.contains(Self.upstream(source)) {
+             guard let declared = source.sources[key],
+                   let tier = LXSourceKey.quality(from: declared, for: quality) else { continue }
+@@ -380,14 +386,14 @@ public struct LXMusicProvider: MusicStreamAlternatives {
+             let healthKey = Self.healthKey(source, platform), started = Date()
+             do {
+                 let url = try await runtime.musicURL(source, library: library, key: key, quality: tier, musicInfo: info)
+-                await health.record(healthKey, error: nil)
++                if recordHealth { await health.record(healthKey, error: nil) }
+                 return ResolvedMusicStream(url: url, claimedQuality: tier, upstream: Self.upstream(source))
+             } catch {
+                 failure = MusicProviderError(error)
+                 // The channel's time ran out while this source was still thinking: that is this source's timeout, and the
+                 // sources after it never got a turn.
+                 let slow = failure == .cancelled && Date().timeIntervalSince(started) >= Self.slowAnswer
+-                await health.record(healthKey, error: slow ? .timeout : failure)
++                if recordHealth { await health.record(healthKey, error: slow ? .timeout : failure) }
+                 if failure == .cancelled { throw failure }
+             }
+         }
+diff --git a/Sources/TVCore/MusicModels.swift b/Sources/TVCore/MusicModels.swift
+index 9d95b12b..f1506191 100644
+--- a/Sources/TVCore/MusicModels.swift
++++ b/Sources/TVCore/MusicModels.swift
+@@ -169,7 +169,14 @@ public struct MusicProviderID: RawRepresentable, Codable, Sendable, Hashable {
+     /// The LX Music sources the listener imported (MusicLXSources.swift).
+     public static let lx = MusicProviderID(rawValue: "lx")
+ 
++    /// One imported LX Music script's own channel: the channels page names the script itself and it can be
++    /// picked, cooled down and switched to on its own.
++    public static func lx(script: String) -> MusicProviderID { MusicProviderID(rawValue: "lx:" + script) }
++    /// The script a per-script LX channel answers for; nil for every other provider.
++    public var lxScript: String? { rawValue.hasPrefix("lx:") ? String(rawValue.dropFirst(3)) : nil }
++
+     public var name: String {
++        if let lxScript { return lxScript }
+         switch self {
+         case .extension: L10n.text("Extension")
+         case .lx: L10n.text("LX Music Sources")
+diff --git a/Sources/TVCore/MusicResolution.swift b/Sources/TVCore/MusicResolution.swift
+index 72c5c58d..ac03981d 100644
+--- a/Sources/TVCore/MusicResolution.swift
++++ b/Sources/TVCore/MusicResolution.swift
+@@ -287,6 +287,9 @@ public struct MusicResolver: Sendable {
+     var parallel = 2
+     /// The order to ask in: the subscription's, then the listener's LX Music sources.
+     let routes: MusicRoutes
++    /// The LX Music scripts, one provider each, in the listener's order: every script is its own candidate on
++    /// the channels page, named and picked on its own.
++    let lxProviders: [any MusicStreamProvider]
+     /// Whether a subscription lists music channels. Without one only LX Music sources are asked, and when they find
+     /// nothing the failure says what is missing rather than what the last source did (#979).
+     var channelsListed = true
+@@ -297,6 +300,7 @@ public struct MusicResolver: Sendable {
+                 companions: MusicCompanionFinder? = nil, budget: TimeInterval = 15) {
+         self.routes = routes
+         self.providers = Dictionary(providers.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
++        self.lxProviders = providers.filter { $0.id.lxScript != nil }
+         self.prober = prober; self.health = health; self.companions = companions; self.budget = budget
+     }
+ 
+@@ -309,17 +313,28 @@ public struct MusicResolver: Sendable {
+                 list.append(CloudMusicProvider(channel: channel, api: listing.api, key: preferences.key(channel.id), health: health))
+             }
+         }
+-        if preferences.enabled(.lx), let lx = LXMusicProvider(sources: LXSourceLibrary.shared.enabled, health: health) { list.append(lx) }
++        if preferences.enabled(.lx) {
++            for source in LXSourceLibrary.shared.enabled {
++                if let script = LXMusicProvider(sources: [source], id: .lx(script: source.info.name), health: health) { list.append(script) }
++            }
++        }
+         self.init(providers: list, prober: MusicProber(transport: transport), health: health,
+                   companions: MusicCompanionFinder(catalogs: MusicSearchModel.defaultCatalogs(transport: transport, health: health)))
+         channelsListed = CloudMusic.current != nil
+     }
+ 
+     public func candidates(for track: MusicTrack) -> [MusicCandidate] {
+-        let listed = routes.order.compactMap { route -> MusicCandidate? in
++        let listed = routes.order.flatMap { route -> [MusicCandidate] in
+             let platform = route.platform, provider = route.provider
+-            guard let songID = track.ids[platform], let resolver = providers[provider], resolver.platforms.contains(platform) else { return nil }
+-            return MusicCandidate(platform: platform, songID: songID, provider: provider)
++            guard let songID = track.ids[platform] else { return [] }
++            // Each LX Music script is its own channel, so the channels page names the script that plays and
++            // lists the others to switch to.
++            if provider == .lx {
++                return lxProviders.filter { $0.platforms.contains(platform) }
++                    .map { MusicCandidate(platform: platform, songID: songID, provider: $0.id) }
++            }
++            guard let resolver = providers[provider], resolver.platforms.contains(platform) else { return [] }
++            return [MusicCandidate(platform: platform, songID: songID, provider: provider)]
+         }
+         // A music extension's own song plays from what the extension gives; after the other channels when the
+         // song was also found in a catalog.
+diff --git a/Tests/TVCoreTests/MusicTests.swift b/Tests/TVCoreTests/MusicTests.swift
+index 801e0393..1d1ad449 100644
+--- a/Tests/TVCoreTests/MusicTests.swift
++++ b/Tests/TVCoreTests/MusicTests.swift
+@@ -771,6 +771,26 @@ private struct FakeCatalog: MusicCatalogSource {
+     #expect(await provider.ordered(for: .qq).map(\.info.name) == ["first", "second", "third"])
+ }
+ 
++/// Each LX Music script is its own channel: the channels page names the script that plays, lists the others
++/// underneath, and the one the viewer picks plays on its own.
++@Test func lxScriptsAreSeparateChannels() async throws {
++    let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-split")
++    let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease]) { _ in stream("/mp3/molan") }
++    let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease]) { _ in stream("/mp3/anni") }
++    let both = resolver([molan, anni])
++    let lx = both.candidates(for: track).filter { $0.provider.lxScript != nil }
++    // One candidate per script, named by it and the catalog, in the listener's order.
++    #expect(lx.map(\.provider) == [.lx(script: "墨澜聚合音源"), .lx(script: "安妮独家音源")])
++    #expect(lx.first?.name == "墨澜聚合音源 · " + MusicPlatform.netease.name)
++    // The first script plays; the other stays listed to switch to.
++    let selection = try await both.select(track, preference: .high)
++    #expect(selection.candidate.provider == .lx(script: "墨澜聚合音源"))
++    #expect(selection.untried.contains { $0.provider == .lx(script: "安妮独家音源") })
++    // Switching to it plays that script alone.
++    let switched = try await both.refresh(lx[1], track: track, preference: .high, cache: MusicStreamCache())
++    #expect(switched.stream.url.path() == "/mp3/anni")
++}
++
+ @Test func musicListingComesOnlyFromSubscriptions() throws {
+     // Music is built into the app like video; only a subscription supplies a channel listing.
+     CloudSources.current = nil
