@@ -927,6 +927,11 @@
 "Cached Songs" = "已快取的歌曲";
 "No Cached Songs" = "沒有已快取的歌曲";
 "Cache a song, album or playlist from its menu to listen without a connection." = "在歌曲、專輯或播放清單的選單中選擇「快取」，沒有網路時也能收聽。";
+"Search Cached Songs" = "搜尋已快取的歌曲";
+"No Songs Caching" = "沒有正在快取的歌曲";
+"Cache a song, and it waits here." = "快取一首歌曲，它就會留在這裡。";
+"No Cached Playlists" = "還沒有已快取的播放清單";
+"Cache an album or playlist from its page, and it waits here." = "在專輯或播放清單的頁面選擇「快取」，它就會留在這裡。";
 "Delete all cached songs?" = "刪除所有已快取的歌曲？";
 "%lld caching" = "%lld 首正在快取";
 

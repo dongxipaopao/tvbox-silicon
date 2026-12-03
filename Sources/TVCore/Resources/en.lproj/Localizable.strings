@@ -928,6 +928,11 @@
 "Cached Songs" = "Cached Songs";
 "No Cached Songs" = "No Cached Songs";
 "Cache a song, album or playlist from its menu to listen without a connection." = "Cache a song, album or playlist from its menu to listen without a connection.";
+"Search Cached Songs" = "Search Cached Songs";
+"No Songs Caching" = "No Songs Caching";
+"Cache a song, and it waits here." = "Cache a song, and it waits here.";
+"No Cached Playlists" = "No Cached Playlists";
+"Cache an album or playlist from its page, and it waits here." = "Cache an album or playlist from its page, and it waits here.";
 "Delete all cached songs?" = "Delete all cached songs?";
 "%lld caching" = "%lld caching";
 

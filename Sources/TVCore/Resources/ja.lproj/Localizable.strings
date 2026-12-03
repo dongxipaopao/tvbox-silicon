@@ -927,6 +927,11 @@
 "Cached Songs" = "キャッシュした曲";
 "No Cached Songs" = "キャッシュした曲はありません";
 "Cache a song, album or playlist from its menu to listen without a connection." = "曲、アルバム、プレイリストのメニューからキャッシュすると、オフラインでも聴けます。";
+"Search Cached Songs" = "キャッシュした曲を検索";
+"No Songs Caching" = "キャッシュ中の曲はありません";
+"Cache a song, and it waits here." = "曲をキャッシュすると、ここに残ります。";
+"No Cached Playlists" = "キャッシュしたプレイリストはありません";
+"Cache an album or playlist from its page, and it waits here." = "アルバムやプレイリストのページでキャッシュすると、ここに残ります。";
 "Delete all cached songs?" = "キャッシュした曲をすべて削除しますか？";
 "%lld caching" = "%lld 曲をキャッシュ中";
 

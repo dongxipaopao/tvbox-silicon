@@ -927,6 +927,11 @@
 "Cached Songs" = "已缓存的歌曲";
 "No Cached Songs" = "没有已缓存的歌曲";
 "Cache a song, album or playlist from its menu to listen without a connection." = "在歌曲、专辑或歌单的菜单中选择“缓存”，没有网络时也能收听。";
+"Search Cached Songs" = "搜索已缓存的歌曲";
+"No Songs Caching" = "没有正在缓存的歌曲";
+"Cache a song, and it waits here." = "缓存一首歌曲，它就会留在这里。";
+"No Cached Playlists" = "还没有已缓存的歌单";
+"Cache an album or playlist from its page, and it waits here." = "在专辑或歌单的页面上选择“缓存”，它就会留在这里。";
 "Delete all cached songs?" = "删除所有已缓存的歌曲？";
 "%lld caching" = "%lld 首正在缓存";
 

@@ -8,87 +8,160 @@ struct MusicDownloadsView: View {
     /// Inside the Downloads page, which has its own title.
     var embedded = false
     @State private var confirmsDeleteAll = false
+    /// Narrows the Songs page; Play, Shuffle and Add to Up Next then take what shows.
+    @State private var filter = ""
+    /// The chip chosen: saved songs, the ones on their way, or the albums and playlists.
+    @State private var page = Page.songs
     private var library: MusicDownloadLibrary { .shared }
+
+    /// The page's three parts, saved songs first.
+    private enum Page: CaseIterable {
+        case songs, caching, playlists
+        var name: String {
+            switch self {
+            case .songs: L10n.text("Songs")
+            case .caching: L10n.text("Caching")
+            case .playlists: L10n.text("Playlists")
+            }
+        }
+    }
 
     /// Most recently saved first.
     private var saved: [MusicDownload] { library.completed.sorted { ($0.finished ?? $0.created) > ($1.finished ?? $1.created) } }
 
     var body: some View {
         let tracks = saved.map(\.track)
-        let page = list(tracks)
-            .screenBackdrop()
-            .musicPlayerInset()
-            #if os(tvOS)
-            .onPlayPauseCommand { store.music.toggle() }
-            #endif
-            .task { library.forgetMissing() }
-            #if os(macOS)
-            // Files may have been deleted or moved in Finder while the app was in the background.
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in library.forgetMissing() }
-            #endif
-            .confirmationDialog(L10n.text("Delete all cached songs?"), isPresented: $confirmsDeleteAll, titleVisibility: .visible) {
-                Button(L10n.text("Delete Cached Items"), role: .destructive) { library.remove(library.items.map(\.id)) }
-            }
-            #if DEBUG
-            // `-qaPlayDownloaded 1` plays the newest saved song as soon as there is one.
-            .task(id: tracks.first?.id) {
-                if UserDefaults.standard.bool(forKey: "qaPlayDownloaded"), store.music.track == nil, !tracks.isEmpty {
-                    store.music.play(MusicQueue(tracks: tracks, start: 0, source: Self.title))
+        let shown = filter.isEmpty ? tracks : tracks.filter { $0.matches(filter) }
+        let content = ScrollView {
+            LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
+                chips.padding(.bottom, 12)
+                switch page {
+                case .songs: songs(all: tracks, shown: shown)
+                case .caching: caching
+                case .playlists: playlists
                 }
             }
-            #endif
+            .glassRowInsets()
+            .pageContainer()
+        }
+        .screenBackdrop()
+        .musicPlayerInset()
+        #if os(tvOS)
+        .onPlayPauseCommand { store.music.toggle() }
+        #endif
+        .task { library.forgetMissing() }
+        #if os(macOS)
+        // Files may have been deleted or moved in Finder while the app was in the background.
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in library.forgetMissing() }
+        #endif
+        .confirmationDialog(L10n.text("Delete all cached songs?"), isPresented: $confirmsDeleteAll, titleVisibility: .visible) {
+            Button(L10n.text("Delete Cached Items"), role: .destructive) { library.remove(library.items.map(\.id)) }
+        }
+        #if DEBUG
+        // `-qaPlayDownloaded 1` plays the newest saved song as soon as there is one.
+        .task(id: tracks.first?.id) {
+            if UserDefaults.standard.bool(forKey: "qaPlayDownloaded"), store.music.track == nil, !tracks.isEmpty {
+                store.music.play(MusicQueue(tracks: tracks, start: 0, source: Self.title))
+            }
+        }
+        #endif
         if embedded {
-            page
+            content
         } else {
-            page.screenTitle(Self.title)
+            content.screenTitle(Self.title)
+                #if !os(tvOS)
+                // Not on Apple TV: the system search there takes the top of the page for its keyboard row.
+                .catalogSearchable(text: $filter, prompt: L10n.text("Search Cached Songs"), endsWhenIdle: true)
+                #endif
                 #if os(macOS)
                 .toolbar(removing: .title)
                 #endif
         }
     }
 
-    private func list(_ tracks: [MusicTrack]) -> some View {
-        let pending = library.pending
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
-                header(tracks).padding(.bottom, 20)
-                if library.items.isEmpty {
-                    EmptyResults(symbol: "arrow.down.circle", title: L10n.text("No Cached Songs"),
-                                 message: L10n.text("Cache a song, album or playlist from its menu to listen without a connection."))
-                }
-                if !pending.isEmpty {
-                    // Its own stack: a song that finishes moves to the list below under the same ID,
-                    // and in one lazy stack its old row stayed on screen in place of the new one.
-                    VStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
-                        // The buttons go under the title when a phone has no room beside it.
-                        ViewThatFits(in: .horizontal) {
-                            HStack(alignment: .center, spacing: 8) {
-                                SectionHeader(title: L10n.text("Caching"))
-                                Spacer(minLength: 8)
-                                MusicPendingActions(pending: pending)
-                            }
-                            VStack(alignment: .leading, spacing: 10) {
-                                SectionHeader(title: L10n.text("Caching"))
-                                MusicPendingActions(pending: pending)
-                            }
-                        }
-                        .padding(.bottom, 8)
-                        .tvFocusSection()
-                        ForEach(pending) { MusicPendingRow(item: $0) }
+    private var chips: some View {
+        ChipRow {
+            GlassGroup(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(Page.allCases, id: \.self) { item in
+                        Chip(title: item.name, selected: page == item) { page = item }
                     }
                 }
-                shelf(L10n.text("Playlists"), library.collections.filter { $0.collection.kind == .playlist })
-                shelf(L10n.text("Albums"), library.collections.filter { $0.collection.kind == .album })
-                if !saved.isEmpty {
-                    if !pending.isEmpty || !library.collections.isEmpty {
-                        SectionHeader(title: L10n.text(library.collections.isEmpty ? "Cached" : "Songs")).padding(.top, 24).padding(.bottom, 8)
+            }.padding(.vertical, 4)
+        }
+        .tvFocusSection()
+    }
+
+    /// The saved songs, as the Recently Played page lists its own: Play, Shuffle and Add to Up Next over the rows.
+    @ViewBuilder private func songs(all: [MusicTrack], shown: [MusicTrack]) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            #if os(macOS)
+            if !embedded { Text(Self.title).font(.largeTitle.weight(.bold)) }
+            #endif
+            Text([L10n.text("%lld songs", all.count), DownloadFormat.size(library.size)].joined(separator: " · "))
+                .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+            HStack(spacing: 10) {
+                Group {
+                    Button { store.music.play(MusicQueue(tracks: shown, start: 0, source: Self.title)) } label: {
+                        Label(L10n.text("Play"), systemImage: "play.fill")
                     }
-                    ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                        MusicTrackRow(track: track) { store.music.play(MusicQueue(tracks: tracks, start: index, source: Self.title)) }
+                    .controlButton(prominent: true)
+                    Button { store.music.play(MusicQueue.shuffled(shown, source: Self.title)) } label: {
+                        Label(L10n.text("Shuffle"), systemImage: "shuffle")
                     }
+                    .controlButton()
+                    Button { store.music.addToUpNext(shown) } label: {
+                        Label(L10n.text("Add to Up Next"), systemImage: "text.line.last.and.arrowtriangle.forward")
+                    }
+                    .controlButton()
+                }
+                .disabled(shown.isEmpty)
+                // In plain sight rather than in the toolbar: it also clears songs still on their way.
+                if !library.items.isEmpty {
+                    Button { confirmsDeleteAll = true } label: { Label(L10n.text("Delete Cached Items"), systemImage: "trash").labelStyle(.iconOnly) }
+                        .controlButton()
+                        .help(L10n.text("Delete Cached Items"))
                 }
             }
-            .pageContainer()
+            .fixedSize()
+            .tvFocusSection()
+        }
+        .padding(.bottom, 20)
+        if all.isEmpty {
+            EmptyResults(symbol: "arrow.down.circle", title: L10n.text("No Cached Songs"),
+                         message: L10n.text("Cache a song, album or playlist from its menu to listen without a connection."))
+        } else if shown.isEmpty {
+            EmptyResults(symbol: "magnifyingglass", title: L10n.text("No Matching Songs"))
+        }
+        ForEach(Array(shown.enumerated()), id: \.element.id) { index, track in
+            MusicTrackRow(track: track) { store.music.play(MusicQueue(tracks: shown, start: index, source: Self.title)) }
+        }
+    }
+
+    /// The songs on their way, with Pause All, Retry All and Cancel All.
+    @ViewBuilder private var caching: some View {
+        let pending = library.pending
+        if pending.isEmpty {
+            EmptyResults(symbol: "arrow.down.circle", title: L10n.text("No Songs Caching"),
+                         message: L10n.text("Cache a song, and it waits here."))
+        } else {
+            VStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
+                MusicPendingActions(pending: pending).padding(.bottom, 8).tvFocusSection()
+                ForEach(pending) { MusicPendingRow(item: $0) }
+            }
+        }
+    }
+
+    /// Albums and playlists downloaded from their pages; each opens its saved songs.
+    @ViewBuilder private var playlists: some View {
+        let lists = library.collections.filter { $0.collection.kind == .playlist }
+        let albums = library.collections.filter { $0.collection.kind == .album }
+        if lists.isEmpty && albums.isEmpty {
+            EmptyResults(symbol: "music.note.list", title: L10n.text("No Cached Playlists"),
+                         message: L10n.text("Cache an album or playlist from its page, and it waits here."))
+        } else {
+            shelf(L10n.text("Playlists"), lists)
+            shelf(L10n.text("Albums"), albums)
         }
     }
 
@@ -123,37 +196,6 @@ struct MusicDownloadsView: View {
             }
             .padding(.top, 24)
             #endif
-        }
-    }
-
-    private func header(_ tracks: [MusicTrack]) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            #if os(macOS)
-            if !embedded { Text(Self.title).font(.largeTitle.weight(.bold)) }
-            #endif
-            Text([L10n.text("%lld songs", tracks.count), DownloadFormat.size(library.size)].joined(separator: " · "))
-                .font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-            HStack(spacing: 10) {
-                Group {
-                    Button { store.music.play(MusicQueue(tracks: tracks, start: 0, source: Self.title)) } label: {
-                        Label(L10n.text("Play"), systemImage: "play.fill")
-                    }
-                    .controlButton(prominent: true)
-                    Button { store.music.play(MusicQueue.shuffled(tracks, source: Self.title)) } label: {
-                        Label(L10n.text("Shuffle"), systemImage: "shuffle")
-                    }
-                    .controlButton()
-                }
-                .disabled(tracks.isEmpty)
-                // In plain sight rather than in the toolbar: it also clears songs still on their way.
-                if !library.items.isEmpty {
-                    Button { confirmsDeleteAll = true } label: { Label(L10n.text("Delete Cached Items"), systemImage: "trash").labelStyle(.iconOnly) }
-                        .controlButton()
-                        .help(L10n.text("Delete Cached Items"))
-                }
-            }
-            .fixedSize()
-            .tvFocusSection()
         }
     }
 }
