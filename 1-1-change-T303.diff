@@ -1,0 +1,17 @@
+diff --git a/TopShelf/TopShelfProvider.swift b/TopShelf/TopShelfProvider.swift
+index 8468d4a0..1c55a45a 100644
+--- a/TopShelf/TopShelfProvider.swift
++++ b/TopShelf/TopShelfProvider.swift
+@@ -10,10 +10,10 @@ final class TopShelfProvider: TVTopShelfContentProvider {
+     private static let endpoint = URL(string: "https://yingxia-tmdb.getmegaportal.com/v1/catalog")!
+ 
+     override func loadTopShelfContent(completionHandler: @escaping @Sendable ((any TVTopShelfContent)?) -> Void) {
+-        Task { completionHandler(await content()) }
++        Task { completionHandler(await Self.content()) }
+     }
+ 
+-    private func content() async -> (any TVTopShelfContent)? {
++    private static func content() async -> (any TVTopShelfContent)? {
+         // The featured charts first, trending as the carousel's fallback, like Discover's own (#631).
+         for feed in ["featured", "trending"] {
+             let entries = ((try? await Self.items(feed)) ?? []).filter { $0.backdrop != nil }.prefix(10).map(Self.entry)
