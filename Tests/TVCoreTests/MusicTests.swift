@@ -802,28 +802,33 @@ private struct FakeCatalog: MusicCatalogSource {
     #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.noResource, retries: 0, now: now) == nil)
 }
 
-@Test func downloadChannelsRotateSoAPlaylistSpreadsItsRequests() {
-    let one = MusicCandidate(platform: .netease, songID: "1", provider: MusicProviderID(rawValue: "netease"))
-    let two = MusicCandidate(platform: .qq, songID: "2", provider: MusicProviderID(rawValue: "qq"))
-    let three = MusicCandidate(platform: .kuwo, songID: "3", provider: MusicProviderID(rawValue: "kuwo"))
-    // Each song starts one channel later; the order itself and a single channel are kept.
-    #expect(MusicResolver.rotated([one, two, three], by: 1).map(\.songID) == ["2", "3", "1"])
-    #expect(MusicResolver.rotated([one, two, three], by: 2).map(\.songID) == ["3", "1", "2"])
-    #expect(MusicResolver.rotated([one, two, three], by: 3).map(\.songID) == ["1", "2", "3"])
-    #expect(MusicResolver.rotated([one], by: 5).map(\.songID) == ["1"])
-    #expect(MusicResolver.rotated([], by: 2).isEmpty)
+@Test func cachingSharesTheChannelsEvenlyWithoutPriority() {
+    let netease = MusicCandidate(platform: .netease, songID: "1", provider: MusicProviderID(rawValue: "netease"))
+    let qq = MusicCandidate(platform: .qq, songID: "2", provider: MusicProviderID(rawValue: "qq"))
+    let kuwo = MusicCandidate(platform: .kuwo, songID: "3", provider: MusicProviderID(rawValue: "kuwo"))
+    let all = [netease, qq, kuwo]
+    // One lane each: a channel already running a download is left to it, the others run in parallel.
+    #expect(MusicDownloadLibrary.pickChannel(candidates: all, loads: [:], cooled: [:]) == netease)
+    #expect(MusicDownloadLibrary.pickChannel(candidates: all, loads: ["netease": 1], cooled: [:]) == qq)
+    #expect(MusicDownloadLibrary.pickChannel(candidates: all, loads: ["netease": 1, "qq": 1], cooled: [:]) == kuwo)
+    // A rate-limited channel's songs go to the others until its pause ends; all pausing, nothing starts.
+    let soon = Date().addingTimeInterval(60)
+    #expect(MusicDownloadLibrary.pickChannel(candidates: all, loads: ["netease": 1], cooled: ["qq": soon]) == kuwo)
+    #expect(MusicDownloadLibrary.pickChannel(candidates: all, loads: [:], cooled: ["netease": soon, "qq": soon, "kuwo": soon]) == nil)
 }
 
-@Test func downloadStartsArePacedWithJitter() {
-    // Two to six seconds between one download starting and the next; the jitter's ends clamp.
-    #expect(MusicDownloadLibrary.startGap(0) == 2)
-    #expect(MusicDownloadLibrary.startGap(0.5) == 4)
-    #expect(MusicDownloadLibrary.startGap(1) == 6)
-    #expect(MusicDownloadLibrary.startGap(-1) == 2 && MusicDownloadLibrary.startGap(2) == 6)
-    for _ in 0..<20 {
-        let gap = MusicDownloadLibrary.startGap()
-        #expect(gap >= 2 && gap <= 6)
-    }
+@Test func aChannelPacesItsOwnRequests() async throws {
+    // Two to six seconds between two requests to one service; the jitter's ends clamp.
+    #expect(MusicHealth.pacingGap(0) == 2)
+    #expect(MusicHealth.pacingGap(0.5) == 4)
+    #expect(MusicHealth.pacingGap(1) == 6)
+    #expect(MusicHealth.pacingGap(-1) == 2 && MusicHealth.pacingGap(2) == 6)
+    // The second ask of the same service waits out the gap; a service without a budget never waits.
+    let health = MusicHealth(file: nil)
+    try await health.admit("gdstudio")
+    let start = Date()
+    try await health.admit("gdstudio")
+    #expect(Date().timeIntervalSince(start) >= 2)
 }
 
 @Test func lxFallbackStaysWithinAScriptBeforeTheNext() async throws {

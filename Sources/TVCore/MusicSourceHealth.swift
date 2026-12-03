@@ -89,18 +89,28 @@ public actor MusicHealth {
         scheduleSave()
     }
 
-    /// Takes one request from a service's budget, or throws `rateLimited` with when the oldest
-    /// request in the window leaves it. Counted before sending, so a burst cannot overshoot.
-    public func admit(_ service: String, now: Date = Date()) throws(MusicProviderError) {
+    /// Between two requests to one service: two to six seconds, jittered (`random` in [0, 1]), so batch
+    /// work such as caching a playlist does not knock in the machine-steady rhythm risk control looks for.
+    static func pacingGap(_ random: Double = Double.random(in: 0..<1)) -> TimeInterval {
+        2 + 4 * min(max(random, 0), 1)
+    }
+
+    /// Waits until the service may be asked again — one request per few jittered seconds, within its
+    /// window budget — then counts this one. Different services are independent: they run in parallel.
+    /// The slot is stamped before waiting, so a burst of callers queues behind it instead of overshooting.
+    public func admit(_ service: String, now: Date = Date()) async throws(MusicProviderError) {
         guard let limit = Self.budget(service) else { return }
-        var recent = (requests[service] ?? []).filter { now.timeIntervalSince($0) < Self.window }
+        let slot = max((requests[service]?.last ?? .distantPast).addingTimeInterval(Self.pacingGap()), now)
+        var recent = (requests[service] ?? []).filter { slot.timeIntervalSince($0) < Self.window }
         guard recent.count < limit else {
             requests[service] = recent
             throw .rateLimited(until: recent.min().map { $0.addingTimeInterval(Self.window) })
         }
-        recent.append(now)
+        recent.append(slot)
         requests[service] = recent
         scheduleSave()
+        let wait = slot.timeIntervalSinceNow
+        if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
     }
 
     /// Requests left in a service's window, for diagnostics.

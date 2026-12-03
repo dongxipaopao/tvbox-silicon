@@ -47,15 +47,11 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
 @MainActor @Observable public final class MusicDownloadLibrary {
     public static let shared = MusicDownloadLibrary()
     /// A song is one file, so a couple at a time is enough to keep the connection busy.
-    static let simultaneous = 2
+    /// Every channel gets one lane of its own; this caps the total.
+    static let simultaneous = 4
 
     /// How often one song waits out a channel's rate limit before it fails like any other error.
     static let limitRetriesAllowed = 5
-
-    /// Between one download starting and the next: two to six seconds, jittered (`random` in [0, 1]).
-    static func startGap(_ random: Double = Double.random(in: 0..<1)) -> TimeInterval {
-        2 + 4 * min(max(random, 0), 1)
-    }
 
     /// When a failed download may run again: only a rate limit waits — as long as the channel said, a
     /// minute when it did not — and only a few times per song; anything else fails at once.
@@ -72,17 +68,11 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
     @ObservationIgnored private var running: [String: (run: UUID, task: Task<Void, Never>, meter: DownloadMeter)] = [:]
     @ObservationIgnored private var ticker: Task<Void, Never>?
     @ObservationIgnored private var savedAt = Date.distantPast
-    /// A channel asked for a pause (429): nothing new starts until it ends. Per-song rate-limit retries.
-    @ObservationIgnored private var limitedUntil: Date?
+    /// A channel that asked for a pause (429) is skipped until the pause ends, its songs handed to the
+    /// other channels; per-song rate-limit retries.
+    @ObservationIgnored private var limitedUntilByProvider: [String: Date] = [:]
     @ObservationIgnored private var limitedTimer: Task<Void, Never>?
     @ObservationIgnored private var limitRetries: [String: Int] = [:]
-    /// Each song starts one channel later than the last: a playlist's requests spread over the channels
-    /// instead of all asking the favourite first (#1385).
-    @ObservationIgnored private var rotation = 0
-    /// Starts are paced a few seconds apart, jittered, so a playlist's requests do not land on a channel
-    /// in the machine-steady rhythm its risk control looks for.
-    @ObservationIgnored private var lastStartedAt: Date?
-    @ObservationIgnored private var pacingTimer: Task<Void, Never>?
     /// Called each time a download starts running. The iOS app uses it to keep downloads going in the background.
     @ObservationIgnored public var onStart: (@MainActor () -> Void)?
 
@@ -212,36 +202,42 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
     }
     public func wake() { schedule() }
 
+    /// Running downloads per channel, for sharing the next song out evenly.
+    private func runningLoads() -> [String: Int] {
+        var loads: [String: Int] = [:]
+        for id in running.keys {
+            if let provider = item(id: id)?.candidate?.provider.rawValue { loads[provider, default: 0] += 1 }
+        }
+        return loads
+    }
+
+    /// Even shares, not priority: a channel already running a download is left to it (one lane each), a
+    /// channel pausing for a rate limit is skipped until the pause ends, and ties take the first channel.
+    static func pickChannel(candidates: [MusicCandidate], loads: [String: Int], cooled: [String: Date], now: Date = Date()) -> MusicCandidate? {
+        candidates
+            .filter { (loads[$0.provider.rawValue] ?? 0) == 0 && (cooled[$0.provider.rawValue] ?? .distantPast) <= now }
+            .min { (loads[$0.provider.rawValue] ?? 0) < (loads[$1.provider.rawValue] ?? 0) }
+    }
+
     private func schedule() {
-        if let until = limitedUntil, until > Date() {
-            // A channel is being given the pause it asked for; the queue runs again when it ends.
+        let now = Date()
+        for item in items where item.status == .queued {
+            guard running.count < Self.simultaneous else { break }
+            // Caching shares the channels evenly instead of walking the playback priority: the freest
+            // channel that is not pausing takes the song, one running download per channel.
+            let candidates = MusicResolver(preferences: MusicPreferences.load()).candidates(for: item.track)
+            guard let pick = Self.pickChannel(candidates: candidates, loads: runningLoads(), cooled: limitedUntilByProvider, now: now) else { continue }
+            start(item.id, prefer: pick)
+        }
+        // A song whose channels are all pausing waits here; the queue runs again when the earliest pause ends.
+        if items.contains(where: { $0.status == .queued }), let soonest = limitedUntilByProvider.values.filter({ $0 > now }).min() {
             limitedTimer?.cancel()
             limitedTimer = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(until.timeIntervalSinceNow + 1))
+                try? await Task.sleep(for: .seconds(soonest.timeIntervalSinceNow + 1))
                 guard !Task.isCancelled else { return }
-                self?.limitedUntil = nil
                 self?.schedule()
             }
-            return
         }
-        guard let next = items.first(where: { $0.status == .queued }), running.count < Self.simultaneous else { return }
-        // One start at a time, a jittered few seconds after the last: the timer re-enters here when it is
-        // time, so concurrency still builds to `simultaneous`, just never as a burst.
-        if let last = lastStartedAt {
-            let earliest = last.addingTimeInterval(Self.startGap())
-            if earliest > Date() {
-                pacingTimer?.cancel()
-                pacingTimer = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(earliest.timeIntervalSinceNow))
-                    guard !Task.isCancelled else { return }
-                    self?.schedule()
-                }
-                return
-            }
-        }
-        lastStartedAt = Date()
-        start(next.id)
-        schedule()
         if running.isEmpty { ticker?.cancel(); ticker = nil }
         else if ticker == nil {
             ticker = Task { [weak self] in
@@ -253,13 +249,14 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
         }
     }
 
-    private func start(_ id: String) {
+    private func start(_ id: String, prefer: MusicCandidate) {
         guard let track = item(id: id)?.track else { return }
         let run = UUID(), meter = DownloadMeter(), folder = folder(id)
-        update(id) { $0.status = .downloading; $0.failure = nil }
+        // The picked channel is stamped at once: it counts as this song's lane while the address resolves.
+        update(id) { $0.status = .downloading; $0.failure = nil; $0.candidate = prefer }
         let transfer = Transfer(folder: folder, meter: meter, session: session, resolve: { [weak self] in
             guard let self else { throw CancellationError() }
-            return try await self.resolve(id, run: run)
+            return try await self.resolve(id, run: run, prefer: prefer.provider)
         }, note: { [weak self] note in
             await self?.apply(note, to: id, run: run)
         })
@@ -281,7 +278,8 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
                 // itself, instead of failing every song of a playlist against it one by one.
                 if let wait = Self.rateLimitWait(error, retries: self?.limitRetries[id] ?? 0) {
                     self?.limitRetries[id, default: 0] += 1
-                    if self?.limitedUntil.map({ wait > $0 }) ?? true { self?.limitedUntil = wait }
+                    let provider = self?.item(id: id)?.candidate?.provider.rawValue ?? ""
+                    if self?.limitedUntilByProvider[provider].map({ wait > $0 }) ?? true { self?.limitedUntilByProvider[provider] = wait }
                     Diagnostics.shared.record(.info, "music", "download waits out a rate limit")
                     self?.finish(id, run: run) { $0.status = .queued; $0.failure = MusicProviderError(error).errorDescription }
                     return
@@ -297,11 +295,10 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
 
     /// Finds the song's channel now, as playing it would, and remembers which it was. The
     /// transfer asks again when the address expires.
-    private func resolve(_ id: String, run: UUID) async throws -> Channel {
+    private func resolve(_ id: String, run: UUID, prefer: MusicProviderID) async throws -> Channel {
         guard let track = item(id: id)?.track else { throw CancellationError() }
         let preferences = MusicPreferences.load()
-        let turn = rotation; rotation += 1
-        let selection = try await MusicResolver(preferences: preferences).select(track, preference: preferences.quality, rotate: turn)
+        let selection = try await MusicResolver(preferences: preferences).select(track, preference: preferences.quality, prefer: prefer)
         guard running[id]?.run == run else { throw CancellationError() }
         update(id) { $0.candidate = selection.candidate; $0.probe = selection.probe }
         Diagnostics.shared.record(.info, "music", "download \(selection.candidate.provider.rawValue) \(selection.probe.format.label)")
