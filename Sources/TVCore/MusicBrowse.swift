@@ -84,7 +84,8 @@ public enum MusicBrowse {
     }
 
     public nonisolated static func defaultSources(transport: MusicTransport = URLSessionMusicTransport()) -> [any MusicBrowseSource] {
-        [QQMusicCatalog(transport: transport), NeteaseMusicCatalog(transport: transport)]
+        // The imported music extensions' lists come after the built-in catalogs' shelves.
+        [QQMusicCatalog(transport: transport), NeteaseMusicCatalog(transport: transport), MusicExtensionCatalog()]
     }
 
     /// Fetches what is missing or stale; `refresh` fetches everything again. Shelves already shown stay

@@ -194,6 +194,11 @@ private func library() throws -> (MusicExtensionLibrary, URL) {
     #expect(model.sections.isEmpty)
 }
 
+@Test func homeBrowseSourcesIncludeTheExtensions() {
+    // The home page asks its default sources; an imported extension's lists were missing from them.
+    #expect(MusicBrowseModel.defaultSources().contains { $0 is MusicExtensionCatalog })
+}
+
 @Test func musicExtensionAddedAgainKeepsOneEntry() async throws {
     let (library, folder) = try library()
     defer { try? FileManager.default.removeItem(at: folder) }
