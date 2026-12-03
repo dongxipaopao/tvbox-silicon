@@ -484,7 +484,9 @@ typealias MusicTrack = TVCore.MusicTrack
         Diagnostics.shared.record(.info, "music", "play \(track.ids.keys.map(\.rawValue).sorted().joined(separator: "+")) preference=\(preference.rawValue)")
         task = Task {
             do {
-                let selection = try await resolver.select(track, preference: preference, cache: cache)
+                let selection = try await MusicPacing.$foreground.withValue(true) {
+                    try await resolver.select(track, preference: preference, cache: cache)
+                }
                 guard self.generation == run else { return }
                 self.attempts = selection.attempts
                 // A saved position only applies to a stream as long as the song, well before its end.

@@ -81,3 +81,12 @@ private func candidate(_ provider: String, _ song: String) -> MusicCandidate {
     #expect(MusicDownloadLibrary.rateLimitWait(limited, retries: MusicDownloadLibrary.limitRetriesAllowed, now: now) == nil)
     #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.timeout, retries: 0, now: now) == nil)
 }
+
+@Test func aRequestTheListenerWaitsOnSkipsTheGap() async throws {
+    let health = MusicHealth(file: nil)
+    try await health.admit("gdstudio")
+    let start = Date()
+    try await MusicPacing.$foreground.withValue(true) { try await health.admit("gdstudio") }
+    #expect(Date().timeIntervalSince(start) < 1)
+    #expect(await health.remaining("gdstudio") == 48)
+}

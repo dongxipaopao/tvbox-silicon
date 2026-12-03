@@ -5,6 +5,12 @@ import Foundation
 /// starting at a minute; a song a channel simply lacks, the viewer cancelling, or this device
 /// being offline never count. Also keeps each service's request budget (GD Studio allows 50
 /// requests per 5 minutes) across search and resolution.
+/// Whether the request being made is one the listener waits for. Task-local, so it follows the work into the
+/// resolver's child tasks without threading a flag through every provider.
+public enum MusicPacing {
+    @TaskLocal public static var foreground = false
+}
+
 public actor MusicHealth {
     public static let shared = MusicHealth(file: URL.cachesDirectory.appending(path: "music-health.json"))
 
@@ -100,7 +106,10 @@ public actor MusicHealth {
     /// The slot is stamped before waiting, so a burst of callers queues behind it instead of overshooting.
     public func admit(_ service: String, now: Date = Date()) async throws(MusicProviderError) {
         guard let limit = Self.budget(service) else { return }
-        let slot = max((requests[service]?.last ?? .distantPast).addingTimeInterval(Self.pacingGap()), now)
+        // Something the listener is waiting on (starting a song, a search) takes its slot at once: only batch
+        // work such as caching a playlist keeps the jittered gap. The request still counts against the budget.
+        let gap = MusicPacing.foreground ? 0 : Self.pacingGap()
+        let slot = max((requests[service]?.last ?? .distantPast).addingTimeInterval(gap), now)
         var recent = (requests[service] ?? []).filter { slot.timeIntervalSince($0) < Self.window }
         guard recent.count < limit else {
             requests[service] = recent

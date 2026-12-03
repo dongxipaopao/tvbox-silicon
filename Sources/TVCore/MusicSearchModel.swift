@@ -206,6 +206,7 @@ public struct MusicArtistHit: Identifiable, Hashable, Sendable {
         await withTaskGroup(of: (MusicPlatform, Result<[MusicTrack], MusicProviderError>).self) { group in
             for catalog in activeCatalogs {
                 group.addTask {
+                    await MusicPacing.$foreground.withValue(true) { () async -> (MusicPlatform, Result<[MusicTrack], MusicProviderError>) in
                     do {
                         let first = try await catalog.search(query, page: 1)
                         // An artist's songs, or songs a filter narrows, fill more than one page: the second comes too, when there is one.
@@ -213,6 +214,7 @@ public struct MusicArtistHit: Identifiable, Hashable, Sendable {
                         return (catalog.platform, .success(first + second))
                     }
                     catch { return (catalog.platform, .failure(MusicProviderError(error))) }
+                    }
                 }
             }
             for await (platform, result) in group {
