@@ -439,6 +439,7 @@ struct FileRowLabel: View {
     var chevron = false
     /// A media server's poster, in place of the symbol's tile.
     var artwork: URL? = nil
+    @AppStorage(MediaBadgeSetting.key) private var showsMediaBadges = true
     #if os(tvOS)
     private let tile: CGFloat = 56, glyph: CGFloat = 26, titleFont = Font.system(size: 29, weight: .medium), detailFont = Font.system(size: 23)
     #elseif os(macOS)
@@ -462,7 +463,15 @@ struct FileRowLabel: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(titleFont).foregroundStyle(.primary).lineLimit(2).multilineTextAlignment(.leading)
-                if !subtitle.isEmpty { Text(subtitle).font(detailFont).foregroundStyle(.secondary).lineLimit(1) }
+                let badges = showsMediaBadges ? MediaTags(title).badges : []
+                if !badges.isEmpty {
+                    // The date and size keep their room; the badges give way from the end.
+                    HStack(spacing: 6) {
+                        MediaBadgeRow(badges: badges, size: MediaBadgeMetrics.row)
+                        if !subtitle.isEmpty { Text(subtitle).font(detailFont).lineLimit(1).fixedSize() }
+                    }
+                    .foregroundStyle(.secondary)
+                } else if !subtitle.isEmpty { Text(subtitle).font(detailFont).foregroundStyle(.secondary).lineLimit(1) }
             }
             Spacer(minLength: 8)
             #if !os(iOS)
