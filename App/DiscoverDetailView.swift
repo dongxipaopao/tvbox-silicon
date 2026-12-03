@@ -642,7 +642,8 @@ struct DiscoverDetailView: View {
 
 @MainActor @Observable private final class DiscoverDetailModel {
     var details: TMDBMatch.Details?
-    /// The trailer the page offers: Douban's when Douban has one, else the catalog's (IMDb's).
+    /// The trailer the page offers: Douban's when Douban has one, else a Bilibili one, else the
+    /// catalog's (IMDb's) when it resolves.
     var trailer: TMDBMatch.Trailer?
     var paint: DiscoverPaint?
     var loading = true

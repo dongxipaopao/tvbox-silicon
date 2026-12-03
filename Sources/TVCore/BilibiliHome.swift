@@ -101,4 +101,28 @@ public enum BilibiliHome {
         return Channel(name: name.isEmpty ? title : name, group: L10n.text("Bilibili"), url: url, headers: Bilibili.mediaHeaders,
                        bilibiliPart: BilibiliAPI.Part(address: "\(aid)_\(cid)"))
     }
+
+    /// A work's trailer someone posted, searched by name and played through the same stream API as the
+    /// section. Free and reachable where Douban has no trailer and IMDb is blocked. Nil when the search
+    /// or Bilibili's risk control refuses.
+    public static func trailer(keyword: String) async -> Channel? {
+        let keyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !keyword.isEmpty else { return nil }
+        guard let reply = try? await BilibiliAPI.get("https://api.bilibili.com/x/web-interface/wbi/search/type",
+                                                     signed: ["search_type": "video", "keyword": keyword, "page": "1"]),
+              let bvid = trailerBVID(reply["data"]?.object?["result"]?.array ?? []) else { return nil }
+        return try? await channel(bvid: bvid, title: "")
+    }
+
+    /// The search result most likely to be the trailer: the first video whose title says so, else the
+    /// first video at all (the keyword already names it).
+    static func trailerBVID(_ results: [JSONValue]) -> String? {
+        let videos = results.compactMap { $0.object }.filter { !($0["bvid"]?.string ?? "").isEmpty }
+        let named = videos.filter { item in
+            // Search results highlight the keyword with <em> tags; plain strips them first.
+            let title = HTMLText.plain(item["title"]?.string ?? "")
+            return title.contains("预告") || title.localizedCaseInsensitiveContains("trailer") || title.localizedCaseInsensitiveContains("teaser")
+        }
+        return (named.first ?? videos.first)?["bvid"]?.string
+    }
 }

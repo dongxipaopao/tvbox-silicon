@@ -22,21 +22,37 @@ actor DiscoverTrailerResolver {
         return value
     }
 
-    /// The trailer a page offers: Douban's when Douban has one for the work, else the catalog's
-    /// (IMDb's). The Douban address is read here and cached, so the button only shows when a
-    /// trailer really plays, and pressing it starts from the warm cache.
+    /// The trailer a page offers: Douban's when Douban has one for the work, else one posted to
+    /// Bilibili, else the catalog's (IMDb's). Each address is read here and cached, so the button
+    /// only shows when a trailer really plays, and pressing it starts from the warm cache. Douban
+    /// and Bilibili answer where IMDb and YouTube are blocked; IMDb stays last for networks that
+    /// reach it.
     func preferredTrailer(for details: TMDBMatch.Details) async -> TMDBMatch.Trailer? {
-        if let id = await DoubanRating.trailerID(tmdbID: details.id, mediaType: details.mediaType) {
+        let titles = [details.name, details.originalName].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        if let id = await DoubanRating.trailerID(tmdbID: details.id, mediaType: details.mediaType, titles: titles, year: details.year) {
             let trailer = TMDBMatch.Trailer(site: "Douban", key: "\(details.mediaType.rawValue)/\(id)")
             if await resolve(trailer) != nil { return trailer }
         }
-        return details.trailer
+        for title in titles {
+            let trailer = TMDBMatch.Trailer(site: "Bilibili", key: title + " 预告片")
+            if await resolve(trailer) != nil { return trailer }
+        }
+        if let trailer = details.trailer, await resolve(trailer) != nil { return trailer }
+        return nil
     }
 
     private func load(_ trailer: TMDBMatch.Trailer) async -> Stream? {
         if trailer.site == "IMDb" { return await imdb(trailer.key) }
         if trailer.site == "Douban" { return await douban(trailer.key) }
+        if trailer.site == "Bilibili" { return await bilibili(trailer.key) }
         return nil
+    }
+
+    /// A trailer posted to Bilibili, keyed by the search words (the work's name plus 预告片).
+    private func bilibili(_ key: String) async -> Stream? {
+        guard let channel = await BilibiliHome.trailer(keyword: key), channel.url.scheme == "https" else { return nil }
+        return Stream(url: channel.url, headers: channel.headers)
     }
 
     /// A Douban trailer's MP4: the mobile detail API lists them with expiring addresses, read

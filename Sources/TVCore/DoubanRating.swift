@@ -31,10 +31,15 @@ public enum DoubanRating {
         }
     }
 
-    /// The Douban id for a TMDB title, or nil when Wikidata doesn't link one. Used by the
-    /// trailer lookup, which then asks Douban's mobile API whether it lists a trailer.
-    public static func trailerID(tmdbID: Int, mediaType: TMDBMatch.MediaType, session: URLSession = .shared) async -> String? {
-        try? await doubanID(tmdbID: tmdbID, mediaType: mediaType, session: session)
+    /// The Douban id for a TMDB title, used by the trailer lookup, which then asks Douban's mobile API
+    /// whether it lists a trailer. Douban's own suggest search answers first: it is reachable where
+    /// Wikidata, the fallback that links TMDB's id and Douban's, is blocked. Each of `titles` (a work's
+    /// name in every language the page has) is tried in turn.
+    public static func trailerID(tmdbID: Int, mediaType: TMDBMatch.MediaType, titles: [String] = [], year: Int? = nil, session: URLSession = .shared) async -> String? {
+        for title in titles {
+            if let id = try? await suggestID(title: title, year: year, session: session) { return id }
+        }
+        return try? await doubanID(tmdbID: tmdbID, mediaType: mediaType, session: session)
     }
 
     static func doubanID(tmdbID: Int, mediaType: TMDBMatch.MediaType, session: URLSession) async throws -> String? {
@@ -48,6 +53,44 @@ public enum DoubanRating {
         let (data, response) = try await session.data(for: request)
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw TVError.http((response as? HTTPURLResponse)?.statusCode ?? 0) }
         return parseID(data)
+    }
+
+    /// Douban's suggest search, the one its movie site's search box uses: free, unsigned, and reachable
+    /// where Wikidata is blocked. Series appear season by season ("怪奇物语 第一季"), so a name matches
+    /// by prefix and the year, when known, picks the right one.
+    static func suggestID(title: String, year: Int?, session: URLSession) async throws -> String? {
+        let wanted = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return nil }
+        var parts = URLComponents(string: "https://movie.douban.com/j/subject_suggest")!
+        parts.queryItems = [URLQueryItem(name: "q", value: wanted)]
+        var request = URLRequest(url: parts.url!, timeoutInterval: 15)
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        let (data, response) = try await session.data(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw TVError.http((response as? HTTPURLResponse)?.statusCode ?? 0) }
+        return parseSuggest(data, title: wanted, year: year)
+    }
+
+    static func parseSuggest(_ data: Data, title: String, year: Int?) -> String? {
+        guard let rows = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return nil }
+        let wanted = simplify(title)
+        guard !wanted.isEmpty else { return nil }
+        struct Subject { let id: String; let names: [String]; let year: Int? }
+        let subjects: [Subject] = rows.compactMap { row in
+            // "movie" covers series too; the other types name people and awards, which hold no trailer.
+            guard row["type"] as? String == "movie", let id = row["id"] as? String, !id.isEmpty, id.allSatisfy(\.isNumber) else { return nil }
+            let names = [row["title"] as? String, row["sub_title"] as? String].compactMap { $0 }.map(simplify).filter { !$0.isEmpty }
+            return Subject(id: id, names: names, year: (row["year"] as? String).flatMap(Int.init))
+        }
+        func named(_ subject: Subject) -> Bool {
+            subject.names.contains { $0 == wanted || $0.hasPrefix(wanted) || wanted.hasPrefix($0) }
+        }
+        if let year, let match = subjects.first(where: { named($0) && $0.year.map { abs($0 - year) <= 1 } == true }) { return match.id }
+        return subjects.first(where: named)?.id
+    }
+
+    /// Letters and digits only, lowercase: spacing and punctuation differences don't lose a match.
+    static func simplify(_ value: String) -> String {
+        String(value.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
     }
 
     static func parseID(_ data: Data) -> String? {

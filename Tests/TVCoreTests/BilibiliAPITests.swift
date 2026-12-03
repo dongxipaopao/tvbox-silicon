@@ -93,6 +93,15 @@ import Testing
 }
 
 @Suite struct BilibiliHomePagingTests {
+    // The trailer search prefers a result whose title says trailer/teaser over the first result at all.
+    @Test func trailerSearchPicksTheResultNamedTrailer() throws {
+        let json = #"[{"bvid":"BV1other","title":"流浪地球 幕后花絮"},{"bvid":"BV1trailer","title":"《流浪地球》<em>预告</em>片"}]"#
+        let results = try JSONDecoder().decode([JSONValue].self, from: Data(json.utf8))
+        #expect(BilibiliHome.trailerBVID(results) == "BV1trailer")
+        #expect(BilibiliHome.trailerBVID([results[0]]) == "BV1other")
+        #expect(BilibiliHome.trailerBVID([]) == nil)
+    }
+
     @Test func subscriptionUsesAdvancingOpaqueCursor() {
         #expect(BilibiliHome.subscriptionCursor(["has_more": .bool(true), "offset": .string("opaque-123")], previous: nil) == "opaque-123")
         #expect(BilibiliHome.subscriptionCursor(["has_more": .bool(true), "offset": .string("opaque-123")], previous: "opaque-123") == nil)
