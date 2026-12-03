@@ -18,8 +18,13 @@ import TVCore
     #endif
     #if os(iOS) || os(macOS)
     /// A link or an opened file that asks to add a subscription, waiting for the viewer to agree (#167, #983).
-    /// Apple TV opens no links or files.
+    /// Apple TV opens no such links or files.
     @State private var subscriptionRequest: SubscriptionImportRequest?
+    #endif
+    #if os(tvOS)
+    /// A Top Shelf pick: open its detail the way Discover does (TMDBCatalog.Item's the detail's input, and
+    /// TVTopShelfCarouselItem's identifier alone couldn't rebuild one, so the link carries its fields).
+    @State private var shelfItem: TMDBCatalog.Item?
     #endif
     init() {
         #if os(macOS)
@@ -116,6 +121,13 @@ import TVCore
                 .sheet(item: $subscriptionRequest) { SubscriptionImportView(request: $0) }
                 // Without this, every link opened a second main window, and the sheet showed in both.
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+                #else
+                // Top Shelf: open the picked title's detail full-screen (#631's carousel).
+                .onOpenURL { if let item = TopShelfLink.fields($0)?.catalogItem() { shelfItem = item } }
+                .fullScreenCover(item: $shelfItem) { item in
+                    NavigationStack { DiscoverDetailView(item: item).routeDestinations() }
+                        .onExitCommand { shelfItem = nil }
+                }
                 #endif
                 // A launch that ends while active, without passing through here, crashed or was ended.
                 .onChange(of: scenePhase, initial: true) { _, phase in ErrorReports.shared.onScreen(phase == .active) }
