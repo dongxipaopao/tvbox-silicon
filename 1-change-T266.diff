@@ -1,0 +1,314 @@
+diff --git a/App/TVBoxApp.swift b/App/TVBoxApp.swift
+index 5b1f881e..5468aff6 100644
+--- a/App/TVBoxApp.swift
++++ b/App/TVBoxApp.swift
+@@ -18,9 +18,14 @@ import TVCore
+     #endif
+     #if os(iOS) || os(macOS)
+     /// A link or an opened file that asks to add a subscription, waiting for the viewer to agree (#167, #983).
+-    /// Apple TV opens no links or files.
++    /// Apple TV opens no such links or files.
+     @State private var subscriptionRequest: SubscriptionImportRequest?
+     #endif
++    #if os(tvOS)
++    /// A Top Shelf pick: open its detail the way Discover does (TMDBCatalog.Item's the detail's input, and
++    /// TVTopShelfCarouselItem's identifier alone couldn't rebuild one, so the link carries its fields).
++    @State private var shelfItem: TMDBCatalog.Item?
++    #endif
+     init() {
+         #if os(macOS)
+         // Use thin overlay scrollers app-wide. With "Show scroll bars: Always" or a mouse attached,
+@@ -116,6 +121,13 @@ import TVCore
+                 .sheet(item: $subscriptionRequest) { SubscriptionImportView(request: $0) }
+                 // Without this, every link opened a second main window, and the sheet showed in both.
+                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
++                #else
++                // Top Shelf: open the picked title's detail full-screen (#631's carousel).
++                .onOpenURL { if let item = TopShelfLink.fields($0)?.catalogItem() { shelfItem = item } }
++                .fullScreenCover(item: $shelfItem) { item in
++                    NavigationStack { DiscoverDetailView(item: item).routeDestinations() }
++                        .onExitCommand { shelfItem = nil }
++                }
+                 #endif
+                 // A launch that ends while active, without passing through here, crashed or was ended.
+                 .onChange(of: scenePhase, initial: true) { _, phase in ErrorReports.shared.onScreen(phase == .active) }
+diff --git a/Config/Info-TVBox-TopShelf-tvOS.plist b/Config/Info-TVBox-TopShelf-tvOS.plist
+new file mode 100644
+index 00000000..4a2b59d9
+--- /dev/null
++++ b/Config/Info-TVBox-TopShelf-tvOS.plist
+@@ -0,0 +1,25 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
++<plist version="1.0">
++<dict>
++	<key>CFBundleDevelopmentRegion</key>
++	<string>en</string>
++	<key>CFBundleDisplayName</key>
++	<string>XiPlayer Top Shelf</string>
++	<key>CFBundleIdentifier</key>
++	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
++	<key>CFBundleName</key>
++	<string>$(PRODUCT_NAME)</string>
++	<key>CFBundleShortVersionString</key>
++	<string>$(MARKETING_VERSION)</string>
++	<key>CFBundleVersion</key>
++	<string>$(CURRENT_PROJECT_VERSION)</string>
++	<key>NSExtension</key>
++	<dict>
++		<key>NSExtensionPointIdentifier</key>
++		<string>com.apple.tv-services</string>
++		<key>NSExtensionPrincipalClass</key>
++		<string>$(PRODUCT_MODULE_NAME).TopShelfProvider</string>
++	</dict>
++</dict>
++</plist>
+diff --git a/Config/Info-TVBox-tvOS.plist b/Config/Info-TVBox-tvOS.plist
+index 9f5573a9..4b09b326 100644
+--- a/Config/Info-TVBox-tvOS.plist
++++ b/Config/Info-TVBox-tvOS.plist
+@@ -35,6 +35,17 @@
+ 	<string>1.0</string>
+ 	<key>CFBundleVersion</key>
+ 	<string>1</string>
++	<key>CFBundleURLTypes</key>
++	<array>
++		<dict>
++			<key>CFBundleURLName</key>
++			<string>com.tvbox.xiplayer.handoff</string>
++			<key>CFBundleURLSchemes</key>
++			<array>
++				<string>xiplayer</string>
++			</array>
++		</dict>
++	</array>
+ 	<key>ITSAppUsesNonExemptEncryption</key>
+ 	<false/>
+ 	<key>NSAppTransportSecurity</key>
+diff --git a/Sources/TVCore/TopShelfLink+Catalog.swift b/Sources/TVCore/TopShelfLink+Catalog.swift
+new file mode 100644
+index 00000000..20384c0e
+--- /dev/null
++++ b/Sources/TVCore/TopShelfLink+Catalog.swift
+@@ -0,0 +1,11 @@
++import Foundation
++
++extension TopShelfLink.Fields {
++    /// The catalog item the link stands for, with the fields the link carried: the detail page opens on
++    /// them while the catalog answers. TVCore-only: the Top Shelf extension compiles TopShelfLink alone.
++    public func catalogItem() -> TMDBCatalog.Item? {
++        guard let mediaType = TMDBMatch.MediaType(rawValue: type) else { return nil }
++        return TMDBCatalog.Item(id: id, mediaType: mediaType, name: name, originalName: original, year: year,
++                                overview: "", poster: poster, backdrop: backdrop, rating: nil, genreIDs: [])
++    }
++}
+diff --git a/Sources/TVCore/TopShelfLink.swift b/Sources/TVCore/TopShelfLink.swift
+new file mode 100644
+index 00000000..40584231
+--- /dev/null
++++ b/Sources/TVCore/TopShelfLink.swift
+@@ -0,0 +1,52 @@
++import Foundation
++
++/// The link a Top Shelf item opens, built by the Top Shelf extension and read by the app:
++/// xiplayer://discover/<movie|tv>/<TMDB id>?name=...&original=...&year=...&poster=...&backdrop=...
++/// Pure Foundation: the extension compiles this file alone rather than linking TVCore, whose decoders
++/// an extension must not load. The display fields ride along so the detail page has something to show
++/// before the catalog answers.
++public enum TopShelfLink {
++    public static let scheme = "xiplayer"
++    public static let host = "discover"
++
++    public struct Fields: Equatable, Sendable {
++        public let type: String
++        public let id: Int
++        public let name: String
++        public let original: String
++        public let year: Int?
++        public let poster: URL?
++        public let backdrop: URL?
++        public init(type: String, id: Int, name: String, original: String, year: Int?, poster: URL?, backdrop: URL?) {
++            self.type = type; self.id = id; self.name = name; self.original = original
++            self.year = year; self.poster = poster; self.backdrop = backdrop
++        }
++    }
++
++    public static func url(_ fields: Fields) -> URL? {
++        guard !fields.type.isEmpty, fields.id > 0 else { return nil }
++        var parts = URLComponents()
++        parts.scheme = scheme
++        parts.host = host
++        parts.path = "/\(fields.type)/\(fields.id)"
++        var query = [URLQueryItem(name: "name", value: fields.name)]
++        if !fields.original.isEmpty { query.append(URLQueryItem(name: "original", value: fields.original)) }
++        if let year = fields.year { query.append(URLQueryItem(name: "year", value: String(year))) }
++        if let poster = fields.poster { query.append(URLQueryItem(name: "poster", value: poster.absoluteString)) }
++        if let backdrop = fields.backdrop { query.append(URLQueryItem(name: "backdrop", value: backdrop.absoluteString)) }
++        parts.queryItems = query
++        return parts.url
++    }
++
++    public static func fields(_ url: URL) -> Fields? {
++        guard url.scheme == scheme, url.host == host else { return nil }
++        let parts = url.path.split(separator: "/")
++        guard parts.count == 2, let id = Int(parts[1]) else { return nil }
++        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
++        func value(_ name: String) -> String? { query.first { $0.name == name }?.value }
++        return Fields(type: String(parts[0]), id: id, name: value("name") ?? "", original: value("original") ?? "",
++                      year: value("year").flatMap(Int.init),
++                      poster: value("poster").flatMap { URL(string: $0) },
++                      backdrop: value("backdrop").flatMap { URL(string: $0) })
++    }
++}
+diff --git a/Tests/TVCoreTests/TopShelfLinkTests.swift b/Tests/TVCoreTests/TopShelfLinkTests.swift
+new file mode 100644
+index 00000000..352acd38
+--- /dev/null
++++ b/Tests/TVCoreTests/TopShelfLinkTests.swift
+@@ -0,0 +1,37 @@
++import Foundation
++import Testing
++@testable import TVCore
++
++@Suite struct TopShelfLinkTests {
++    @Test func aLinkRoundTripsItsFields() throws {
++        let fields = TopShelfLink.Fields(type: "movie", id: 693134, name: "沙丘2", original: "Dune: Part Two",
++                                         year: 2024, poster: URL(string: "https://img.example/p.jpg"),
++                                         backdrop: URL(string: "https://img.example/b.jpg"))
++        let url = try #require(TopShelfLink.url(fields))
++        #expect(url.scheme == "xiplayer" && url.host == "discover" && url.path == "/movie/693134")
++        #expect(TopShelfLink.fields(url) == fields)
++    }
++
++    @Test func optionalFieldsDropOut() throws {
++        let fields = TopShelfLink.Fields(type: "tv", id: 1, name: "X", original: "", year: nil, poster: nil, backdrop: nil)
++        let url = try #require(TopShelfLink.url(fields))
++        #expect(TopShelfLink.fields(url) == fields)
++    }
++
++    @Test func fieldsReadBackAsACatalogItem() throws {
++        let fields = TopShelfLink.Fields(type: "tv", id: 42, name: "N", original: "O", year: 2025,
++                                         poster: URL(string: "https://img.example/p.jpg"), backdrop: nil)
++        let item = try #require(fields.catalogItem())
++        #expect(item.id == 42 && item.mediaType == .tv && item.name == "N" && item.originalName == "O")
++        #expect(item.year == 2025 && item.poster == URL(string: "https://img.example/p.jpg") && item.backdrop == nil)
++        #expect(TopShelfLink.Fields(type: "podcast", id: 1, name: "", original: "", year: nil, poster: nil, backdrop: nil).catalogItem() == nil)
++    }
++
++    @Test func otherLinksAndBadPathsReadAsNil() {
++        #expect(TopShelfLink.fields(URL(string: "xiplayer://import/https://example.com")!) == nil)
++        #expect(TopShelfLink.fields(URL(string: "other://discover/movie/1")!) == nil)
++        #expect(TopShelfLink.fields(URL(string: "xiplayer://discover/movie/notanumber")!) == nil)
++        #expect(TopShelfLink.fields(URL(string: "xiplayer://discover/movie")!) == nil)
++        #expect(TopShelfLink.url(TopShelfLink.Fields(type: "", id: 0, name: "", original: "", year: nil, poster: nil, backdrop: nil)) == nil)
++    }
++}
+diff --git a/TopShelf/TopShelfProvider.swift b/TopShelf/TopShelfProvider.swift
+new file mode 100644
+index 00000000..952e3149
+--- /dev/null
++++ b/TopShelf/TopShelfProvider.swift
+@@ -0,0 +1,70 @@
++import TVServices
++
++/// Top Shelf: the Discover featured carousel, from the same public catalog feed the page reads.
++/// Self-contained on purpose: no App Group or shared container (signing services rename those, which
++/// left other sideloaded apps' shelves "Unavailable"), and no TVCore link, whose decoders an extension
++/// must not load. When every feed fails the shelf keeps the app's static Top Shelf image.
++final class TopShelfProvider: NSObject, TVTopShelfProvider {
++    /// TMDBMatch's catalog endpoint (Sources/TVCore/TMDBMatch.swift). Duplicated rather than shared:
++    /// the file it lives in pulls in the whole core.
++    private static let endpoint = URL(string: "https://yingxia-tmdb.getmegaportal.com/v1/catalog")!
++
++    var topShelfStyle: TVTopShelfContentStyle { .carousel }
++
++    func loadTopShelfContent(completionHandler: @escaping (TVTopShelfContent?) -> Void) {
++        Task { completionHandler(await content()) }
++    }
++
++    private func content() async -> TVTopShelfContent? {
++        // The featured charts first, trending as the carousel's fallback, like Discover's own (#631).
++        for feed in ["featured", "trending"] {
++            let entries = ((try? await Self.items(feed)) ?? []).filter { $0.backdrop != nil }.prefix(10).map(Self.entry)
++            if !entries.isEmpty { return TVTopShelfCarouselContent(style: .default, items: entries) }
++        }
++        return nil
++    }
++
++    private static func entry(_ item: Item) -> TVTopShelfCarouselItem {
++        let entry = TVTopShelfCarouselItem(identifier: "\(item.mediaType):\(item.id)")
++        entry.title = item.name
++        let image = item.backdrop ?? item.poster
++        entry.setImageURL(image, for: .screenScale1x)
++        entry.setImageURL(image, for: .screenScale2x)
++        if let url = TopShelfLink.url(TopShelfLink.Fields(type: item.mediaType, id: item.id, name: item.name,
++                                                          original: item.originalName ?? "", year: item.year,
++                                                          poster: item.poster, backdrop: item.backdrop)) {
++            entry.displayAction = TVOpenURLAction(url: url)
++        }
++        return entry
++    }
++
++    private static func items(_ feed: String) async throws -> [Item] {
++        var parts = URLComponents(url: endpoint, resolvingAgainstBaseURL: false)!
++        parts.queryItems = [URLQueryItem(name: "feed", value: feed), URLQueryItem(name: "page", value: "1"),
++                            URLQueryItem(name: "language", value: language)]
++        let (data, response) = try await URLSession.shared.data(from: parts.url!)
++        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
++        return try JSONDecoder().decode(Page.self, from: data).items
++    }
++
++    /// TMDB's language for the device's, the mapping TMDBMatch.language uses.
++    private static var language: String {
++        let code = Locale.preferredLanguages.first ?? "en"
++        if code.hasPrefix("zh-Hant") || code.hasPrefix("zh-TW") || code.hasPrefix("zh-HK") { return "zh-TW" }
++        if code.hasPrefix("zh") { return "zh-CN" }
++        if code.hasPrefix("ja") { return "ja-JP" }
++        return "en-US"
++    }
++
++    private struct Page: Decodable { let items: [Item] }
++    /// The catalog item's fields the shelf uses (TMDBCatalog.Item's JSON).
++    private struct Item: Decodable {
++        let id: Int
++        let mediaType: String
++        let name: String
++        let originalName: String?
++        let year: Int?
++        let poster: URL?
++        let backdrop: URL?
++    }
++}
+diff --git a/project.yml b/project.yml
+index 95166766..a798bfed 100644
+--- a/project.yml
++++ b/project.yml
+@@ -214,6 +214,9 @@ targets:
+   TVBox-tvOS:
+     templates: [SharedApp]
+     platform: tvOS
++    dependencies:
++      - target: TVBox-TopShelf-tvOS
++        embed: true
+     sources:
+       - path: Runtime/AppleRuntime/Native/AppleRuntime.m
+       # Python sources: opens the CPython that the embed step below adds (Scripts/build-apple-python.sh).
+@@ -262,3 +265,18 @@ targets:
+         # Keep in step with AppIconChoice (App/AppIcons.swift) and the iOS list above.
+         CFBundleIcons:
+           CFBundleAlternateIcons: [AppIcon-SealMusic, AppIcon-ShibaManga]
++  # Top Shelf (Discover's featured carousel on the home-screen top row). Self-contained on purpose: no
++  # App Group (signing services rename shared containers, which left other sideloaded apps' shelves
++  # "Unavailable") and no TVCore link (it would embed the decoders an extension must not load); only
++  # TopShelfLink.swift is shared with the app for the deep link's format.
++  TVBox-TopShelf-tvOS:
++    type: tv-app-extension
++    platform: tvOS
++    sources:
++      - path: TopShelf
++      - path: Sources/TVCore/TopShelfLink.swift
++    info:
++      path: Config/Info-TVBox-TopShelf-tvOS.plist
++    settings:
++      base:
++        PRODUCT_BUNDLE_IDENTIFIER: com.dongxipaopao.xiplayer.tv.TopShelf
