@@ -1281,20 +1281,27 @@ struct SiteBrowseView: View {
     /// The source's name with its down arrow, on the magnifier's row at the top: the page opens focused on it.
     @ViewBuilder private var tvSourceTitle: some View {
         if folder == nil, !isBilibiliSpace {
-            if switcher != nil, !showsBilibiliTVSpace {
-                Button { switching = true } label: {
-                    HStack(spacing: 10) {
-                        Text(site.name).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.system(size: 22, weight: .semibold))
-                    }.font(.system(size: 30, weight: .semibold))
+            HStack(spacing: 16) {
+                if switcher != nil, !showsBilibiliTVSpace {
+                    Button { switching = true } label: {
+                        HStack(spacing: 10) {
+                            Text(site.name).lineLimit(1)
+                            Image(systemName: "chevron.down").font(.system(size: 22, weight: .semibold))
+                        }.font(.system(size: 30, weight: .semibold))
+                    }
+                    .glassPill()
+                    .focused($tvFocus, equals: "site.switcher")
+                    .accessibilityLabel(L10n.text("Switch Source"))
+                    .accessibilityValue(site.name)
+                    .accessibilityIdentifier("site.switcher")
+                } else {
+                    Text(site.name).font(.system(size: 30, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
                 }
-                .glassPill()
-                .focused($tvFocus, equals: "site.switcher")
-                .accessibilityLabel(L10n.text("Switch Source"))
-                .accessibilityValue(site.name)
-                .accessibilityIdentifier("site.switcher")
-            } else {
-                Text(site.name).font(.system(size: 30, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
+                // Apple TV hides this page's navigation bar, so the toolbar's buttons never render there: the
+                // covers' layout toggle (#T264) lives in the header row instead.
+                if !isIndex && !site.isCloudFiles {
+                    PosterLayoutButton(site: site, origin: origin).environment(store).glassPill()
+                }
             }
         }
     }

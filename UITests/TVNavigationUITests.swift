@@ -158,8 +158,7 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertTrue(toggle.waitForExistence(timeout: 15), "The source page has no poster layout button")
         note("poster button label=\(toggle.label)")
         XCTAssertEqual(toggle.label, "Landscape covers", "The source page did not start on tall posters")
-        enterContent(app)
-        for _ in 0..<8 where !toggle.hasFocus { remote.press(.up); sleep(1) }
+        walkToHeaderButton(app, toggle, remote: remote)
         note("poster button hasFocus=\(toggle.hasFocus) focus=\(focusInfo(app))")
         snap(app, "poster-layout-focus")
         XCTAssertTrue(toggle.hasFocus, "The remote did not reach the poster layout button")
@@ -176,8 +175,7 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertTrue(toggle2.waitForExistence(timeout: 15), "The source page has no poster layout button after a relaunch")
         XCTAssertEqual(toggle2.label, "Portrait covers", "The wide-covers choice did not survive a relaunch")
         // Back to tall posters, for the tests after this one.
-        enterContent(again)
-        for _ in 0..<8 where !toggle2.hasFocus { remote.press(.up); sleep(1) }
+        walkToHeaderButton(again, toggle2, remote: remote)
         if toggle2.hasFocus { remote.press(.select); sleep(2) }
         XCTAssertEqual(toggle2.label, "Landscape covers", "The poster button did not switch back to tall posters")
     }
@@ -1384,6 +1382,15 @@ final class TVNavigationUITests: XCTestCase {
     }
     /// Focus opens either in the sidebar (no id, no label) or already in the content, depending on how the page's default
     /// focus settles: go in with Right only from the sidebar, as a user does, so a page already on its first item is not moved.
+    /// From the covers to a button in the source page's header row on Apple TV: Up to the row, then Right
+    /// (Right can never slip into the tab sidebar), then Left as the fallback direction.
+    private func walkToHeaderButton(_ app: XCUIApplication, _ button: XCUIElement, remote: XCUIRemote) {
+        enterContent(app)
+        let rowMates = [app.buttons["site.switcher"], app.buttons["search.entry"]]
+        for _ in 0..<8 where !button.hasFocus && !rowMates.contains(where: { $0.hasFocus }) { remote.press(.up); sleep(1) }
+        for _ in 0..<3 where !button.hasFocus { remote.press(.right); sleep(1) }
+        for _ in 0..<4 where !button.hasFocus { remote.press(.left); sleep(1) }
+    }
     private func enterContent(_ app: XCUIApplication) {
         sleep(2)
         let before = focusInfo(app)
