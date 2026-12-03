@@ -159,7 +159,8 @@ class ProxyHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         for key, value in headers.items():
             if key.lower() not in ('content-length', 'transfer-encoding', 'connection', 'content-type', 'content-range', 'accept-ranges'):
-                self.send_header(key, str(value))
+                for item in value if isinstance(value, list) else [value]:  # net.stream's headers list repeated ones
+                    self.send_header(key, str(item))
         for key, value in extra.items():
             self.send_header(key, value)
         self.send_header('Content-Type', mime)
@@ -312,6 +313,12 @@ class Session:
             self.spider.destroy()
         except Exception as error:
             log('PY_DESTROY_FAILED', error)
+        net = self.spider.__dict__.get('_net')
+        if net is not None:
+            net.close()
+        net = self.spider.__dict__.get('_net')
+        if net is not None:
+            net.close()
         if self.server:
             self.server.shutdown()
             self.server.server_close()
