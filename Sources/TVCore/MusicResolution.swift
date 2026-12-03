@@ -356,7 +356,7 @@ public struct MusicResolver: Sendable {
     }
 
     public func select(_ track: MusicTrack, preference: MusicQualityPreference, excluding: Set<String> = [],
-                       cache: MusicStreamCache = MusicStreamCache()) async throws -> MusicPlaybackSelection {
+                       cache: MusicStreamCache = MusicStreamCache(), rotate: Int = 0) async throws -> MusicPlaybackSelection {
         let deadline = Date().addingTimeInterval(budget)
         let quality = preference.requested
         var track = track, widened = false
@@ -369,6 +369,8 @@ public struct MusicResolver: Sendable {
             if !channelsListed { throw MusicProviderError.noChannels }
             throw providers.isEmpty ? MusicProviderError.authRequired : MusicProviderError.noResource
         }
+        // Batch work staggers its starting channel so a playlist's songs do not all ask the same one first.
+        if rotate > 0 { ready = Self.rotated(ready, by: rotate) }
         // A cooling channel is only asked when nothing else is left: one probe, after the others.
         var queue = ready + cooling
         var attempts: [MusicAttempt] = [], found: [Found] = [], order = 0
@@ -452,6 +454,15 @@ public struct MusicResolver: Sendable {
             throw Self.summary(failures, budgetSpent: !queue.isEmpty)
         }
         return selection(track, best, degraded: preference.wantsLossless && !best.probe.format.isLossless, attempts: attempts, untried: queue)
+    }
+
+    /// A batch starts each song one channel later: its requests spread over the channels instead of
+    /// hitting the first one until it limits. The priority order itself is kept, only the start moves.
+    static func rotated(_ candidates: [MusicCandidate], by offset: Int) -> [MusicCandidate] {
+        guard candidates.count > 1 else { return candidates }
+        let shift = offset % candidates.count
+        guard shift > 0 else { return candidates }
+        return Array(candidates[shift...]) + candidates[..<shift]
     }
 
     /// What can play: only lossless for lossless-only; for a lossy preference, lossy streams, with

@@ -802,6 +802,18 @@ private struct FakeCatalog: MusicCatalogSource {
     #expect(MusicDownloadLibrary.rateLimitWait(MusicProviderError.noResource, retries: 0, now: now) == nil)
 }
 
+@Test func downloadChannelsRotateSoAPlaylistSpreadsItsRequests() {
+    let one = MusicCandidate(platform: .netease, songID: "1", provider: MusicProviderID(rawValue: "netease"))
+    let two = MusicCandidate(platform: .qq, songID: "2", provider: MusicProviderID(rawValue: "qq"))
+    let three = MusicCandidate(platform: .kuwo, songID: "3", provider: MusicProviderID(rawValue: "kuwo"))
+    // Each song starts one channel later; the order itself and a single channel are kept.
+    #expect(MusicResolver.rotated([one, two, three], by: 1).map(\.songID) == ["2", "3", "1"])
+    #expect(MusicResolver.rotated([one, two, three], by: 2).map(\.songID) == ["3", "1", "2"])
+    #expect(MusicResolver.rotated([one, two, three], by: 3).map(\.songID) == ["1", "2", "3"])
+    #expect(MusicResolver.rotated([one], by: 5).map(\.songID) == ["1"])
+    #expect(MusicResolver.rotated([], by: 2).isEmpty)
+}
+
 @Test func lxFallbackStaysWithinAScriptBeforeTheNext() async throws {
     let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-order")
     // The first script cannot play the song from the catalog it was found in, but has it from another.

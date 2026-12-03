@@ -71,6 +71,9 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
     @ObservationIgnored private var limitedUntil: Date?
     @ObservationIgnored private var limitedTimer: Task<Void, Never>?
     @ObservationIgnored private var limitRetries: [String: Int] = [:]
+    /// Each song starts one channel later than the last: a playlist's requests spread over the channels
+    /// instead of all asking the favourite first (#1385).
+    @ObservationIgnored private var rotation = 0
     /// Called each time a download starts running. The iOS app uses it to keep downloads going in the background.
     @ObservationIgnored public var onStart: (@MainActor () -> Void)?
 
@@ -274,7 +277,8 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
     private func resolve(_ id: String, run: UUID) async throws -> Channel {
         guard let track = item(id: id)?.track else { throw CancellationError() }
         let preferences = MusicPreferences.load()
-        let selection = try await MusicResolver(preferences: preferences).select(track, preference: preferences.quality)
+        let turn = rotation; rotation += 1
+        let selection = try await MusicResolver(preferences: preferences).select(track, preference: preferences.quality, rotate: turn)
         guard running[id]?.run == run else { throw CancellationError() }
         update(id) { $0.candidate = selection.candidate; $0.probe = selection.probe }
         Diagnostics.shared.record(.info, "music", "download \(selection.candidate.provider.rawValue) \(selection.probe.format.label)")
