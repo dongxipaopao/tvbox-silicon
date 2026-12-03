@@ -172,7 +172,7 @@ public actor CastRelay {
         guard parts.count >= 2, parts[0] == token, let route = routes[String(parts[1])] else { return Self.reply(connection, status: "404 Not Found") }
         let range = lines.dropFirst().first { $0.lowercased().hasPrefix("range:") }
             .map { String($0.dropFirst(6)).trimmingCharacters(in: .whitespaces) }
-        var upstream = URLRequest(url: route.url, timeoutInterval: 30)
+        var upstream = URLRequest(url: HostRedirects.shared.rewrite(route.url), timeoutInterval: 30)
         for (name, value) in route.headers { upstream.setValue(value, forHTTPHeaderField: name) }
         if let range, !route.playlist { upstream.setValue(range, forHTTPHeaderField: "Range") }
         if route.playlist || route.url.pathExtension.lowercased() == "m3u8" {

@@ -20,6 +20,9 @@ public enum HLSRemux {
     }
 
     static func open(_ url: URL, headers: [String: String], network: URLSession, device: RemuxPlan.Device = .init()) async throws -> URL {
+        // A subscription `hosts` redirect names where the stream really comes from; the playlist's
+        // segments resolve against the alias, so one rewrite at the door covers every fetch.
+        let url = HostRedirects.shared.rewrite(url)
         let session = try await HLSRemuxSession.make(url, headers: headers, network: network, device: device)
         RemuxStore.shared.add(session)
         do {
