@@ -771,23 +771,25 @@ private struct FakeCatalog: MusicCatalogSource {
     #expect(await provider.ordered(for: .qq).map(\.info.name) == ["first", "second", "third"])
 }
 
-/// Each LX Music script is its own channel: the channels page names the script that plays, lists the others
-/// underneath, and the one the viewer picks plays on its own.
-@Test func lxScriptsAreSeparateChannels() async throws {
+/// Starting a song asks the LX Music sources as one channel (a dead first script must not cost a wait per catalog).
+/// After it answers, the channels page names the script that played and lists the others to switch to.
+@Test func lxStartsAsOneChannelThenNamesTheScript() async throws {
     let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-split")
+    var played = stream("/mp3/271"); played.upstream = "lx:墨澜聚合音源"
+    let all = FakeProvider(id: .lx, platforms: [.netease]) { _ in played }
     let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease]) { _ in stream("/mp3/271") }
     let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease]) { _ in stream("/mp3/272") }
-    let both = resolver([molan, anni])
-    let lx = both.candidates(for: track).filter { $0.provider.lxScript != nil }
-    // One candidate per script, named by it and the catalog, in the listener's order.
-    #expect(lx.map(\.provider) == [.lx(script: "墨澜聚合音源"), .lx(script: "安妮独家音源")])
-    #expect(lx.first?.name == "墨澜聚合音源 · " + MusicPlatform.netease.name)
-    // The first script plays; the other stays listed to switch to.
+    let both = resolver([all, molan, anni])
+    // Only the combined channel is asked at start-up; the scripts are listed, never asked.
+    #expect(both.candidates(for: track).filter { $0.provider.lxScript != nil }.isEmpty)
+    let scripts = both.scriptCandidates(for: track)
+    #expect(scripts.map(\.provider) == [.lx(script: "墨澜聚合音源"), .lx(script: "安妮独家音源")])
     let selection = try await both.select(track, preference: .high)
     #expect(selection.candidate.provider == .lx(script: "墨澜聚合音源"))
+    #expect(selection.attempts.count == 1)
     #expect(selection.untried.contains { $0.provider == .lx(script: "安妮独家音源") })
-    // Switching to it plays that script alone.
-    let switched = try await both.refresh(lx[1], track: track, preference: .high, cache: MusicStreamCache())
+    // Switching to a script plays that script alone.
+    let switched = try await both.refresh(scripts[1], track: track, preference: .high, cache: MusicStreamCache())
     #expect(switched.stream.url.path() == "/mp3/272")
 }
 
@@ -829,24 +831,6 @@ private struct FakeCatalog: MusicCatalogSource {
     let start = Date()
     try await health.admit("gdstudio")
     #expect(Date().timeIntervalSince(start) >= 2)
-}
-
-@Test func lxFallbackStaysWithinAScriptBeforeTheNext() async throws {
-    let track = neteaseTrack("倒带", ["五月天"], duration: 271, id: "n-lx-order")
-    // The first script cannot play the song from the catalog it was found in, but has it from another.
-    let molan = FakeProvider(id: .lx(script: "墨澜聚合音源"), platforms: [.netease, .kuwo]) { songID in
-        if songID == "k-companion" { return stream("/mp3/271") }
-        throw MusicProviderError.noResource
-    }
-    let anni = FakeProvider(id: .lx(script: "安妮独家音源"), platforms: [.netease, .kuwo]) { _ in stream("/mp3/272") }
-    let kuwo = FakeCatalog(platform: .kuwo) { _ in [MusicTrack(platform: .kuwo, songID: "k-companion", title: "倒带", artists: ["五月天"], duration: 271)] }
-    let ordered = MusicResolver(routes: .test, providers: [molan, anni], prober: MusicProber(transport: audioTransport(), inspector: nil),
-                                health: MusicHealth(file: nil), companions: MusicCompanionFinder(catalogs: [kuwo]))
-    let selection = try await ordered.select(track, preference: .high)
-    // The same script's other catalog plays before the next script is asked at all.
-    #expect(selection.candidate.provider == .lx(script: "墨澜聚合音源"))
-    #expect(selection.candidate.platform == .kuwo)
-    #expect(selection.attempts.allSatisfy { $0.candidate.provider == .lx(script: "墨澜聚合音源") })
 }
 
 @Test func musicListingComesOnlyFromSubscriptions() throws {
