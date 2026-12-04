@@ -808,6 +808,10 @@ struct MusicCollectionView: View {
     @State private var error: String?
     /// The album in Apple Music's catalog, for its notes, release date and label.
     @State private var apple: AppleMusicCatalog.Album?
+    #if os(tvOS)
+    @Namespace private var rows
+    @Environment(\.resetFocus) private var resetFocus
+    #endif
 
     static func details(_ collection: MusicCollection) -> String {
         [collection.subtitle, collection.trackCount.map { L10n.text("%lld songs", $0) }, collection.year, collection.platform.name]
@@ -815,6 +819,8 @@ struct MusicCollectionView: View {
     }
 
     var body: some View {
+        let playing = store.music.track.flatMap { current in tracks.firstIndex { $0.id == current.id } }
+        ScrollViewReader { proxy in
         ScrollView {
             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
                 #if os(tvOS)
@@ -823,7 +829,14 @@ struct MusicCollectionView: View {
                 #if os(macOS)
                 MusicCollectionHeader(collection: collection, tracks: tracks).padding(.bottom, 28)
                 #else
-                header.padding(.bottom, 24)
+                header(playing: playing) {
+                    guard let playing else { return }
+                    withAnimation { proxy.scrollTo(playing, anchor: .center) }
+                    #if os(tvOS)
+                    // The list moves first, then focus follows to the row that is playing.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { resetFocus(in: rows) }
+                    #endif
+                }.padding(.bottom, 24)
                 #endif
                 if loading && tracks.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 60) }
                 if let error {
@@ -837,15 +850,24 @@ struct MusicCollectionView: View {
                 }
                 #else
                 ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
-                    MusicTrackRow(track: track, number: index + 1) {
+                    let row = MusicTrackRow(track: track, number: index + 1) {
                         store.music.play(MusicQueue(tracks: tracks, start: index, collection: collection))
                     }
+                    #if os(tvOS)
+                    row.prefersDefaultFocus(index == playing, in: rows)
+                    #else
+                    row
+                    #endif
                 }
                 #endif
                 if let apple, MusicAppleAlbumAbout.shows(apple) { MusicAppleAlbumAbout(album: apple) }
             }
+            #if os(tvOS)
+            .focusScope(rows)
+            #endif
             .glassRowInsets()
             .pageContainer()
+        }
         }
         .screenBackdrop()
         .screenTitle(collection.title)
@@ -874,7 +896,7 @@ struct MusicCollectionView: View {
         }
     }
 
-    private var header: some View {
+    private func header(playing: Int?, locate: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .center, spacing: MusicLayout.gap * 1.4) {
                 MusicArtwork(url: collection.artwork, size: MusicLayout.header, symbol: collection.kind == .album ? "square.stack" : "music.note.list")
@@ -902,6 +924,13 @@ struct MusicCollectionView: View {
                     .controlButton()
                     MusicDownloadButton(tracks: tracks, collection: collection).controlButton()
                     MusicCollectionLikeButton(collection: collection, iconOnly: true).controlButton()
+                    // Scrolls to the song that is playing, when this list has it; greyed out when it does not.
+                    Button(action: locate) {
+                        Label(L10n.text("Show Playing Song"), systemImage: "scope").labelStyle(.iconOnly)
+                    }
+                    .controlButton()
+                    .disabled(playing == nil)
+                    .accessibilityIdentifier("collection.locate")
             }
             .fixedSize()
             .disabled(tracks.isEmpty)
