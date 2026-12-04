@@ -78,23 +78,6 @@ jobs:
           rm -rf "Config/tvOS/Assets.xcassets/App Icon & Top Shelf Image.brandassets"
           cp -R "/tmp/xi/tvos/App Icon & Top Shelf Image.brandassets" Config/tvOS/Assets.xcassets/
           git status --short | head
-      - name: Personal LX source (from a repository secret; never in the repository, the logs or the notes)
-        env:
-          LX_PERSONAL_URL: ${{ secrets.LX_PERSONAL_URL }}
-        run: |
-          d=Sources/TVCore/ScriptAssets/music/lx
-          if [ -n "$LX_PERSONAL_URL" ]; then
-            echo "::add-mask::$LX_PERSONAL_URL"
-            if curl -fsSL --max-time 60 "$LX_PERSONAL_URL" -o "$d/personal.js" 2>/dev/null && head -c 400 "$d/personal.js" | grep -q '@name'; then
-              printf '%s' "$LX_PERSONAL_URL" > "$d/personal.url"
-              echo "personal LX source bundled"
-            else
-              rm -f "$d/personal.js" "$d/personal.url"
-              echo "::warning::personal LX source could not be fetched; building without it"
-            fi
-          else
-            echo "no personal LX source secret set; building without it"
-          fi
       - name: Generate project
         run: |
           mkdir -p build/ScriptHost build/PythonHost
