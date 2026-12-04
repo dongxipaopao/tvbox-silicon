@@ -54,11 +54,14 @@ public enum MusicBrowse {
         }
         return order.compactMap { id in
             guard let shelves = parts[id], let first = shelves.first else { return nil }
-            var seen = Set<String>(), items: [MusicCollection] = []
+            var seen = Set<String>(), looks = Set<String>(), items: [MusicCollection] = []
             for index in 0..<(shelves.map(\.collections.count).max() ?? 0) {
                 for shelf in shelves where index < shelf.collections.count {
                     let item = shelf.collections[index]
-                    if seen.insert(item.id).inserted { items.append(item) }
+                    // An extension's card ID is its `ext` text, whose key order is not fixed, so the same list can carry
+                    // two IDs; the same title with the same cover is the same list.
+                    let look = [item.platform.rawValue, item.kind.rawValue, item.title, item.artwork?.absoluteString ?? ""].joined(separator: "\n")
+                    if seen.insert(item.id).inserted, looks.insert(look).inserted { items.append(item) }
                 }
             }
             return MusicBrowseSection(id: id, title: first.title, collections: items)

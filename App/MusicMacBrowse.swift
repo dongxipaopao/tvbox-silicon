@@ -68,7 +68,7 @@ enum MusicBrowseMetrics {
     static let inset = Layout.gutter + 40
     static let songArt: CGFloat = 72, songColumn: CGFloat = 560, songRows = 3
     #elseif os(iOS)
-    static let cover: CGFloat = 148, tileSpacing: CGFloat = 14, sectionSpacing: CGFloat = 28, headerSpacing: CGFloat = 8
+    static let cover: CGFloat = 118, tileSpacing: CGFloat = 12, sectionSpacing: CGFloat = 24, headerSpacing: CGFloat = 8
     #else
     static let cover: CGFloat = 164, tileSpacing: CGFloat = 18, sectionSpacing: CGFloat = 34, headerSpacing: CGFloat = 10
     static let songArt: CGFloat = 40, songRows = 3

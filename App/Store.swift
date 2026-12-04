@@ -13,8 +13,9 @@ import TVCore
     #endif
     let music = MusicPlaybackSession()
     /// The Music page's charts, playlists and new albums; fetched when that page first shows.
-    /// The music extensions' library groups come after the catalogs' shelves.
-    let musicBrowse = MusicBrowseModel(sources: MusicBrowseModel.defaultSources() + [MusicExtensionCatalog()])
+    /// The music extensions' library groups come after the catalogs' shelves; `defaultSources()` already ends with them,
+    /// and listing them again here asked every extension twice and showed each card twice.
+    let musicBrowse = MusicBrowseModel(sources: MusicBrowseModel.defaultSources())
     let recommendationModel = RecommendationModel()
     /// The profile whose library is open (#1456). Everything below that is a `private(set) var` is that profile's, and
     /// `openProfile(_:)` replaces it with another's.
