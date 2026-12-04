@@ -579,7 +579,7 @@ private final class Counter: @unchecked Sendable {
         try await health.admit("gdstudio", now: now.addingTimeInterval(60))
         Issue.record("51st request admitted")
     } catch {
-        #expect(error == .rateLimited(until: now.addingTimeInterval(300)))
+        #expect(error == .ownThrottle(until: now.addingTimeInterval(300)))
     }
     // The window slides: the first request leaves it after five minutes.
     try await health.admit("gdstudio", now: now.addingTimeInterval(300.5))

@@ -84,7 +84,7 @@ public struct MusicQueue: Codable, Equatable, Sendable {
     public static let longestBudgetWait: TimeInterval = 90
     public static let budgetRetries = 2
     public static func budgetWait(after error: MusicProviderError, retries: Int, now: Date = Date()) -> TimeInterval? {
-        guard case .rateLimited(let until) = error, retries < budgetRetries else { return nil }
+        guard let until = error.limitedUntil, retries < budgetRetries else { return nil }
         // A channel that gave no time is asked again after half a minute.
         let wait = max(2, (until ?? now.addingTimeInterval(30)).timeIntervalSince(now) + 1)
         return wait <= longestBudgetWait ? wait : nil

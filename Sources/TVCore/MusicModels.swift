@@ -294,6 +294,8 @@ public enum MusicProviderError: LocalizedError, Hashable, Sendable {
     /// The audio runs clearly longer than the recording: another version, seconds long.
     case differentRecording(Double)
     case rateLimited(until: Date?)
+    /// The app's own request budget held this request back; the channel itself said nothing. Never blamed on a channel.
+    case ownThrottle(until: Date?)
     /// The provider's upstream account was blocked by the platform's risk control.
     case upstreamRisk
     case authRequired
@@ -315,6 +317,7 @@ public enum MusicProviderError: LocalizedError, Hashable, Sendable {
         case .preview(let seconds): L10n.text("This channel only has a %lld-second preview.", Int(seconds.rounded()))
         case .differentRecording: L10n.text("This channel has a different version of the song.")
         case .rateLimited: L10n.text("The channel is limiting requests. Try again in a few minutes.")
+        case .ownThrottle: L10n.text("The app is pacing its own requests to protect the music source. Try again in a minute.")
         case .upstreamRisk: L10n.text("The channel's music account is blocked for now.")
         case .authRequired: L10n.text("The channel needs a valid key.")
         case .timeout: L10n.text("The channel took too long to answer.")
@@ -332,9 +335,18 @@ public enum MusicProviderError: LocalizedError, Hashable, Sendable {
         switch self {
         case .invalidResponse(let text), .unsupportedFormat(let text), .network(let text): text
         case .rateLimited(let until): until.map { "until \($0.formatted(.iso8601))" } ?? "rate limited"
+        case .ownThrottle(let until): "own budget" + (until.map { " until \($0.formatted(.iso8601))" } ?? "")
         case .preview(let seconds): "preview \(seconds)s"
         case .differentRecording(let seconds): "different recording \(seconds)s"
         default: String(describing: self)
+        }
+    }
+
+    /// When a limit lifts (nil inside: unknown), for a channel's rate limit and the app's own throttle alike; nil for other failures.
+    public var limitedUntil: Date?? {
+        switch self {
+        case .rateLimited(let until), .ownThrottle(let until): .some(until)
+        default: nil
         }
     }
 
@@ -342,7 +354,7 @@ public enum MusicProviderError: LocalizedError, Hashable, Sendable {
     public var countsAgainstChannel: Bool {
         switch self {
         case .rateLimited, .upstreamRisk, .authRequired, .timeout, .invalidResponse: true
-        case .noMatch, .noResource, .preview, .differentRecording, .unsupportedFormat, .notLossless, .network, .cancelled, .noChannels: false
+        case .noMatch, .noResource, .ownThrottle, .preview, .differentRecording, .unsupportedFormat, .notLossless, .network, .cancelled, .noChannels: false
         }
     }
 

@@ -785,6 +785,7 @@
 "This channel only has a %lld-second preview." = "This channel only has a %lld-second preview.";
 "This channel has a different version of the song." = "This channel has a different version of the song.";
 "The channel is limiting requests. Try again in a few minutes." = "The channel is limiting requests. Try again in a few minutes.";
+"The app is pacing its own requests to protect the music source. Try again in a minute." = "The app is pacing its own requests to protect the music source. Try again in a minute.";
 "The channel's music account is blocked for now." = "The channel's music account is blocked for now.";
 "The channel needs a valid key." = "The channel needs a valid key.";
 "The channel took too long to answer." = "The channel took too long to answer.";

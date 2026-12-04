@@ -339,7 +339,7 @@ struct MusicView: View {
     /// One catalog's failure, worded by cause: risk control and rate limits lift on their own.
     private func failureNotice(_ platform: MusicPlatform, _ error: MusicProviderError) -> String {
         switch error {
-        case .rateLimited, .upstreamRisk:
+        case .rateLimited, .upstreamRisk, .ownThrottle:
             L10n.text("%@ is limiting requests, so these results are from the other catalogs. Try again in a few minutes.", platform.name)
         default:
             L10n.text("%@ didn't answer, so these results are from the other catalogs.", platform.name)

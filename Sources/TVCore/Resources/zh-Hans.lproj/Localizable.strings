@@ -784,6 +784,7 @@
 "This channel only has a %lld-second preview." = "此渠道只有 %lld 秒试听。";
 "This channel has a different version of the song." = "此渠道是这首歌的另一个版本。";
 "The channel is limiting requests. Try again in a few minutes." = "此渠道正在限制请求频率，请几分钟后重试。";
+"The app is pacing its own requests to protect the music source. Try again in a minute." = "应用自身的请求保护暂时拦住了这次请求（不是音源限流）。请一分钟后重试。";
 "The channel's music account is blocked for now." = "此渠道的音乐账号暂时被风控。";
 "The channel needs a valid key." = "此渠道需要有效的密钥。";
 "The channel took too long to answer." = "此渠道响应超时。";

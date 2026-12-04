@@ -784,6 +784,7 @@
 "This channel only has a %lld-second preview." = "このチャンネルには %lld 秒の試聴しかありません。";
 "This channel has a different version of the song." = "このチャンネルの音声はこの曲の別バージョンです。";
 "The channel is limiting requests. Try again in a few minutes." = "このチャンネルはリクエストを制限しています。数分後にお試しください。";
+"The app is pacing its own requests to protect the music source. Try again in a minute." = "アプリ自身のリクエスト制限により一時的に待機しています（音源の制限ではありません）。1分後にお試しください。";
 "The channel's music account is blocked for now." = "このチャンネルの音楽アカウントは現在制限されています。";
 "The channel needs a valid key." = "このチャンネルには有効なキーが必要です。";
 "The channel took too long to answer." = "このチャンネルの応答が遅すぎます。";

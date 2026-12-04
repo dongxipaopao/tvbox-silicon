@@ -115,7 +115,7 @@ public actor MusicHealth {
         // services from batch work such as caching, and a refusal here would show as the channel limiting requests.
         guard recent.count < limit || MusicPacing.foreground else {
             requests[service] = recent
-            throw .rateLimited(until: recent.min().map { $0.addingTimeInterval(Self.window) })
+            throw .ownThrottle(until: recent.min().map { $0.addingTimeInterval(Self.window) })
         }
         recent.append(slot)
         requests[service] = recent

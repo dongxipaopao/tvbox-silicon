@@ -96,5 +96,17 @@ private func candidate(_ provider: String, _ song: String) -> MusicCandidate {
     let now = Date()
     for second in 0..<50 { try await health.admit("gdstudio", now: now.addingTimeInterval(Double(second))) }
     try await MusicPacing.$foreground.withValue(true) { try await health.admit("gdstudio", now: now.addingTimeInterval(60)) }
-    await #expect(throws: MusicProviderError.self) { try await health.admit("gdstudio", now: now.addingTimeInterval(61)) }
+    await #expect(throws: MusicProviderError.ownThrottle(until: now.addingTimeInterval(300))) { try await health.admit("gdstudio", now: now.addingTimeInterval(61)) }
+}
+
+@Test func oneChannelsLimitDoesNotHideWhatTheOthersSaid() {
+    let until = Date(timeIntervalSince1970: 1000)
+    // Every failure a limit: still reported as one, a channel's own word before the app's.
+    #expect(MusicResolver.soonestLimit([.rateLimited(until: until), .ownThrottle(until: nil)]) == .rateLimited(until: until))
+    #expect(MusicResolver.soonestLimit([.ownThrottle(until: until)]) == .ownThrottle(until: until))
+    // A limit beside another failure is not the answer: the summary names the other one.
+    #expect(MusicResolver.soonestLimit([.rateLimited(until: until), .noResource]) == nil)
+    #expect(MusicResolver.summary([.rateLimited(until: until), .preview(30)], budgetSpent: false) == .preview(30))
+    #expect(MusicProviderError.ownThrottle(until: nil).countsAgainstChannel == false)
+    #expect(MusicProviderError.ownThrottle(until: nil).errorDescription != MusicProviderError.rateLimited(until: nil).errorDescription)
 }

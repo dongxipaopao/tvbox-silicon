@@ -522,23 +522,22 @@ public struct MusicResolver: Sendable {
     /// The failure that best explains why nothing played.
     /// The rate limit that ends first among `errors`, or nil when no channel was limited.
     static func soonestLimit(_ errors: [MusicProviderError]) -> MusicProviderError? {
-        let limits = errors.compactMap { error -> Date?? in
-            if case .rateLimited(let until) = error { return .some(until) }
-            return nil
-        }
-        guard !limits.isEmpty else { return nil }
-        return .rateLimited(until: limits.compactMap { $0 }.min())
+        // Only when every failure was a limit: one channel's limit must not hide what the others really said.
+        guard !errors.isEmpty, errors.allSatisfy({ $0.limitedUntil != nil }) else { return nil }
+        let channels = errors.filter { if case .rateLimited = $0 { true } else { false } }
+        let untils = (channels.isEmpty ? errors : channels).compactMap { error -> Date? in error.limitedUntil.flatMap { $0 } }
+        return channels.isEmpty ? .ownThrottle(until: untils.min()) : .rateLimited(until: untils.min())
     }
 
     static func summary(_ errors: [MusicProviderError], budgetSpent: Bool) -> MusicProviderError {
         let ranked: [(MusicProviderError) -> Bool] = [
             { if case .network = $0 { true } else { false } },
-            { if case .rateLimited = $0 { true } else { false } },
             { $0 == .upstreamRisk }, { $0 == .authRequired },
             { if case .preview = $0 { true } else { false } },
             { if case .differentRecording = $0 { true } else { false } },
             { if case .unsupportedFormat = $0 { true } else { false } },
             { $0 == .timeout }, { if case .invalidResponse = $0 { true } else { false } },
+            { if case .rateLimited = $0 { true } else { false } }, { if case .ownThrottle = $0 { true } else { false } },
         ]
         for matches in ranked { if let error = errors.first(where: matches) { return error } }
         return budgetSpent ? .timeout : .noResource
@@ -587,7 +586,8 @@ public struct MusicResolver: Sendable {
             return (candidate, .success((stream, probe)), Date().timeIntervalSince(start))
         } catch {
             let failure = MusicProviderError(error)
-            if failure != .cancelled { await health.record(key, error: failure) }
+            // The app's own throttle says nothing about the channel: it starts no cooldown there.
+            if failure != .cancelled, case .ownThrottle = failure {} else if failure != .cancelled { await health.record(key, error: failure) }
             Diagnostics.shared.record(.info, "music", "\(candidate.provider.rawValue) \(candidate.platform.rawValue) failed: \(failure.detail)")
             #if DEBUG
             // QA only: tells the QA server (the `-qaMusicExtension` address) why a candidate failed, so a UI test can read it.

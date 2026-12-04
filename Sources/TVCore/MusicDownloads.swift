@@ -56,7 +56,7 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
     /// When a failed download may run again: only a rate limit waits — as long as the channel said, a
     /// minute when it did not — and only a few times per song; anything else fails at once.
     nonisolated static func rateLimitWait(_ error: Error, retries: Int, now: Date = Date()) -> Date? {
-        guard retries < limitRetriesAllowed, case .rateLimited(let until) = MusicProviderError(error) else { return nil }
+        guard retries < limitRetriesAllowed, let until = MusicProviderError(error).limitedUntil else { return nil }
         return max(until ?? now.addingTimeInterval(60), now)
     }
 
