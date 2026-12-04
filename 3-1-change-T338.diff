@@ -1,0 +1,295 @@
+diff --git a/App/BilibiliPlaylistPanel.swift b/App/BilibiliPlaylistPanel.swift
+new file mode 100644
+index 0000000..4a66e9f
+--- /dev/null
++++ b/App/BilibiliPlaylistPanel.swift
+@@ -0,0 +1,105 @@
++import SwiftUI
++import TVCore
++
++#if os(iOS) || os(tvOS)
++/// The Bilibili list that is playing, in a narrow panel (a fifth of the width) on the left of the full-screen player.
++/// With a creator picked on the Subscriptions tab the list holds only their videos. Choosing a row plays it; the list
++/// grows by a page when its end comes into view.
++struct BilibiliPlaylistPanel: View {
++    @Environment(Store.self) private var store
++    let close: () -> Void
++    @State private var videos: [Video] = []
++    @State private var current = 0
++    @State private var extending = false
++    @State private var lastTouch = Date()
++    @FocusState private var focus: String?
++    /// Seconds without a press after which the panel closes by itself.
++    private static let idleSeconds = 10.0
++
++    private func reload() {
++        guard let feed = store.bilibiliFeed else { return }
++        videos = feed.videos
++        current = feed.index
++    }
++
++    private func extend() {
++        guard !extending, let feed = store.bilibiliFeed else { return }
++        extending = true
++        Task { @MainActor in
++            await feed.extend()
++            reload()
++            extending = false
++        }
++    }
++
++    private func row(_ index: Int, _ video: Video) -> some View {
++        Button {
++            lastTouch = Date()
++            store.playBilibili(at: index)
++            close()
++        } label: {
++            HStack(alignment: .top, spacing: 6) {
++                if index == current { Image(systemName: "play.fill") }
++                Text(video.name).lineLimit(3).multilineTextAlignment(.leading)
++            }
++            #if os(tvOS)
++            .font(.caption)
++            #else
++            .font(.caption2)
++            #endif
++            .frame(maxWidth: .infinity, alignment: .leading)
++            .padding(.vertical, 6).padding(.horizontal, 8)
++            .foregroundStyle(index == current ? Color.accentColor : Color.white)
++            .contentShape(Rectangle())
++        }
++        #if os(iOS)
++        .buttonStyle(.plain)
++        #endif
++        .focused($focus, equals: video.id)
++        .id(video.id)
++        .onAppear { if index >= videos.count - 3 { extend() } }
++    }
++
++    var body: some View {
++        GeometryReader { screen in
++            HStack(spacing: 0) {
++                ScrollViewReader { proxy in
++                    ScrollView {
++                        LazyVStack(alignment: .leading, spacing: 2) {
++                            ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in row(index, video) }
++                        }
++                        .padding(.vertical, 20)
++                    }
++                    .onAppear {
++                        reload()
++                        if videos.indices.contains(current) {
++                            proxy.scrollTo(videos[current].id, anchor: .center)
++                            focus = videos[current].id
++                        }
++                    }
++                }
++                .frame(width: screen.size.width / 5)
++                .background(Color.black.opacity(0.75))
++                #if os(iOS)
++                // A tap beside the panel puts it away.
++                Color.clear.contentShape(Rectangle()).onTapGesture(perform: close)
++                #else
++                Spacer(minLength: 0)
++                #endif
++            }
++        }
++        #if os(tvOS)
++        .ignoresSafeArea()
++        .onMoveCommand { _ in lastTouch = Date() }
++        .onExitCommand(perform: close)
++        .task {
++            while !Task.isCancelled {
++                try? await Task.sleep(for: .seconds(1))
++                if Date().timeIntervalSince(lastTouch) >= Self.idleSeconds { close(); break }
++            }
++        }
++        #endif
++        .accessibilityIdentifier("bilibili.playlist")
++    }
++}
++#endif
+diff --git a/App/MobilePlayer.swift b/App/MobilePlayer.swift
+index 4e3ae51..e94b282 100644
+--- a/App/MobilePlayer.swift
++++ b/App/MobilePlayer.swift
+@@ -163,6 +163,7 @@ struct MobilePlayerView: View {
+             skippedLabel
+             swipeLabel
+             levelLabel
++            if showsList, bilibiliSteps { BilibiliPlaylistPanel(close: { showsList = false }).transition(.move(edge: .leading)) }
+             episodeFailureLabel
+             FrameSaverNotice(saver: frames, top: inline ? (chromeVisible ? 58 : 10) : chromeVisible ? 112 : 24)
+                 .animation(.easeOut(duration: 0.2), value: chromeVisible)
+@@ -378,12 +379,27 @@ struct MobilePlayerView: View {
+ 
+     /// A Bilibili list video plays: sliding up or down in the middle third moves to the next or previous video.
+     private var bilibiliSteps: Bool { channel.bilibiliPart != nil && channel.bilibiliPart == store.bilibiliFeed?.playingPart }
++    /// Swiping right from the left edge opens the Bilibili list panel (a sideways swipe elsewhere still seeks).
++    @State private var showsList = false
++    @State private var listSliding = false
++    @State private var listMoved: CGFloat = 0
+     @State private var stepSliding = false
+     @State private var stepMoved: CGFloat = 0
+ 
+     private func swiped(_ phase: PictureGestures.Swipe) {
+         if locked, case .began = phase { return }
+         switch phase {
++        case .began(.list):
++            listSliding = true; listMoved = 0
++            return
++        case .moved(let moved, _) where listSliding:
++            listMoved = moved.width
++            return
++        case .ended where listSliding:
++            listSliding = false
++            if listMoved > 50 { showsList = true; hideChrome() }
++            listMoved = 0
++            return
+         case .began(.step):
+             stepSliding = true; stepMoved = 0
+             return
+@@ -1491,7 +1507,7 @@ private struct AirPlayButton: View {
+ private struct PictureGestures: UIViewRepresentable {
+     enum Hold { case began, moved(CGSize), ended }
+     /// Sideways seeks; up or down sets the brightness on the left half and the volume on the right.
+-    enum Slide { case seek, brightness, volume, step }
++    enum Slide { case seek, brightness, volume, step, list }
+     enum Swipe { case began(Slide), moved(CGSize, in: CGSize), ended }
+     /// Where the tap landed across the picture, and the picture's width.
+     let tap: (CGFloat, CGFloat) -> Void
+@@ -1566,7 +1582,11 @@ private struct PictureGestures: UIViewRepresentable {
+         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+             guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view else { return true }
+             let velocity = pan.velocity(in: view)
+-            if abs(velocity.x) > abs(velocity.y) { slide = .seek; return true }
++            if abs(velocity.x) > abs(velocity.y) {
++                // Bilibili list playing: a swipe right that starts at the left edge opens the list instead of seeking.
++                if parent?.steps == true, velocity.x > 0, pan.location(in: view).x < 36 { slide = .list; return true }
++                slide = .seek; return true
++            }
+             let location = pan.location(in: view)
+             guard PictureLevel.slides(fromY: location.y, height: view.bounds.height) else { return false }
+             let third = view.bounds.width / 3
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index 3777878..2ced30c 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -46,6 +46,8 @@ struct PlaybackView: View {
+     @State private var transportBar = TransportBarVisibility()
+     /// Live TV: the channel and category lists on the right, and the name shown for a moment after Up or Down changes channel.
+     @State private var liveRail = false
++    /// A Bilibili list video: the list's panel on the left, opened by two clicks of Left.
++    @State private var bilibiliList = false
+     /// A live-playlist channel (the playlist it was picked from is known). `PlaybackSession.isLive` is not used: this app
+     /// opens every stream as non-live.
+     /// Menu reaches both the rail and the player's back handler in one press: closing at once let the second one dismiss the
+@@ -56,6 +58,7 @@ struct PlaybackView: View {
+         #endif
+         dismiss()
+     }
++    private func closeListSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { bilibiliList = false } }
+     private func closeRailSoon() {
+         #if DEBUG
+         qaPlayerPost("rail close requested")
+@@ -104,18 +107,20 @@ struct PlaybackView: View {
+                                  skipping: session.canSkip ? session.skipSettings : nil, setSkipping: { session.applySkipSettings($0) },
+                                  markSkip: { session.markSkip(intro: $0) },
+                                  chapters: [],
+-                                 exitWhileWaiting: liveRail && liveListed ? { closeRailSoon() } : session.showsPicture ? nil : { dismissPlayer() }, episodes: episodeChoices, channels: channelChoices,
++                                 exitWhileWaiting: bilibiliList ? { closeListSoon() } : liveRail && liveListed ? { closeRailSoon() } : session.showsPicture ? nil : { dismissPlayer() }, episodes: episodeChoices, channels: channelChoices,
+                                  lines: session.lines.indices.map { L10n.text("Line %@", "\($0 + 1)") }, line: session.line,
+                                  chooseLine: { session.choose(line: $0) },
+                                  doubleDown: store.step(back: false, from: channel, session: session).map { step in { step.go() } },
+                                  doubleRight: store.catalog(for: channel).map { _ in { [channel] in store.switchToNextLine(from: channel) } },
++                                 doubleLeft: bilibiliSteps && !bilibiliList ? { bilibiliList = true } : nil,
+                                  liveStep: liveListed && !liveRail ? { store.stepLive($0) }
+-                                    : bilibiliSteps ? { [transportBar] delta in if !transportBar.visible { store.stepBilibili(delta) } } : nil,
++                                    : bilibiliSteps && !bilibiliList ? { [transportBar] delta in if !transportBar.visible { store.stepBilibili(delta) } } : nil,
+                                  liveSelect: liveListed && !liveRail ? { liveRail = true } : nil,
+-                                 hidesControls: liveListed,
++                                 hidesControls: liveListed || bilibiliList,
+                                  transportBar: transportBar,
+                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
+                     .onAppear { playbackSpeed = session.player.defaultRate }
++                if bilibiliList { BilibiliPlaylistPanel(close: { closeListSoon() }).environment(store) }
+                 if liveRail, liveListed { LiveRail(close: { closeRailSoon() }).environment(store) }
+                 if let liveToast = store.liveToast, !liveRail {
+                     // The title in the top left corner and the picture's size in the top right, both bare text (no
+@@ -937,6 +942,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+     /// Double-click Down and Right on the remote: the next episode, and the video's next line.
+     var doubleDown: (@MainActor () -> Void)? = nil
+     var doubleRight: (@MainActor () -> Void)? = nil
++    /// Double-click Left: a Bilibili video's list panel.
++    var doubleLeft: (@MainActor () -> Void)? = nil
+     /// Live TV: Up (-1) and Down (+1) with the bar hidden change channel; nil when there is no list to step through.
+     var liveStep: (@MainActor (Int) -> Void)? = nil
+     /// Live TV: a centre click with the lists closed opens them. AVKit showing its bar on its own does not.
+@@ -970,8 +977,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         func playerViewControllerWillStartPictureInPicture(_ controller: AVPlayerViewController) { subtitles?.native = true }
+         func playerViewControllerDidStopPictureInPicture(_ controller: AVPlayerViewController) { subtitles?.native = false }
+         let back = UITapGestureRecognizer()
+-        let down = UITapGestureRecognizer(), right = UITapGestureRecognizer()
+-        var onDoubleDown: (@MainActor () -> Void)?, onDoubleRight: (@MainActor () -> Void)?
++        let down = UITapGestureRecognizer(), right = UITapGestureRecognizer(), left = UITapGestureRecognizer()
++        var onDoubleDown: (@MainActor () -> Void)?, onDoubleRight: (@MainActor () -> Void)?, onDoubleLeft: (@MainActor () -> Void)?
+         var onLiveStep: (@MainActor (Int) -> Void)?
+         var onLiveSelect: (@MainActor () -> Void)?
+         let selectTap = UITapGestureRecognizer()
+@@ -998,6 +1005,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+             onDoubleDown?()
+         }
+         @objc private func pressedDoubleRight() { onDoubleRight?() }
++        @objc private func pressedDoubleLeft() { onDoubleLeft?() }
+         /// A light swipe on the remote's touch surface jumps 15 s: right forward, left back. Not for a live stream.
+         /// Notes whether the transport bar was hidden when the finger touched down: with the bar showing, AVKit's own
+         /// scrubbing takes the swipe, and a 15 s jump on top of it would move the picture twice.
+@@ -1058,7 +1066,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         #endif
+         override init() {
+             super.init()
+-            for (recognizer, type, action) in [(down, UIPress.PressType.downArrow, #selector(pressedDoubleDown)), (right, .rightArrow, #selector(pressedDoubleRight))] {
++            for (recognizer, type, action) in [(down, UIPress.PressType.downArrow, #selector(pressedDoubleDown)), (right, .rightArrow, #selector(pressedDoubleRight)), (left, .leftArrow, #selector(pressedDoubleLeft))] {
+                 recognizer.allowedPressTypes = [NSNumber(value: type.rawValue)]
+                 recognizer.numberOfTapsRequired = 2
+                 // The first click waits out the double-click window, and is dropped when the second one comes: it must not
+@@ -1133,6 +1141,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         controller.view.addGestureRecognizer(context.coordinator.back)
+         controller.view.addGestureRecognizer(context.coordinator.down)
+         controller.view.addGestureRecognizer(context.coordinator.right)
++        controller.view.addGestureRecognizer(context.coordinator.left)
+         controller.view.addGestureRecognizer(context.coordinator.stepUp)
+         controller.view.addGestureRecognizer(context.coordinator.stepDown)
+         controller.view.addGestureRecognizer(context.coordinator.selectTap)
+@@ -1155,8 +1164,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         context.coordinator.player = player
+         context.coordinator.swipeRight.isEnabled = !live || liveSelect != nil; context.coordinator.swipeLeft.isEnabled = !live
+         if controller.showsPlaybackControls == hidesControls { controller.showsPlaybackControls = !hidesControls }
+-        context.coordinator.onDoubleDown = doubleDown; context.coordinator.onDoubleRight = doubleRight
+-        context.coordinator.down.isEnabled = false; context.coordinator.right.isEnabled = doubleRight != nil
++        context.coordinator.onDoubleDown = doubleDown; context.coordinator.onDoubleRight = doubleRight; context.coordinator.onDoubleLeft = doubleLeft
++        context.coordinator.down.isEnabled = false; context.coordinator.right.isEnabled = doubleRight != nil; context.coordinator.left.isEnabled = doubleLeft != nil
+         context.coordinator.onLiveStep = liveStep
+         context.coordinator.onLiveSelect = liveSelect
+         context.coordinator.selectTap.isEnabled = liveSelect != nil
+diff --git a/App/Store.swift b/App/Store.swift
+index 5c4450c..26f5c82 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -173,11 +173,15 @@ import TVCore
+     }
+     /// Plays the previous (-1) or next (+1) video of the Bilibili list; the list grows by a page at its end.
+     func stepBilibili(_ delta: Int) {
++        guard let feed = bilibiliFeed else { return }
++        playBilibili(at: feed.index + delta)
++    }
++    /// Plays the video at `target` in the Bilibili list (the full-screen list panel's choice, or a step).
++    func playBilibili(at target: Int) {
+         guard let feed = bilibiliFeed, !feed.busy else { return }
+         feed.busy = true
+         Task { @MainActor in
+             defer { feed.busy = false }
+-            let target = feed.index + delta
+             let toast: @MainActor (String) -> Void = { [weak self] in self?.showToast($0) }
+             if target < 0 { toast(L10n.text("This is the first video")); return }
+             if target >= feed.videos.count { await feed.extend() }
