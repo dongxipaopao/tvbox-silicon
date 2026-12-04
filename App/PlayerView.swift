@@ -79,7 +79,8 @@ struct PlaybackView: View {
         #if os(iOS)
         if playerLayout == .inline, quietStart { return session.error != nil }
         #endif
-        return showsChrome || session.error != nil || session.loading
+        // A Bilibili video opens on the bare picture, loading included: a tap on the screen brings the controls.
+        return showsChrome || session.error != nil || (session.loading && channel.bilibiliPart == nil)
     }
 
     var body: some View {
@@ -387,6 +388,10 @@ struct PlaybackView: View {
     /// up for a viewer who just used them, and not over the picture each time an episode ends by itself (#875).
     private func showOnStart(opening: Bool = true) {
         #if os(iOS)
+        if channel.bilibiliPart != nil, !UserDefaults.standard.bool(forKey: "qaPlayerControls") {
+            hideTask?.cancel(); showsChrome = false
+            return
+        }
         if playerLayout == .inline, !UserDefaults.standard.bool(forKey: "qaPlayerControls") {
             hideTask?.cancel(); quietStart = true; showsChrome = false
             return
@@ -2293,6 +2298,7 @@ extension Store {
     if !resuming { session.start(channel) }
     session.onPlaybackEnded = { [weak store] in
         guard let store, store.autoPlayNext else { return }
+        if store.bilibiliEnded(channel) { return }
         if let file = store.nextFile(after: channel) { store.playing = file }
         else if let next = store.nextEpisode(after: channel) { store.selectEpisode(next, from: channel) }
     }

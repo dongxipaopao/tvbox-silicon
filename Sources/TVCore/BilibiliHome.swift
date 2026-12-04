@@ -146,14 +146,23 @@ public enum BilibiliHome {
         guard let data = view["data"]?.object, let aid = data["aid"]?.int, let cid = data["cid"]?.int ?? data["pages"]?.array?.first?.object?["cid"]?.int, aid > 0, cid > 0 else {
             throw TVError.unsupported(L10n.text("Bilibili refused the request. Try again later."))
         }
-        let reply = try await BilibiliAPI.get("https://api.bilibili.com/x/player/wbi/playurl",
-                                              signed: ["bvid": bvid, "cid": String(cid), "qn": String(quality), "fnval": quality >= 64 ? "4048" : "1", "fnver": "0", "fourk": "0", "platform": "html5", "high_quality": "1"])
-        if quality >= 64, let dash = reply["data"]?.object?["dash"]?.object,
-           let master = (try? await DashStreams.stream(dashPlay(dash), headers: Bilibili.mediaHeaders)) ?? nil {
-            let name = HTMLText.name(data["title"]?.string ?? title)
-            return Channel(name: name.isEmpty ? title : name, group: L10n.text("Bilibili"), url: master, headers: Bilibili.mediaHeaders,
-                           bilibiliPart: BilibiliAPI.Part(address: "\(aid)_\(cid)"))
+        // Only the desktop platform answers with DASH, which carries 1080p: `html5` is capped at a 720p single file (this
+        // is why even a signed-in account stopped at 720p). The DASH answer counts when it reaches 720p or more; a
+        // signed-out viewer gets 480p at most from it, and then the single 720p file below is the better stream.
+        if quality >= 64,
+           let dashReply = try? await BilibiliAPI.get("https://api.bilibili.com/x/player/wbi/playurl",
+                                                      signed: ["bvid": bvid, "cid": String(cid), "qn": String(quality), "fnval": "4048", "fnver": "0", "fourk": "0", "platform": "pc", "high_quality": "1"]),
+           let dash = dashReply["data"]?.object?["dash"]?.object {
+            let play = dashPlay(dash)
+            let best = play["video"]?.array?.compactMap { $0.object?["id"]?.int }.max() ?? 0
+            if best >= 64, let master = (try? await DashStreams.stream(play, headers: Bilibili.mediaHeaders)) ?? nil {
+                let name = HTMLText.name(data["title"]?.string ?? title)
+                return Channel(name: name.isEmpty ? title : name, group: L10n.text("Bilibili"), url: master, headers: Bilibili.mediaHeaders,
+                               bilibiliPart: BilibiliAPI.Part(address: "\(aid)_\(cid)"))
+            }
         }
+        let reply = try await BilibiliAPI.get("https://api.bilibili.com/x/player/wbi/playurl",
+                                              signed: ["bvid": bvid, "cid": String(cid), "qn": String(quality), "fnval": "1", "fnver": "0", "fourk": "0", "platform": "html5", "high_quality": "1"])
         guard let text = reply["data"]?.object?["durl"]?.array?.first?.object?["url"]?.string, let url = URL(string: text) else {
             throw TVError.unsupported(L10n.text("Bilibili gave no stream for this video."))
         }

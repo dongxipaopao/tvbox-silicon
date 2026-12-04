@@ -142,6 +142,35 @@ import TVCore
             if self?.liveToast == text { self?.liveToast = nil }
         }
     }
+    /// The list's video after the one playing, resolved for the player's queue so it plays on without stopping to load;
+    /// `advanceBilibili` follows once the queue moved on to it. Nil when the list ends or `channel` is not the one on screen.
+    private func upcomingBilibili(after channel: Channel, isCurrent: (Channel) -> Bool) async -> Channel? {
+        guard autoPlayNext, let feed = bilibiliFeed, !feed.busy, let part = channel.bilibiliPart, part == feed.playingPart else { return nil }
+        let target = feed.index + 1
+        if target >= feed.videos.count { await feed.extend() }
+        guard target < feed.videos.count, !Task.isCancelled, isCurrent(channel) else { return nil }
+        let video = feed.videos[target]
+        guard let next = try? await BilibiliHome.channel(bvid: video.id, title: video.name), let nextPart = next.bilibiliPart,
+              !Task.isCancelled, isCurrent(channel), part == feed.playingPart else { return nil }
+        feed.queued = (nextPart, target)
+        return next
+    }
+    /// The queue started the video `upcomingBilibili` prepared: it is the one on screen, and the list's place moves to it.
+    private func advanceBilibili(to next: Channel, from channel: Channel) -> Bool {
+        guard let feed = bilibiliFeed, let part = channel.bilibiliPart, part == feed.playingPart,
+              let queued = feed.queued, queued.part == next.bilibiliPart, playing == channel else { return false }
+        feed.queued = nil
+        feed.index = queued.index
+        feed.playingPart = queued.part
+        playing = next
+        return true
+    }
+    /// The video ended with nothing queued behind it: the list's next one starts the ordinary way.
+    func bilibiliEnded(_ channel: Channel) -> Bool {
+        guard autoPlayNext, let feed = bilibiliFeed, let part = channel.bilibiliPart, part == feed.playingPart else { return false }
+        stepBilibili(1)
+        return true
+    }
     /// Plays the previous (-1) or next (+1) video of the Bilibili list; the list grows by a page at its end.
     func stepBilibili(_ delta: Int) {
         guard let feed = bilibiliFeed, !feed.busy else { return }
@@ -157,6 +186,7 @@ import TVCore
             do {
                 let next = try await BilibiliHome.channel(bvid: video.id, title: video.name)
                 feed.index = target
+                feed.queued = nil
                 feed.playingPart = next.bilibiliPart
                 playing = next
                 toast(next.name)
@@ -1143,6 +1173,9 @@ import TVCore
 
     /// `isCurrent` says whether `channel` still plays: a video floating in Picture in Picture plays with no `playing`.
     func upcomingEpisode(after channel: Channel, isCurrent: (Channel) -> Bool) async -> Channel? {
+        if channel.bilibiliPart != nil, bilibiliFeed?.playingPart == channel.bilibiliPart {
+            return await upcomingBilibili(after: channel, isCurrent: isCurrent)
+        }
         // Only while `channel` still plays: once the queue moves on, this was asked about the one before.
         if CloudFiles.isFile(channel.url) || channel.url.scheme == DownloadLibrary.scheme {
             return autoPlayNext && isCurrent(channel) ? nextFile(after: channel) : nil
@@ -1194,6 +1227,7 @@ import TVCore
 
     /// The queued episode started playing by itself: it becomes the one playing, as if it had been chosen.
     func advance(to next: Channel, from channel: Channel) {
+        if advanceBilibili(to: next, from: channel) { return }
         if CloudFiles.isFile(next.url) || next.url.scheme == DownloadLibrary.scheme, playing == channel { playing = next; return }
         guard playing == channel, let catalog = catalog(for: channel) else { return }
         cancelEpisodeSelection()
@@ -1509,6 +1543,8 @@ struct SyncedSubscription: Codable, Equatable, Sendable {
     private(set) var videos: [Video]
     var index: Int
     var playingPart: BilibiliAPI.Part?
+    /// The video resolved for the player's queue, and its place in the list.
+    var queued: (part: BilibiliAPI.Part, index: Int)?
     var busy = false
     private var cursor: String?
     private let category: BilibiliHome.Category
