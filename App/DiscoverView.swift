@@ -103,6 +103,10 @@ struct DiscoverLibraryView: View {
     #if os(tvOS)
     @FocusState private var tvFocus: DiscoverTVFocus?
     @State private var tvDefaultFocused = false
+    /// Bumped to scroll the page back to its top (Back from below, to reach the first row again).
+    @State private var tvScrollTop = 0
+    /// The first row scrolls away with the page: once the page is down it is hidden and cannot take focus.
+    private var tvRowHidden: Bool { heroState.scrollY > 60 }
     #endif
     @AppStorage("discover.hiddenSections") private var hiddenSections = ""
     /// Comma-separated section ids in the viewer's order (Edit Layout, drag to reorder). Featured Titles stays first.
@@ -188,6 +192,7 @@ struct DiscoverLibraryView: View {
                             }.padding(.horizontal, DiscoverLayout.gutter).padding(.vertical, 20)
                         }
                     }
+                    .id("discover.top")
                     .padding(.bottom, 28)
                     #if os(tvOS)
                     // Without the hero the first shelf would sit under the search button.
@@ -196,6 +201,9 @@ struct DiscoverLibraryView: View {
                     .modifier(DiscoverScrollReader(space: "discoverScroll"))
                 }
                 .coordinateSpace(name: "discoverScroll")
+                #if os(tvOS)
+                .onChange(of: tvScrollTop) { _, _ in withAnimation { reader.scrollTo("discover.top", anchor: .top) } }
+                #endif
                 .modifier(DiscoverScrollObserver(offset: Binding(get: { heroState.scrollY }, set: { value in
                     // Past the hero's foot the backdrop has faded out and nothing else follows the scroll: the offset
                     // stops there, so scrolling the shelves no longer draws the backdrop again on every frame (#3412).
@@ -274,11 +282,21 @@ struct DiscoverLibraryView: View {
             }
             .frame(maxWidth: .infinity).focusSection()
             .padding(.top, 50)
+            .opacity(tvRowHidden ? 0 : 1).disabled(tvRowHidden)
         }
         // Back from anywhere below goes to the source button first; Back on it opens the source list.
         .onExitCommand {
-            if tvFocus == .source, let onSwitchSource { onSwitchSource() }
-            else { tvFocus = onSwitchSource != nil ? .source : .search }
+            if tvFocus == .source, let onSwitchSource { onSwitchSource(); return }
+            let target: DiscoverTVFocus = onSwitchSource != nil ? .source : .search
+            guard tvRowHidden else { tvFocus = target; return }
+            // The row has scrolled away: bring the top back first, then focus it (retried once).
+            tvScrollTop += 1
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(450))
+                tvFocus = target
+                try? await Task.sleep(for: .milliseconds(450))
+                if tvFocus != target { tvFocus = target }
+            }
         }
         // Entering the page lands on the magnifier, once.
         .task {
