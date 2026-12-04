@@ -392,7 +392,7 @@ private struct SourcesProvider: MusicStreamAlternatives {
     #expect(MusicQualityPreference.losslessPreferred.wantsLossless && !MusicQualityPreference.high.wantsLossless)
 }
 
-@Test func lossyFirstKeepsLookingForLossless() async throws {
+@Test func lossyFirstPlaysWithoutWaitingForLossless() async throws {
     var track = qqTrack("十年", ["陈奕迅"], duration: 205.4, id: "q")
     track.ids[.netease] = "66842"
     let vkeys = FakeProvider(id: .vkeys, platforms: [.qq]) { _ in stream("/mp3/205.4") }
@@ -400,8 +400,9 @@ private struct SourcesProvider: MusicStreamAlternatives {
         try await Task.sleep(for: .milliseconds(100))
         return stream("/flac/16/44100/205.42")
     }
+    // Start-up first: the first complete stream plays, marked as below the quality asked, rather than waiting on a better one.
     let selection = try await resolver([vkeys, gd]).select(track, preference: .losslessPreferred)
-    #expect(selection.candidate.provider == .gdstudio && !selection.degraded)
+    #expect(selection.candidate.provider == .vkeys && selection.degraded)
     // A different, longer version is refused rather than played in its place.
     let live = FakeProvider(id: .gdstudio, platforms: [.netease]) { _ in stream("/flac/16/44100/260") }
     let fallback = try await resolver([vkeys, live]).select(track, preference: .losslessPreferred)

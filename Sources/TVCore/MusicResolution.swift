@@ -413,9 +413,11 @@ public struct MusicResolver: Sendable {
                         attempts.append(MusicAttempt(candidate: candidate, outcome: .playable(probe), seconds: seconds))
                         let item = Found(candidate: candidate, stream: stream, probe: probe, order: order); order += 1
                         found.append(item)
-                        // The wanted kind of audio, complete: nothing left to compare.
-                        let wanted = preference.wantsLossless ? probe.format.isLossless : !probe.format.isLossless
-                        if wanted && probe.completeness == .complete { group.cancelAll(); return item }
+                        // The first complete stream wins: the quality the listener set was asked of the channel, and
+                        // looking for a better one only delays the start. Lossless-only still takes lossless alone;
+                        // when nothing plays at the asked quality the channels fail and the fallbacks below step down.
+                        let acceptable = preference == .losslessPreferred ? true : (preference == .losslessOnly ? probe.format.isLossless : !probe.format.isLossless)
+                        if acceptable && probe.completeness == .complete { group.cancelAll(); return item }
                     case .failure(let error):
                         attempts.append(MusicAttempt(candidate: candidate, outcome: .failed(error), seconds: seconds))
                     }
@@ -423,7 +425,7 @@ public struct MusicResolver: Sendable {
                 return nil
             }
             if let winner {
-                return selection(track, winner, degraded: false, attempts: attempts, untried: queue)
+                return selection(track, winner, degraded: preference.wantsLossless && !winner.probe.format.isLossless, attempts: attempts, untried: queue)
             }
         }
         for candidate in queue {
