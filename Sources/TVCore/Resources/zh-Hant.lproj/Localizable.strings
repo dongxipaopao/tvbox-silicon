@@ -2384,3 +2384,10 @@
 "Python Sources" = "py源";
 "Immersive Display" = "沉浸式顯示";
 "Immersive Display Detail" = "把所有音樂擴充的歌單合併成一整面封面牆，不顯示欄目標題，自動去重。";
+"Merge Similar Sections" = "合併同類欄目";
+"Merge Similar Sections Detail" = "把不同音樂擴充裡同類的欄目（推薦、新歌、榜單等）歸到同一個欄目下，歌單合併並去重。與沉浸式顯示同時開啟時，不顯示標題，沿用合併後的順序。";
+"Merged Charts" = "榜單";
+"Merged New Albums" = "新碟上架";
+"Merged New Songs" = "新歌";
+"Merged Recommended" = "推薦";
+"Merged Popular Playlists" = "熱門歌單";

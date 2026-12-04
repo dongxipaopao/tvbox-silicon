@@ -62,6 +62,8 @@ struct MusicTopResults: View {
 
 /// Immersive Display (Music Extensions settings): the extensions' playlists as one wall of covers, with no shelf titles.
 enum MusicImmersive { static let key = "music.immersiveExtensions" }
+/// Merge Similar Sections (Music Extensions settings): the extensions' shelves of one kind (recommended, new songs, charts) as one.
+enum MusicMergeSections { static let key = "music.mergeSimilarSections" }
 
 enum MusicBrowseMetrics {
     #if os(tvOS)
@@ -155,7 +157,7 @@ struct MusicCollectionTile: View {
 /// shelf (charts, playlists, new albums), scrolling sideways. On the Mac and iPhone a shelf's title
 /// opens all of it as a grid. The shelves come from `MusicBrowseModel`, whatever catalog filled them.
 struct MusicBrowseShelves: View {
-    let sections: [MusicBrowseSection]
+    let allSections: [MusicBrowseSection]
     /// The listener's imported playlists, as a card row above every other shelf (charts and the rest).
     var importedPlaylists: [MusicPlaylist] = []
     /// Apple TV: the page's focus scope, whose first focus is the first cover of the first shelf.
@@ -166,7 +168,11 @@ struct MusicBrowseShelves: View {
     /// Apple TV: the page's explicit focus (`.defaultFocus` on the page); the first cover carries "music.firstCover".
     var pageFocus: FocusState<String?>.Binding? = nil
     @AppStorage(MusicImmersive.key) private var immersive = false
+    @AppStorage(MusicMergeSections.key) private var mergesSimilar = false
 
+    /// The sections as the two switches in Music Extensions settings shape them. With both on, Immersive Display wins on
+    /// titles (there are none) and takes the merged shelves' order and lists.
+    private var sections: [MusicBrowseSection] { mergesSimilar ? MusicBrowse.mergeSimilar(allSections) : allSections }
     private var immersiveOn: Bool { immersive && sections.contains { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) } }
     /// The shelves shown as shelves: all of them, or with Immersive Display the built-in catalogs' only.
     private var shown: [MusicBrowseSection] { immersiveOn ? sections.filter { !$0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) } : sections }

@@ -56,6 +56,42 @@ public enum MusicBrowse {
     /// The shelves of the imported music extensions carry IDs that start with this.
     public static let extensionShelfPrefix = "ext:"
 
+    /// The kind of shelf an extension's group name says it is (Merge Similar Sections): its key, the English title the
+    /// merged shelf is shown under, and the words that name it. Tried in this order, so "推荐新歌" is New Songs.
+    static let sectionKinds: [(key: String, title: String, words: [String])] = [
+        ("charts", "Merged Charts", ["榜", "chart", "rank", "billboard"]),
+        ("albums", "Merged New Albums", ["新碟", "新专辑", "新专", "new album", "新品"]),
+        ("songs", "Merged New Songs", ["新歌", "新曲", "new song", "new release", "new music"]),
+        ("recommended", "Merged Recommended", ["推荐", "每日", "猜你", "recommend", "daily", "for you"]),
+        ("popular", "Merged Popular Playlists", ["热门", "热歌", "流行", "华语", "精选", "歌单", "hot", "popular", "playlist", "pop"]),
+    ]
+
+    static func sectionKind(of title: String) -> (key: String, title: String)? {
+        let lower = title.lowercased()
+        for kind in sectionKinds where kind.words.contains(where: { lower.contains($0) }) { return (kind.key, kind.title) }
+        return nil
+    }
+
+    /// The imported extensions' shelves with those of one kind put under one shelf, their lists merged and each once. A
+    /// shelf whose name says no kind is merged only with a shelf of the same name. Other shelves, and the order the kinds first
+    /// appear in, stay as they were.
+    public static func mergeSimilar(_ sections: [MusicBrowseSection]) -> [MusicBrowseSection] {
+        var order: [String] = [], titles: [String: String] = [:], parts: [String: [MusicBrowseSection]] = [:]
+        var passthrough: [String: MusicBrowseSection] = [:]
+        for section in sections {
+            guard section.id.hasPrefix(extensionShelfPrefix) else { passthrough[section.id] = section; order.append(section.id); continue }
+            let kind = sectionKind(of: section.title)
+            let key = extensionShelfPrefix + "group:" + (kind?.key ?? "name:" + section.title.lowercased())
+            if parts[key] == nil { order.append(key); titles[key] = kind.map { L10n.text($0.title) } ?? section.title }
+            parts[key, default: []].append(section)
+        }
+        return order.compactMap { key in
+            if let section = passthrough[key] { return section }
+            guard let shelves = parts[key] else { return nil }
+            return MusicBrowseSection(id: key, title: titles[key] ?? "", collections: flatten(shelves))
+        }
+    }
+
     /// One row per shelf ID, in the order the sources first list them. A shelf several sources share
     /// takes one item from each in turn, so no catalog fills the start of the row; repeats are dropped.
     public static func merge(_ answers: [[MusicBrowseSection]]) -> [MusicBrowseSection] {

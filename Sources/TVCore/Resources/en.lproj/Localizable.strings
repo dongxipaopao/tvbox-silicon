@@ -2384,3 +2384,10 @@
 "Python Sources" = "Python Sources";
 "Immersive Display" = "Immersive Display";
 "Immersive Display Detail" = "Lists every music extension's playlists as one wall of covers, with no shelf titles and no repeats.";
+"Merge Similar Sections" = "Merge Similar Sections";
+"Merge Similar Sections Detail" = "Puts the shelves of the same kind from different music extensions (recommended, new songs, charts…) under one shelf, with their playlists merged and no repeats. With Immersive Display on, there are no titles and the merged order is kept.";
+"Merged Charts" = "Charts";
+"Merged New Albums" = "New Albums";
+"Merged New Songs" = "New Songs";
+"Merged Recommended" = "Recommended";
+"Merged Popular Playlists" = "Popular Playlists";

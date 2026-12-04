@@ -2496,3 +2496,10 @@
 "Python Sources" = "Python ソース";
 "Immersive Display" = "没入表示";
 "Immersive Display Detail" = "すべての音楽拡張機能のプレイリストを、見出しなし・重複なしで1つのカバーの壁にまとめて表示します。";
+"Merge Similar Sections" = "同種の見出しを統合";
+"Merge Similar Sections Detail" = "異なる音楽拡張機能にある同種の見出し（おすすめ、新曲、ランキングなど）を1つにまとめ、プレイリストを重複なしで統合します。没入表示がオンのときは見出しなしで、統合後の順序のまま表示します。";
+"Merged Charts" = "ランキング";
+"Merged New Albums" = "新着アルバム";
+"Merged New Songs" = "新曲";
+"Merged Recommended" = "おすすめ";
+"Merged Popular Playlists" = "人気プレイリスト";

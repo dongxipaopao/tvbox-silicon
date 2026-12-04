@@ -951,9 +951,11 @@ struct MusicExtensionsSection: View {
     @State private var address = ""
     @State private var receiving = false
     @AppStorage(MusicImmersive.key) private var immersive = false
+    @AppStorage(MusicMergeSections.key) private var mergesSimilar = false
     var body: some View {
         TVSettingsSection(title: L10n.text("Music Extensions"), footer: [model.message, MusicExtensionsModel.note].compactMap { $0 }.joined(separator: "\n\n")) {
             TVSettingsToggle(title: L10n.text("Immersive Display"), detail: L10n.text("Immersive Display Detail"), isOn: $immersive)
+            TVSettingsToggle(title: L10n.text("Merge Similar Sections"), detail: L10n.text("Merge Similar Sections Detail"), isOn: $mergesSimilar)
             ForEach(model.items) { item in
                 TVSettingsToggle(title: item.name, detail: MusicExtensionsModel.detail(item), isOn: model.enabled(item))
                 TVSettingsAction(title: L10n.text("Remove “%@”", item.name), destructive: true) { model.remove(item) }
@@ -979,12 +981,20 @@ struct MusicExtensionsSection: View {
     @State private var address = ""
     @State private var importing = false
     @AppStorage(MusicImmersive.key) private var immersive = false
+    @AppStorage(MusicMergeSections.key) private var mergesSimilar = false
     var body: some View {
         Section {
             Toggle(isOn: $immersive) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(L10n.text("Immersive Display"))
                     Text(L10n.text("Immersive Display Detail")).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                }
+            }
+            .settingsSwitch()
+            Toggle(isOn: $mergesSimilar) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(L10n.text("Merge Similar Sections"))
+                    Text(L10n.text("Merge Similar Sections Detail")).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                 }
             }
             .settingsSwitch()
