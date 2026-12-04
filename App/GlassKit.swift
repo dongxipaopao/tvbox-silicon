@@ -27,9 +27,9 @@ extension View {
     /// Apple TV opens the page on its content, with a magnifier at the top right: only pressing it opens the keyboard
     /// (the system search line sat over the keyboard row and pushed the page down). Elsewhere it is `catalogSearchable`.
     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
-    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, onSubmit: @escaping () -> Void = {}) -> some View {
+    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, lift: CGFloat = 0, onSubmit: @escaping () -> Void = {}) -> some View {
         #if os(tvOS)
-        modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, onSubmit: onSubmit))
+        modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, lift: lift, onSubmit: onSubmit))
         #else
         catalogSearchable(text: text, prompt: prompt)
         #endif
@@ -771,6 +771,8 @@ struct TVSearchEntry: ViewModifier {
     let prompt: String
     /// What sits at the top left, on the magnifier's row (a source page's name).
     var leading: AnyView? = nil
+    /// Lifts the magnifier into the row of the back button (Music's page), so the content starts right under that row.
+    var lift: CGFloat = 0
     let onSubmit: () -> Void
     @State private var entering = false
 
@@ -788,6 +790,8 @@ struct TVSearchEntry: ViewModifier {
                 .frame(maxWidth: .infinity)
                 .focusSection()
                 .padding(.trailing, Layout.gutter).padding(.top, 8).padding(.bottom, 8)
+                .offset(y: -lift)
+                .frame(height: lift > 0 ? 0 : nil, alignment: .top)
             }
             .fullScreenCover(isPresented: $entering) { keyboard }
     }

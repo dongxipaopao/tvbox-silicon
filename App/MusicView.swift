@@ -67,7 +67,7 @@ struct MusicView: View {
         .defaultFocus($musicFocus, "music.firstCover")
         #endif
         .screenBackdrop()
-        .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist")) {
+        .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), lift: 96) {
             guard !openLinkedPlaylist(query) else { return }
             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()

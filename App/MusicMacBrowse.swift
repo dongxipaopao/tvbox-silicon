@@ -43,7 +43,7 @@ struct MusicTopResults: View {
             #else
             // The Music page's rails (`MusicBrowseShelves`), with See All left of the first cover.
             let all = Route { AnyView(MusicCollectionsPage(title: title, collections: items)) }
-            WatchNowTVRail(title: title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.width, route: all), gutter: MusicBrowseMetrics.inset, contentMargins: true) {
+            WatchNowTVRail(title: title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.musicSide, route: all), gutter: MusicBrowseMetrics.inset, contentMargins: true) {
                 ForEach(items.prefix(24)) { MusicCollectionTile(collection: $0) }
             }
             .padding(.horizontal, -MusicBrowseMetrics.inset)
@@ -116,7 +116,7 @@ struct MusicCollectionTile: View {
         // Watch Now's and Discover's card: the cover lifts and the captions move down from under it.
         let card = RouteLink { MusicCollectionView(collection: collection) } label: {
             WatchNowTVCover(title: collection.title, detail: collection.subtitle ?? collection.platform.name, poster: collection.artwork,
-                            square: true, symbol: collection.kind == .album ? "square.stack" : "music.note.list")
+                            square: true, side: WatchNowTVCover.musicSide, symbol: collection.kind == .album ? "square.stack" : "music.note.list")
         }
         .cardButton()
         .contextMenu { MusicCollectionLikeButton(collection: collection) }
@@ -183,7 +183,7 @@ struct MusicBrowseShelves: View {
         if immersiveOn {
             let items = MusicBrowse.flatten(sections.filter { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) })
             #if os(tvOS)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: WatchNowTVCover.width), spacing: DiscoverLayout.spacing, alignment: .top)],
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: WatchNowTVCover.musicSide), spacing: DiscoverLayout.spacing, alignment: .top)],
                       alignment: .leading, spacing: 30) {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, collection in
                     let first = index == 0 && shown.isEmpty && importedPlaylists.isEmpty
@@ -210,7 +210,7 @@ struct MusicBrowseShelves: View {
             }
             ForEach(Array(shown.enumerated()), id: \.element.id) { shelf, section in
                 let all = Route { AnyView(MusicCollectionsPage(title: section.title, collections: section.collections)) }
-                WatchNowTVRail(title: section.title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.width, route: all),
+                WatchNowTVRail(title: section.title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.musicSide, route: all),
                                gutter: MusicBrowseMetrics.inset, contentMargins: true) {
                     ForEach(Array(section.collections.enumerated()), id: \.element.id) { index, collection in
                         let first = shelf == 0 && index == 0 && importedPlaylists.isEmpty
@@ -260,7 +260,7 @@ struct MusicImportedPlaylistsShelf: View {
     var body: some View {
         #if os(tvOS)
         let all = Route { AnyView(MusicPlaylistsView()) }
-        WatchNowTVRail(title: Self.title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.width, route: all),
+        WatchNowTVRail(title: Self.title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.musicSide, route: all),
                        gutter: MusicBrowseMetrics.inset, contentMargins: true) {
             ForEach(Array(playlists.prefix(24).enumerated()), id: \.element.id) { index, playlist in
                 MusicPlaylistTile(playlist: playlist, firstFocusIn: index == 0 ? focusScope : nil,
@@ -297,7 +297,7 @@ struct MusicPlaylistTile: View {
         #if os(tvOS)
         let card = RouteLink { MusicPlaylistView(id: playlist.id) } label: {
             WatchNowTVCover(title: playlist.name, detail: L10n.text("%lld songs", playlist.tracks.count),
-                            poster: artwork, square: true, symbol: "music.note.list")
+                            poster: artwork, square: true, side: WatchNowTVCover.musicSide, symbol: "music.note.list")
         }
         .cardButton()
         if let firstFocusIn {
@@ -342,7 +342,7 @@ struct MusicCollectionsPage: View {
                 Text(title).font(.largeTitle.weight(.bold))
                 #endif
                 #if os(tvOS)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: WatchNowTVCover.width), spacing: DiscoverLayout.spacing, alignment: .top)],
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: WatchNowTVCover.musicSide), spacing: DiscoverLayout.spacing, alignment: .top)],
                           alignment: .leading, spacing: 30) {
                     ForEach(collections) { MusicCollectionTile(collection: $0) }
                 }

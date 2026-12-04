@@ -358,6 +358,8 @@ struct WatchNowTVRow<Content: View>: View {
 struct WatchNowTVCover: View {
     static let width = DiscoverLayout.posterWidth
     static let height = DiscoverLayout.posterWidth * 1.5
+    /// The side of Music's square covers: a little smaller than a poster's width, so more of each rail shows.
+    static let musicSide = DiscoverLayout.posterWidth * 0.86
     static let landscapeWidth = DiscoverLayout.landscapeWidth
     static let landscapeHeight = DiscoverLayout.landscapeWidth * 9 / 16
     let title: String
@@ -369,10 +371,12 @@ struct WatchNowTVCover: View {
     var badge: (text: String, color: Color)? = nil
     /// Square, at the poster's width: an album's or a playlist's cover.
     var square = false
+    /// The side of a square cover when it is not the poster's width.
+    var side: CGFloat? = nil
     /// Shown until the cover loads, and when there is none.
     var symbol = "film"
-    private var width: CGFloat { landscape ? Self.landscapeWidth : Self.width }
-    private var height: CGFloat { landscape ? Self.landscapeHeight : square ? Self.width : Self.height }
+    private var width: CGFloat { landscape ? Self.landscapeWidth : square ? (side ?? Self.width) : Self.width }
+    private var height: CGFloat { landscape ? Self.landscapeHeight : square ? (side ?? Self.width) : Self.height }
     var body: some View {
         VStack(spacing: 5) {
             PosterImage(url: poster, headers: headers, symbol: symbol).frame(width: width, height: height)
