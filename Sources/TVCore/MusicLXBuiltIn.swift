@@ -15,14 +15,10 @@ public struct LXBuiltInSource: Identifiable, Hashable, Sendable {
     public var id: String { "builtin-" + key }
     var asset: String { "assets://music/lx/\(key).js" }
     public var script: String? { ScriptAssets.bundled(asset) }
-    /// Where the script comes from, to refresh it. A source that is only in some builds keeps its address in the app too.
+    /// Where the script comes from, to refresh it.
     var origin: URL? {
-        if key == Self.personalKey { return ScriptAssets.bundled("assets://music/lx/personal.url").flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) } }
         return URL(string: "https://raw.githubusercontent.com/pdone/lx-music-source/main/\(key)/latest.js")
     }
-
-    /// The source a build adds from its own secret (its script and address are not in the public repository).
-    static let personalKey = "personal"
 
     private static func entry(_ key: String, _ name: String, _ declared: String, on: Bool = false) -> LXBuiltInSource {
         var sources: [String: [String]] = [:]
@@ -35,7 +31,6 @@ public struct LXBuiltInSource: Identifiable, Hashable, Sendable {
 
     /// In the order they are added to the list.
     public static let all: [LXBuiltInSource] = [
-        entry(personalKey, "Hei Music聚合源", "kg:128k/320k/flac kw:128k/320k/flac mg:128k/320k/flac tx:128k/320k/flac wy:128k/320k/flac", on: true),
         entry("fish", "fish_music", "kg:128k/320k/flac kw:128k/320k/flac/flac24bit mg:128k/320k/flac tx:128k/320k/flac/flac24bit wy:128k/320k/flac", on: true),
         entry("xinglan", "星澜聚合音源", "kg:128k/320k/flac kw:128k/320k/flac/flac24bit mg:128k/320k/flac/flac24bit tx:128k/320k/flac/flac24bit wy:128k/320k/flac", on: true),
         entry("jiexiang", "杰翔聚合音源", "kg:128k/320k/flac kw:128k/320k/flac/flac24bit mg:128k/320k/flac tx:128k/320k/flac wy:128k/320k/flac", on: true),

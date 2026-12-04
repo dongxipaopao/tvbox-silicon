@@ -267,7 +267,8 @@ private struct ScriptTransport: MusicTransport {
     let (library, folder, defaults) = try temporaryLibrary()
     defer { try? FileManager.default.removeItem(at: folder) }
     // Each one's script is in the app, named as the catalog says, and is a plain address to refresh from.
-    let inApp = LXBuiltInSource.all.filter { $0.key != LXBuiltInSource.personalKey }
+    let inApp = LXBuiltInSource.all
+    #expect(!inApp.contains { $0.key == "personal" })
     #expect(inApp.count == 7)
     for built in inApp {
         let script = try #require(built.script)
