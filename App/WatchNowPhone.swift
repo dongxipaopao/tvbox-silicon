@@ -90,6 +90,15 @@ struct WatchNowPhonePage: View {
         if sections.contains(.favorites), store.favorites.filmsAndSeriesCount > 0 {
             WatchNowPhoneFavorites(action: { openSection(.favorites) })
                 .accessibilityIdentifier("home.favorites")
+        } else if sections.contains(.favorites) {
+            // T367: an empty shelf still shows, so the section is findable; the heading opens the Favorites page.
+            VStack(alignment: .leading, spacing: 0) {
+                WatchNowPhoneHeading(title: L10n.text("Favorites"), action: { openSection(.favorites) })
+                Text(L10n.text("Tap the heart on a show's page or next to a live channel to save it on this device."))
+                    .font(.callout).foregroundStyle(.secondary)
+                    .padding(.horizontal, DiscoverLayout.gutter)
+            }
+            .accessibilityIdentifier("home.favorites.empty")
         }
         if sections.contains(.pinnedSources) {
             let pinned = store.orderedSites(config).filter { store.pinnedSources.contains($0, origin: config.origin) }

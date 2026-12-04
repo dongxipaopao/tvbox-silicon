@@ -113,6 +113,14 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: Layout.sectionSpacing) {
             if showsContinueWatching, !store.playbackHistory.entries.isEmpty { continueWatching }
             if showsFavorites, store.favorites.filmsAndSeriesCount > 0 { favorites }
+            else if showsFavorites {
+                VStack(alignment: .leading, spacing: 12) {
+                    SectionHeader(title: L10n.text("Favorites")) { openSection(.favorites) }
+                    Text(L10n.text("Tap the heart on a show's page or next to a live channel to save it on this device."))
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                .accessibilityIdentifier("home.favorites.empty")
+            }
             if let config = store.subscription {
                 if showsPinnedSources, store.orderedSites(config).contains(where: { store.pinnedSources.contains($0, origin: config.origin) }) {
                     pinnedSources(config)
