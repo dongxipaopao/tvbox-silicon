@@ -1,0 +1,52 @@
+diff --git a/Sources/TVCore/MusicResolution.swift b/Sources/TVCore/MusicResolution.swift
+index e6df2d17..a8b70c2d 100644
+--- a/Sources/TVCore/MusicResolution.swift
++++ b/Sources/TVCore/MusicResolution.swift
+@@ -413,9 +413,11 @@ public struct MusicResolver: Sendable {
+                         attempts.append(MusicAttempt(candidate: candidate, outcome: .playable(probe), seconds: seconds))
+                         let item = Found(candidate: candidate, stream: stream, probe: probe, order: order); order += 1
+                         found.append(item)
+-                        // The wanted kind of audio, complete: nothing left to compare.
+-                        let wanted = preference.wantsLossless ? probe.format.isLossless : !probe.format.isLossless
+-                        if wanted && probe.completeness == .complete { group.cancelAll(); return item }
++                        // The first complete stream wins: the quality the listener set was asked of the channel, and
++                        // looking for a better one only delays the start. Lossless-only still takes lossless alone;
++                        // when nothing plays at the asked quality the channels fail and the fallbacks below step down.
++                        let acceptable = preference == .losslessPreferred ? true : (preference == .losslessOnly ? probe.format.isLossless : !probe.format.isLossless)
++                        if acceptable && probe.completeness == .complete { group.cancelAll(); return item }
+                     case .failure(let error):
+                         attempts.append(MusicAttempt(candidate: candidate, outcome: .failed(error), seconds: seconds))
+                     }
+@@ -423,7 +425,7 @@ public struct MusicResolver: Sendable {
+                 return nil
+             }
+             if let winner {
+-                return selection(track, winner, degraded: false, attempts: attempts, untried: queue)
++                return selection(track, winner, degraded: preference.wantsLossless && !winner.probe.format.isLossless, attempts: attempts, untried: queue)
+             }
+         }
+         for candidate in queue {
+diff --git a/Tests/TVCoreTests/MusicTests.swift b/Tests/TVCoreTests/MusicTests.swift
+index 7732cc6a..7d01e414 100644
+--- a/Tests/TVCoreTests/MusicTests.swift
++++ b/Tests/TVCoreTests/MusicTests.swift
+@@ -392,7 +392,7 @@ private struct SourcesProvider: MusicStreamAlternatives {
+     #expect(MusicQualityPreference.losslessPreferred.wantsLossless && !MusicQualityPreference.high.wantsLossless)
+ }
+ 
+-@Test func lossyFirstKeepsLookingForLossless() async throws {
++@Test func lossyFirstPlaysWithoutWaitingForLossless() async throws {
+     var track = qqTrack("十年", ["陈奕迅"], duration: 205.4, id: "q")
+     track.ids[.netease] = "66842"
+     let vkeys = FakeProvider(id: .vkeys, platforms: [.qq]) { _ in stream("/mp3/205.4") }
+@@ -400,8 +400,9 @@ private struct SourcesProvider: MusicStreamAlternatives {
+         try await Task.sleep(for: .milliseconds(100))
+         return stream("/flac/16/44100/205.42")
+     }
++    // Start-up first: the first complete stream plays, marked as below the quality asked, rather than waiting on a better one.
+     let selection = try await resolver([vkeys, gd]).select(track, preference: .losslessPreferred)
+-    #expect(selection.candidate.provider == .gdstudio && !selection.degraded)
++    #expect(selection.candidate.provider == .vkeys && selection.degraded)
+     // A different, longer version is refused rather than played in its place.
+     let live = FakeProvider(id: .gdstudio, platforms: [.netease]) { _ in stream("/flac/16/44100/260") }
+     let fallback = try await resolver([vkeys, live]).select(track, preference: .losslessPreferred)
