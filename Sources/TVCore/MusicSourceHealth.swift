@@ -111,7 +111,9 @@ public actor MusicHealth {
         let gap = MusicPacing.foreground ? 0 : Self.pacingGap()
         let slot = max((requests[service]?.last ?? .distantPast).addingTimeInterval(gap), now)
         var recent = (requests[service] ?? []).filter { slot.timeIntervalSince($0) < Self.window }
-        guard recent.count < limit else {
+        // The listener's own request (starting a song, a search) is never refused by this count: the budget protects the
+        // services from batch work such as caching, and a refusal here would show as the channel limiting requests.
+        guard recent.count < limit || MusicPacing.foreground else {
             requests[service] = recent
             throw .rateLimited(until: recent.min().map { $0.addingTimeInterval(Self.window) })
         }

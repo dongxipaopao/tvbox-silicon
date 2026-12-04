@@ -90,3 +90,11 @@ private func candidate(_ provider: String, _ song: String) -> MusicCandidate {
     #expect(Date().timeIntervalSince(start) < 1)
     #expect(await health.remaining("gdstudio") == 48)
 }
+
+@Test func aSongTheListenerWaitsOnIsNeverRefusedByTheBudget() async throws {
+    let health = MusicHealth(file: nil)
+    let now = Date()
+    for second in 0..<50 { try await health.admit("gdstudio", now: now.addingTimeInterval(Double(second))) }
+    try await MusicPacing.$foreground.withValue(true) { try await health.admit("gdstudio", now: now.addingTimeInterval(60)) }
+    await #expect(throws: MusicProviderError.self) { try await health.admit("gdstudio", now: now.addingTimeInterval(61)) }
+}
