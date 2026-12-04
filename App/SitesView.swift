@@ -1355,8 +1355,8 @@ struct SiteBrowseView: View {
                     // A plain VStack: the grid below is the lazy part. A LazyVStack around one long LazyVGrid lost
                     // its place on a fast scroll back up and left the page blank (#3747).
                     VStack(alignment: .leading, spacing: 20) {
-                        Color.clear.frame(height: 0).id("site.top")
                         #if os(tvOS)
+                        Color.clear.frame(height: 0).id("site.top")
                         // The remote's keyboard has no return key, so typing only edits the query; as in
                         // the Search tab, a focusable button below the keyboard runs the search.
                         let pending = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1409,7 +1409,7 @@ struct SiteBrowseView: View {
                         // The viewer's per-source wide-covers choice (#T264); an index page names titles and a
                         // drive's folders have their own cards, so neither switches.
                         let landscape = showsBilibiliTiles || (widePosters && !isIndex && !site.isCloudFiles)
-                        LazyVGrid(columns: landscape ? Self.bilibiliColumns : Layout.posterColumns, spacing: Layout.gridRowSpacing) {
+                        LazyVGrid(columns: landscape ? Self.bilibiliColumns : Layout.posterColumns, spacing: landscape ? Self.landscapeRowSpacing : Layout.gridRowSpacing) {
                             ForEach(browser.videos) { video in
                                 let first = video.id == browser.videos.first?.id
                                 Group {
@@ -1417,7 +1417,7 @@ struct SiteBrowseView: View {
                                     if isIndex {
                                         Button { store.searchVideos(video.name) } label: { PosterCard(video: video) }.cardButton()
                                     } else if landscape {
-                                        RouteLink { CatalogDestination(video: video, client: client) } label: { BilibiliVideoTile(video: video, width: nil) }.cardButton()
+                                        RouteLink { CatalogDestination(video: video, client: client) } label: { BilibiliVideoTile(video: video, width: nil, tight: true) }.cardButton()
                                     } else if site.isCloudFiles, let file = CloudFilesSource.file(of: video) {
                                         // A drive's folders and videos with the posters their names find (#880).
                                         CloudPosterLink(file: file, client: client, parent: folder?.name) { CatalogDestination(video: video, client: client) }
@@ -1442,7 +1442,16 @@ struct SiteBrowseView: View {
                             // A focus section, so moving down from a cover in any column reaches Load More or Try Again.
                             loadMoreFooter.tvFocusSection()
                         }
-                    }.pageContainer()
+                    }
+                    #if !os(tvOS)
+                    // The top anchor is the page itself: an empty view above the chips cost a whole row gap, and the
+                    // search field sat that far from them. The gutter above is trimmed too, a third of what it was.
+                    .id("site.top")
+                    #endif
+                    #if os(iOS)
+                    .padding(.top, -8)
+                    #endif
+                    .pageContainer()
                 }
                 #if os(tvOS)
                 .defaultFocus($tvFocus, tvOpensOnSwitcher ? "site.switcher" : "site.firstPoster")
@@ -4856,6 +4865,14 @@ extension SiteBrowseView {
     /// The viewer's own choice of wide 16:9 covers on this source's page (#T264), from the toolbar's poster button.
     var widePosters: Bool { store.landscapePosterSources.contains(site, origin: origin) }
 
+    /// Between a landscape cover's caption and the next row's cover: phones and the Mac read tighter than the TV wall.
+    static var landscapeRowSpacing: CGFloat {
+        #if os(tvOS)
+        Layout.gridRowSpacing
+        #else
+        10
+        #endif
+    }
     static var bilibiliColumns: [GridItem] {
         #if os(tvOS)
         Array(repeating: GridItem(.flexible(), spacing: 32, alignment: .top), count: 4)

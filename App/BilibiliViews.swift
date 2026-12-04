@@ -878,15 +878,18 @@ struct BilibiliVideoTile: View {
     var live = false
     /// Its width in a row; nil in a grid, whose column sets it.
     var width: CGFloat? = BilibiliMetrics.tile
+    /// A source's page: the line under the title follows it closely, whether the title takes one line or two, rather
+    /// than a fixed two-line space that left a gap under a short title.
+    var tight = false
     var body: some View {
         #if os(iOS)
         // Discover's landscape card: the cover with a hairline edge, two lines of title and a quiet line under them.
-        VStack(alignment: .leading, spacing: 7) {
+        VStack(alignment: .leading, spacing: tight ? 6 : 7) {
             cover(corner: 12)
                 .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.1), lineWidth: 0.5) }
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: tight ? 1 : 3) {
                 Text(video.name).font(.system(size: DiscoverLayout.caption, weight: .medium)).foregroundStyle(.primary)
-                    .lineLimit(2, reservesSpace: true).multilineTextAlignment(.leading)
+                    .lineLimit(2, reservesSpace: !tight).multilineTextAlignment(.leading)
                 Text(video.remarks.isEmpty ? " " : video.remarks).font(.system(size: DiscoverLayout.secondary, design: .rounded))
                     .foregroundStyle(.primary.opacity(0.56)).lineLimit(1)
             }
