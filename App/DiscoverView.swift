@@ -97,8 +97,12 @@ struct DiscoverLibraryView: View {
     /// Scrolled past the hero's foot: on the Mac the toolbar's scroll edge comes back.
     @State private var pastHero = false
     @Environment(\.openRoute) private var openRoute
+    /// The content-source button, drawn in the first row on Apple TV beside the magnifier (`DiscoverView` supplies both).
+    var sourceTitle: String = "TMDB"
+    var onSwitchSource: (() -> Void)? = nil
     #if os(tvOS)
     @FocusState private var tvFocus: DiscoverTVFocus?
+    @State private var tvDefaultFocused = false
     #endif
     @AppStorage("discover.hiddenSections") private var hiddenSections = ""
     /// Comma-separated section ids in the viewer's order (Edit Layout, drag to reorder). Featured Titles stays first.
@@ -229,22 +233,60 @@ struct DiscoverLibraryView: View {
         #endif
         #endif
         #if os(tvOS)
-        .overlay(alignment: .topTrailing) {
-            Button { searchShown = true } label: {
-                Image(systemName: "text.magnifyingglass").font(.system(size: 28))
-                    .frame(width: 76, height: 76).glassSurface(.regular, in: Circle())
-            }.tileButton()
-                .focused($tvFocus, equals: .search)
-                .onMoveCommand { direction in
-                    if direction == .down, heroShown, !featured.isEmpty {
-                        tvFocus = .page(featured.firstIndex { $0.key == heroState.id } ?? 0)
+        .overlay(alignment: .topLeading) {
+            // One row, one focus section: the source button right after the page's own "Discover" pill, the magnifier at the
+            // right end. Two full-width sections stacked on the same row (one for each button) left the source button
+            // unreachable: Up from the hero always chose the other one.
+            HStack(spacing: 0) {
+                if let onSwitchSource {
+                    Button(action: onSwitchSource) {
+                        HStack(spacing: 6) {
+                            Text(sourceTitle).lineLimit(1)
+                            Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
+                        }.font(.system(size: 30, weight: .semibold))
                     }
+                    .glassPill()
+                    .focused($tvFocus, equals: .source)
+                    .onMoveCommand { direction in
+                        if direction == .down, heroShown, !featured.isEmpty {
+                            tvFocus = .page(featured.firstIndex { $0.key == heroState.id } ?? 0)
+                        }
+                    }
+                    .accessibilityLabel(L10n.text("Switch Source"))
+                    .accessibilityValue(sourceTitle)
+                    .accessibilityIdentifier("discover.source")
+                    .padding(.leading, 340)
                 }
-                .accessibilityLabel(L10n.text("Search Catalog"))
-                .accessibilityIdentifier("discover.home.search")
-                .padding(.trailing, 50)
-                .frame(maxWidth: .infinity, alignment: .trailing).focusSection()
-                .padding(.top, 50)
+                Spacer(minLength: 0)
+                Button { searchShown = true } label: {
+                    Image(systemName: "text.magnifyingglass").font(.system(size: 28))
+                        .frame(width: 76, height: 76).glassSurface(.regular, in: Circle())
+                }.tileButton()
+                    .focused($tvFocus, equals: .search)
+                    .onMoveCommand { direction in
+                        if direction == .down, heroShown, !featured.isEmpty {
+                            tvFocus = .page(featured.firstIndex { $0.key == heroState.id } ?? 0)
+                        }
+                    }
+                    .accessibilityLabel(L10n.text("Search Catalog"))
+                    .accessibilityIdentifier("discover.home.search")
+                    .padding(.trailing, 50)
+            }
+            .frame(maxWidth: .infinity).focusSection()
+            .padding(.top, 50)
+        }
+        // Back from anywhere below goes to the source button first; Back on it opens the source list.
+        .onExitCommand {
+            if tvFocus == .source, let onSwitchSource { onSwitchSource() }
+            else { tvFocus = onSwitchSource != nil ? .source : .search }
+        }
+        // Entering the page lands on the magnifier, once.
+        .task {
+            guard !tvDefaultFocused else { return }
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !tvDefaultFocused else { return }
+            tvDefaultFocused = true
+            if tvFocus != .source { tvFocus = .search }
         }
         #else
         .toolbar {
@@ -2029,7 +2071,7 @@ struct DiscoverView: View {
     @ViewBuilder private var page: some View {
         switch content {
         case .library:
-            DiscoverLibraryView()
+            DiscoverLibraryView(sourceTitle: title, onSwitchSource: { choosing = true })
         case .site(let key):
             if let config = store.subscription, let site = sites.first(where: { $0.key == key }) {
                 SiteView(site: site, origin: config.origin, jarURL: config.spiderURL).id(key)
@@ -2051,14 +2093,17 @@ struct DiscoverView: View {
     var body: some View {
         page
             #if os(tvOS)
-            .overlay(alignment: content == .library ? .topLeading : .top) {
+            .overlay(alignment: .top) {
+                // TMDB's own page draws this button in its first row, beside the magnifier.
+                if content != .library {
                 Button { choosing = true } label: { menuLabel.font(.system(size: 30, weight: .semibold)) }
                     .glassPill()
                     .accessibilityLabel(L10n.text("Switch Source"))
                     .accessibilityValue(title)
                     .accessibilityIdentifier("discover.source")
-                    .padding(.leading, content == .library ? 50 : 0).padding(.top, 50)
-                    .frame(maxWidth: content == .library ? .infinity : nil, alignment: .leading).focusSection()
+                    .padding(.top, 50)
+                    .frame(maxWidth: nil, alignment: .leading).focusSection()
+                }
             }
             #else
             .toolbar {
