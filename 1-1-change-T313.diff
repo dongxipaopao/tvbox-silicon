@@ -1,0 +1,229 @@
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index 04883ed7..de7180fe 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -339,7 +339,7 @@ struct MusicView: View {
+     /// One catalog's failure, worded by cause: risk control and rate limits lift on their own.
+     private func failureNotice(_ platform: MusicPlatform, _ error: MusicProviderError) -> String {
+         switch error {
+-        case .rateLimited, .upstreamRisk:
++        case .rateLimited, .upstreamRisk, .ownThrottle:
+             L10n.text("%@ is limiting requests, so these results are from the other catalogs. Try again in a few minutes.", platform.name)
+         default:
+             L10n.text("%@ didn't answer, so these results are from the other catalogs.", platform.name)
+diff --git a/Sources/TVCore/MusicDownloads.swift b/Sources/TVCore/MusicDownloads.swift
+index d14de222..2a87374f 100644
+--- a/Sources/TVCore/MusicDownloads.swift
++++ b/Sources/TVCore/MusicDownloads.swift
+@@ -56,7 +56,7 @@ public struct MusicDownloadedCollection: Codable, Identifiable, Hashable, Sendab
+     /// When a failed download may run again: only a rate limit waits — as long as the channel said, a
+     /// minute when it did not — and only a few times per song; anything else fails at once.
+     nonisolated static func rateLimitWait(_ error: Error, retries: Int, now: Date = Date()) -> Date? {
+-        guard retries < limitRetriesAllowed, case .rateLimited(let until) = MusicProviderError(error) else { return nil }
++        guard retries < limitRetriesAllowed, let until = MusicProviderError(error).limitedUntil else { return nil }
+         return max(until ?? now.addingTimeInterval(60), now)
+     }
+ 
+diff --git a/Sources/TVCore/MusicModels.swift b/Sources/TVCore/MusicModels.swift
+index 57b2cefd..f3dbd43e 100644
+--- a/Sources/TVCore/MusicModels.swift
++++ b/Sources/TVCore/MusicModels.swift
+@@ -294,6 +294,8 @@ public enum MusicProviderError: LocalizedError, Hashable, Sendable {
+     /// The audio runs clearly longer than the recording: another version, seconds long.
+     case differentRecording(Double)
+     case rateLimited(until: Date?)
++    /// The app's own request budget held this request back; the channel itself said nothing. Never blamed on a channel.
++    case ownThrottle(until: Date?)
+     /// The provider's upstream account was blocked by the platform's risk control.
+     case upstreamRisk
+     case authRequired
+@@ -315,6 +317,7 @@ public enum MusicProviderError: LocalizedError, Hashable, Sendable {
+         case .preview(let seconds): L10n.text("This channel only has a %lld-second preview.", Int(seconds.rounded()))
+         case .differentRecording: L10n.text("This channel has a different version of the song.")
+         case .rateLimited: L10n.text("The channel is limiting requests. Try again in a few minutes.")
++        case .ownThrottle: L10n.text("The app is pacing its own requests to protect the music source. Try again in a minute.")
+         case .upstreamRisk: L10n.text("The channel's music account is blocked for now.")
+         case .authRequired: L10n.text("The channel needs a valid key.")
+         case .timeout: L10n.text("The channel took too long to answer.")
+@@ -332,17 +335,26 @@ public enum MusicProviderError: LocalizedError, Hashable, Sendable {
+         switch self {
+         case .invalidResponse(let text), .unsupportedFormat(let text), .network(let text): text
+         case .rateLimited(let until): until.map { "until \($0.formatted(.iso8601))" } ?? "rate limited"
++        case .ownThrottle(let until): "own budget" + (until.map { " until \($0.formatted(.iso8601))" } ?? "")
+         case .preview(let seconds): "preview \(seconds)s"
+         case .differentRecording(let seconds): "different recording \(seconds)s"
+         default: String(describing: self)
+         }
+     }
+ 
++    /// When a limit lifts (nil inside: unknown), for a channel's rate limit and the app's own throttle alike; nil for other failures.
++    public var limitedUntil: Date?? {
++        switch self {
++        case .rateLimited(let until), .ownThrottle(let until): .some(until)
++        default: nil
++        }
++    }
++
+     /// Whether the failure says something about the channel rather than this song or this device.
+     public var countsAgainstChannel: Bool {
+         switch self {
+         case .rateLimited, .upstreamRisk, .authRequired, .timeout, .invalidResponse: true
+-        case .noMatch, .noResource, .preview, .differentRecording, .unsupportedFormat, .notLossless, .network, .cancelled, .noChannels: false
++        case .noMatch, .noResource, .ownThrottle, .preview, .differentRecording, .unsupportedFormat, .notLossless, .network, .cancelled, .noChannels: false
+         }
+     }
+ 
+diff --git a/Sources/TVCore/MusicQueue.swift b/Sources/TVCore/MusicQueue.swift
+index 3793a12a..6a7418a8 100644
+--- a/Sources/TVCore/MusicQueue.swift
++++ b/Sources/TVCore/MusicQueue.swift
+@@ -84,7 +84,7 @@ public struct MusicQueue: Codable, Equatable, Sendable {
+     public static let longestBudgetWait: TimeInterval = 90
+     public static let budgetRetries = 2
+     public static func budgetWait(after error: MusicProviderError, retries: Int, now: Date = Date()) -> TimeInterval? {
+-        guard case .rateLimited(let until) = error, retries < budgetRetries else { return nil }
++        guard let until = error.limitedUntil, retries < budgetRetries else { return nil }
+         // A channel that gave no time is asked again after half a minute.
+         let wait = max(2, (until ?? now.addingTimeInterval(30)).timeIntervalSince(now) + 1)
+         return wait <= longestBudgetWait ? wait : nil
+diff --git a/Sources/TVCore/MusicResolution.swift b/Sources/TVCore/MusicResolution.swift
+index a8b70c2d..e1a7e428 100644
+--- a/Sources/TVCore/MusicResolution.swift
++++ b/Sources/TVCore/MusicResolution.swift
+@@ -522,23 +522,22 @@ public struct MusicResolver: Sendable {
+     /// The failure that best explains why nothing played.
+     /// The rate limit that ends first among `errors`, or nil when no channel was limited.
+     static func soonestLimit(_ errors: [MusicProviderError]) -> MusicProviderError? {
+-        let limits = errors.compactMap { error -> Date?? in
+-            if case .rateLimited(let until) = error { return .some(until) }
+-            return nil
+-        }
+-        guard !limits.isEmpty else { return nil }
+-        return .rateLimited(until: limits.compactMap { $0 }.min())
++        // Only when every failure was a limit: one channel's limit must not hide what the others really said.
++        guard !errors.isEmpty, errors.allSatisfy({ $0.limitedUntil != nil }) else { return nil }
++        let channels = errors.filter { if case .rateLimited = $0 { true } else { false } }
++        let untils = (channels.isEmpty ? errors : channels).compactMap { error -> Date? in error.limitedUntil.flatMap { $0 } }
++        return channels.isEmpty ? .ownThrottle(until: untils.min()) : .rateLimited(until: untils.min())
+     }
+ 
+     static func summary(_ errors: [MusicProviderError], budgetSpent: Bool) -> MusicProviderError {
+         let ranked: [(MusicProviderError) -> Bool] = [
+             { if case .network = $0 { true } else { false } },
+-            { if case .rateLimited = $0 { true } else { false } },
+             { $0 == .upstreamRisk }, { $0 == .authRequired },
+             { if case .preview = $0 { true } else { false } },
+             { if case .differentRecording = $0 { true } else { false } },
+             { if case .unsupportedFormat = $0 { true } else { false } },
+             { $0 == .timeout }, { if case .invalidResponse = $0 { true } else { false } },
++            { if case .rateLimited = $0 { true } else { false } }, { if case .ownThrottle = $0 { true } else { false } },
+         ]
+         for matches in ranked { if let error = errors.first(where: matches) { return error } }
+         return budgetSpent ? .timeout : .noResource
+@@ -587,7 +586,8 @@ public struct MusicResolver: Sendable {
+             return (candidate, .success((stream, probe)), Date().timeIntervalSince(start))
+         } catch {
+             let failure = MusicProviderError(error)
+-            if failure != .cancelled { await health.record(key, error: failure) }
++            // The app's own throttle says nothing about the channel: it starts no cooldown there.
++            if failure != .cancelled, case .ownThrottle = failure {} else if failure != .cancelled { await health.record(key, error: failure) }
+             Diagnostics.shared.record(.info, "music", "\(candidate.provider.rawValue) \(candidate.platform.rawValue) failed: \(failure.detail)")
+             #if DEBUG
+             // QA only: tells the QA server (the `-qaMusicExtension` address) why a candidate failed, so a UI test can read it.
+diff --git a/Sources/TVCore/MusicSourceHealth.swift b/Sources/TVCore/MusicSourceHealth.swift
+index a6692cb0..9b2f789c 100644
+--- a/Sources/TVCore/MusicSourceHealth.swift
++++ b/Sources/TVCore/MusicSourceHealth.swift
+@@ -115,7 +115,7 @@ public actor MusicHealth {
+         // services from batch work such as caching, and a refusal here would show as the channel limiting requests.
+         guard recent.count < limit || MusicPacing.foreground else {
+             requests[service] = recent
+-            throw .rateLimited(until: recent.min().map { $0.addingTimeInterval(Self.window) })
++            throw .ownThrottle(until: recent.min().map { $0.addingTimeInterval(Self.window) })
+         }
+         recent.append(slot)
+         requests[service] = recent
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index c9024ce8..fed02e68 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -785,6 +785,7 @@
+ "This channel only has a %lld-second preview." = "This channel only has a %lld-second preview.";
+ "This channel has a different version of the song." = "This channel has a different version of the song.";
+ "The channel is limiting requests. Try again in a few minutes." = "The channel is limiting requests. Try again in a few minutes.";
++"The app is pacing its own requests to protect the music source. Try again in a minute." = "The app is pacing its own requests to protect the music source. Try again in a minute.";
+ "The channel's music account is blocked for now." = "The channel's music account is blocked for now.";
+ "The channel needs a valid key." = "The channel needs a valid key.";
+ "The channel took too long to answer." = "The channel took too long to answer.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 7f4d20b3..f8760ef4 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -784,6 +784,7 @@
+ "This channel only has a %lld-second preview." = "このチャンネルには %lld 秒の試聴しかありません。";
+ "This channel has a different version of the song." = "このチャンネルの音声はこの曲の別バージョンです。";
+ "The channel is limiting requests. Try again in a few minutes." = "このチャンネルはリクエストを制限しています。数分後にお試しください。";
++"The app is pacing its own requests to protect the music source. Try again in a minute." = "アプリ自身のリクエスト制限により一時的に待機しています（音源の制限ではありません）。1分後にお試しください。";
+ "The channel's music account is blocked for now." = "このチャンネルの音楽アカウントは現在制限されています。";
+ "The channel needs a valid key." = "このチャンネルには有効なキーが必要です。";
+ "The channel took too long to answer." = "このチャンネルの応答が遅すぎます。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 60bcc905..001f8ed5 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -784,6 +784,7 @@
+ "This channel only has a %lld-second preview." = "此渠道只有 %lld 秒试听。";
+ "This channel has a different version of the song." = "此渠道是这首歌的另一个版本。";
+ "The channel is limiting requests. Try again in a few minutes." = "此渠道正在限制请求频率，请几分钟后重试。";
++"The app is pacing its own requests to protect the music source. Try again in a minute." = "应用自身的请求保护暂时拦住了这次请求（不是音源限流）。请一分钟后重试。";
+ "The channel's music account is blocked for now." = "此渠道的音乐账号暂时被风控。";
+ "The channel needs a valid key." = "此渠道需要有效的密钥。";
+ "The channel took too long to answer." = "此渠道响应超时。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 50c149d2..91a30b33 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -784,6 +784,7 @@
+ "This channel only has a %lld-second preview." = "此渠道只有 %lld 秒試聽。";
+ "This channel has a different version of the song." = "此渠道是這首歌的另一個版本。";
+ "The channel is limiting requests. Try again in a few minutes." = "此渠道正在限制請求頻率，請幾分鐘後重試。";
++"The app is pacing its own requests to protect the music source. Try again in a minute." = "應用程式自身的請求保護暫時擋住了這次請求（不是音源限流）。請一分鐘後重試。";
+ "The channel's music account is blocked for now." = "此渠道的音樂帳號暫時被風控。";
+ "The channel needs a valid key." = "此渠道需要有效的金鑰。";
+ "The channel took too long to answer." = "此渠道回應逾時。";
+diff --git a/Tests/TVCoreTests/MusicCachePacingTests.swift b/Tests/TVCoreTests/MusicCachePacingTests.swift
+index a3781714..d9afe2cf 100644
+--- a/Tests/TVCoreTests/MusicCachePacingTests.swift
++++ b/Tests/TVCoreTests/MusicCachePacingTests.swift
+@@ -96,5 +96,17 @@ private func candidate(_ provider: String, _ song: String) -> MusicCandidate {
+     let now = Date()
+     for second in 0..<50 { try await health.admit("gdstudio", now: now.addingTimeInterval(Double(second))) }
+     try await MusicPacing.$foreground.withValue(true) { try await health.admit("gdstudio", now: now.addingTimeInterval(60)) }
+-    await #expect(throws: MusicProviderError.self) { try await health.admit("gdstudio", now: now.addingTimeInterval(61)) }
++    await #expect(throws: MusicProviderError.ownThrottle(until: now.addingTimeInterval(300))) { try await health.admit("gdstudio", now: now.addingTimeInterval(61)) }
++}
++
++@Test func oneChannelsLimitDoesNotHideWhatTheOthersSaid() {
++    let until = Date(timeIntervalSince1970: 1000)
++    // Every failure a limit: still reported as one, a channel's own word before the app's.
++    #expect(MusicResolver.soonestLimit([.rateLimited(until: until), .ownThrottle(until: nil)]) == .rateLimited(until: until))
++    #expect(MusicResolver.soonestLimit([.ownThrottle(until: until)]) == .ownThrottle(until: until))
++    // A limit beside another failure is not the answer: the summary names the other one.
++    #expect(MusicResolver.soonestLimit([.rateLimited(until: until), .noResource]) == nil)
++    #expect(MusicResolver.summary([.rateLimited(until: until), .preview(30)], budgetSpent: false) == .preview(30))
++    #expect(MusicProviderError.ownThrottle(until: nil).countsAgainstChannel == false)
++    #expect(MusicProviderError.ownThrottle(until: nil).errorDescription != MusicProviderError.rateLimited(until: nil).errorDescription)
+ }
+diff --git a/Tests/TVCoreTests/MusicTests.swift b/Tests/TVCoreTests/MusicTests.swift
+index 7d01e414..9ea06a9f 100644
+--- a/Tests/TVCoreTests/MusicTests.swift
++++ b/Tests/TVCoreTests/MusicTests.swift
+@@ -579,7 +579,7 @@ private final class Counter: @unchecked Sendable {
+         try await health.admit("gdstudio", now: now.addingTimeInterval(60))
+         Issue.record("51st request admitted")
+     } catch {
+-        #expect(error == .rateLimited(until: now.addingTimeInterval(300)))
++        #expect(error == .ownThrottle(until: now.addingTimeInterval(300)))
+     }
+     // The window slides: the first request leaves it after five minutes.
+     try await health.admit("gdstudio", now: now.addingTimeInterval(300.5))
