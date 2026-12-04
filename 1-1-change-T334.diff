@@ -1,0 +1,64 @@
+diff --git a/Sources/TVCore/BilibiliHome.swift b/Sources/TVCore/BilibiliHome.swift
+index fbd7b3b..2617ec5 100644
+--- a/Sources/TVCore/BilibiliHome.swift
++++ b/Sources/TVCore/BilibiliHome.swift
+@@ -137,14 +137,23 @@ public enum BilibiliHome {
+     }
+ 
+     /// What plays for a video's first part: Bilibili's own single-file stream, with the headers its CDN needs.
+-    /// `quality` is Bilibili's qn: 64 (720p) for playback, lower for a card's muted preview (T298).
+-    public static func channel(bvid: String, title: String, quality: Int = 64) async throws -> Channel {
++    /// `quality` is Bilibili's qn: 80 (1080p) for playback, where Bilibili gives the best it has up to that (a signed-out
++    /// viewer, or an account without membership, gets 720p or less for most videos); lower for a card's muted preview (T298).
++    /// From 64 up the video comes as DASH when Bilibili answers with it, every quality up to 1080p in one stream that
++    /// the player's Quality menu switches between; a single file otherwise.
++    public static func channel(bvid: String, title: String, quality: Int = 80) async throws -> Channel {
+         let view = try await BilibiliAPI.get("https://api.bilibili.com/x/web-interface/view?bvid=" + (bvid.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? bvid))
+         guard let data = view["data"]?.object, let aid = data["aid"]?.int, let cid = data["cid"]?.int ?? data["pages"]?.array?.first?.object?["cid"]?.int, aid > 0, cid > 0 else {
+             throw TVError.unsupported(L10n.text("Bilibili refused the request. Try again later."))
+         }
+         let reply = try await BilibiliAPI.get("https://api.bilibili.com/x/player/wbi/playurl",
+-                                              signed: ["bvid": bvid, "cid": String(cid), "qn": String(quality), "fnval": "1", "fnver": "0", "fourk": "0", "platform": "html5", "high_quality": "1"])
++                                              signed: ["bvid": bvid, "cid": String(cid), "qn": String(quality), "fnval": quality >= 64 ? "4048" : "1", "fnver": "0", "fourk": "0", "platform": "html5", "high_quality": "1"])
++        if quality >= 64, let dash = reply["data"]?.object?["dash"]?.object,
++           let master = (try? await DashStreams.stream(dashPlay(dash), headers: Bilibili.mediaHeaders)) ?? nil {
++            let name = HTMLText.name(data["title"]?.string ?? title)
++            return Channel(name: name.isEmpty ? title : name, group: L10n.text("Bilibili"), url: master, headers: Bilibili.mediaHeaders,
++                           bilibiliPart: BilibiliAPI.Part(address: "\(aid)_\(cid)"))
++        }
+         guard let text = reply["data"]?.object?["durl"]?.array?.first?.object?["url"]?.string, let url = URL(string: text) else {
+             throw TVError.unsupported(L10n.text("Bilibili gave no stream for this video."))
+         }
+@@ -153,6 +162,32 @@ public enum BilibiliHome {
+                        bilibiliPart: BilibiliAPI.Part(address: "\(aid)_\(cid)"))
+     }
+ 
++    /// Bilibili's `dash` as the player's DASH reader wants it: each file with its addresses and byte ranges. Video above 1080p
++    /// (1080P+, 4K, HDR, 8K) is left out, so the stream starts at 1080p as asked, and the Quality menu lists 1080p and below.
++    static func dashPlay(_ dash: [String: JSONValue]) -> [String: JSONValue] {
++        func files(_ list: [JSONValue]?, video: Bool) -> JSONValue {
++            .array((list ?? []).compactMap(\.object).compactMap { item -> JSONValue? in
++                guard let id = item["id"]?.int, !video || id <= 80 else { return nil }
++                let base = item["baseUrl"]?.string ?? item["base_url"]?.string
++                let backups = (item["backupUrl"] ?? item["backup_url"])?.array?.compactMap(\.string) ?? []
++                let urls = ([base].compactMap { $0 } + backups).map { JSONValue.string($0) }
++                let segment = (item["SegmentBase"] ?? item["segment_base"])?.object
++                guard !urls.isEmpty, let initialization = (segment?["Initialization"] ?? segment?["initialization"])?.string,
++                      let index = (segment?["indexRange"] ?? segment?["index_range"])?.string else { return nil }
++                var out: [String: JSONValue] = ["id": .number(Double(id)), "urls": .array(urls), "initialization": .string(initialization),
++                                                "indexRange": .string(index), "codecs": .string(item["codecs"]?.string ?? "")]
++                if let bandwidth = item["bandwidth"]?.int { out["bandwidth"] = .number(Double(bandwidth)) }
++                if let width = item["width"]?.int { out["width"] = .number(Double(width)) }
++                if let height = item["height"]?.int { out["height"] = .number(Double(height)) }
++                if let rate = item["frameRate"]?.string ?? item["frame_rate"]?.string { out["frameRate"] = .string(rate) }
++                return .object(out)
++            })
++        }
++        var out: [String: JSONValue] = ["video": files(dash["video"]?.array, video: true), "audio": files(dash["audio"]?.array, video: false)]
++        if let seconds = dash["duration"]?.int { out["duration"] = .string(String(seconds)) }
++        return out
++    }
++
+     /// A work's trailer someone posted, searched by name and played through the same stream API as the
+     /// section. Free and reachable where Douban has no trailer and IMDb is blocked. Nil when the search
+     /// or Bilibili's risk control refuses.
