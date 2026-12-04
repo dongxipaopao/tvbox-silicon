@@ -129,9 +129,8 @@ import IOKit.pwr_mgt
         Task { [weak self] in
             guard let info = try? await BilibiliAPI.playerInfo(part), let self, self.generation == activeGeneration else { return }
             self.chapters = info.chapters
-            #if os(tvOS)
-            if let item = self.item { Self.mark(info.chapters, on: item) }
-            #endif
+            // No chapter markers on the item for Apple TV: AVKit's Chapters tab opened on Down and took it from the
+            // Up/Down steps between Bilibili videos. The chapters stay for the Chapters menu on the other platforms.
             if !info.subtitles.isEmpty { self.externalSubtitles.offer(info.subtitles, automatic: info.uploaded) }
         }
     }
