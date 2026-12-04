@@ -163,7 +163,7 @@ private struct IgnoreStripDragCardStyle: PrimitiveButtonStyle {
 }
 
 /// A saved film. The heart is a sibling of the poster button, so it does not open the title.
-private struct FavoriteFilmCard: View {
+struct FavoriteFilmCard: View {
     let video: FavoriteVideo
     @State private var hovering = false
     private var heartRevealed: Bool {
@@ -198,7 +198,7 @@ private struct FavoriteFilmCard: View {
 }
 
 /// A saved episode. Playing it does not remove the film favorite, and the heart removes only this episode.
-private struct FavoriteEpisodeCard: View {
+struct FavoriteEpisodeCard: View {
     @Environment(Store.self) private var store
     let episode: FavoriteEpisode
     @State private var hovering = false
