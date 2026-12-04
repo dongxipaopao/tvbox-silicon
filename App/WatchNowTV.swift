@@ -308,11 +308,13 @@ struct WatchNowTVRail<Content: View>: View {
     let title: String
     var seeAll: WatchNowTVSeeAll? = nil
     var gutter = DiscoverLayout.gutter
+    /// The row's start and end room as scroll-content margins (see `WatchNowTVRow`).
+    var contentMargins = false
     @ViewBuilder let content: () -> Content
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             WatchNowTVHeading(title: title, gutter: gutter)
-            WatchNowTVRow(seeAll: seeAll, gutter: gutter, content: content)
+            WatchNowTVRow(seeAll: seeAll, gutter: gutter, contentMargins: contentMargins, content: content)
         }
     }
 }
@@ -322,19 +324,27 @@ struct WatchNowTVRail<Content: View>: View {
 struct WatchNowTVRow<Content: View>: View {
     var seeAll: WatchNowTVSeeAll? = nil
     var gutter = DiscoverLayout.gutter
+    /// The room before the first cover and after the last as the scroll view's content margins instead of padding on its
+    /// content: the focus engine scrolls to a margin's edge, where it took padding as part of the row and (Music, whose
+    /// rails run out to the page's edge and take the margin back as their gutter) drifted the covers left of their
+    /// heading, further with each row focus passed.
+    var contentMargins = false
     @ViewBuilder let content: () -> Content
     @FocusState private var seeAllFocused: Bool
     @State private var revealed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private var leading: CGFloat { seeAll != nil && !revealed ? gutter - DiscoverLayout.spacing - 1 : gutter }
     var body: some View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: DiscoverLayout.spacing) {
                 if let seeAll { seeAll.revealing(revealed).focused($seeAllFocused) }
                 content()
             }
-            .padding(.leading, seeAll != nil && !revealed ? gutter - DiscoverLayout.spacing - 1 : gutter)
-            .padding(.trailing, gutter).padding(.vertical, 24)
+            .padding(.leading, contentMargins ? 0 : leading)
+            .padding(.trailing, contentMargins ? 0 : gutter).padding(.vertical, 24)
         }
+        .contentMargins(.leading, contentMargins ? leading : 0, for: .scrollContent)
+        .contentMargins(.trailing, contentMargins ? gutter : 0, for: .scrollContent)
         .scrollClipDisabled().scrollIndicators(.hidden)
         .focusSection()
         .onChange(of: seeAllFocused) { _, focused in

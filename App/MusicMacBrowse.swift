@@ -43,7 +43,7 @@ struct MusicTopResults: View {
             #else
             // The Music page's rails (`MusicBrowseShelves`), with See All left of the first cover.
             let all = Route { AnyView(MusicCollectionsPage(title: title, collections: items)) }
-            WatchNowTVRail(title: title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.width, route: all), gutter: MusicBrowseMetrics.inset) {
+            WatchNowTVRail(title: title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.width, route: all), gutter: MusicBrowseMetrics.inset, contentMargins: true) {
                 ForEach(items.prefix(24)) { MusicCollectionTile(collection: $0) }
             }
             .padding(.horizontal, -MusicBrowseMetrics.inset)
@@ -211,7 +211,7 @@ struct MusicBrowseShelves: View {
             ForEach(Array(shown.enumerated()), id: \.element.id) { shelf, section in
                 let all = Route { AnyView(MusicCollectionsPage(title: section.title, collections: section.collections)) }
                 WatchNowTVRail(title: section.title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.width, route: all),
-                               gutter: MusicBrowseMetrics.inset) {
+                               gutter: MusicBrowseMetrics.inset, contentMargins: true) {
                     ForEach(Array(section.collections.enumerated()), id: \.element.id) { index, collection in
                         let first = shelf == 0 && index == 0 && importedPlaylists.isEmpty
                         MusicCollectionTile(collection: collection, firstFocusIn: first ? focusScope : nil,
@@ -261,7 +261,7 @@ struct MusicImportedPlaylistsShelf: View {
         #if os(tvOS)
         let all = Route { AnyView(MusicPlaylistsView()) }
         WatchNowTVRail(title: Self.title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.width, route: all),
-                       gutter: MusicBrowseMetrics.inset) {
+                       gutter: MusicBrowseMetrics.inset, contentMargins: true) {
             ForEach(Array(playlists.prefix(24).enumerated()), id: \.element.id) { index, playlist in
                 MusicPlaylistTile(playlist: playlist, firstFocusIn: index == 0 ? focusScope : nil,
                                   pageFocus: index == 0 ? pageFocus : nil)
