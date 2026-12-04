@@ -522,8 +522,15 @@ public struct MusicResolver: Sendable {
     /// The failure that best explains why nothing played.
     /// The rate limit that ends first among `errors`, or nil when no channel was limited.
     static func soonestLimit(_ errors: [MusicProviderError]) -> MusicProviderError? {
-        // Only when every failure was a limit: one channel's limit must not hide what the others really said.
-        guard !errors.isEmpty, errors.allSatisfy({ $0.limitedUntil != nil }) else { return nil }
+        // A limit does not hide what a channel really said about the song: a preview, another version, a format this
+        // device can't play, a blocked account or a missing key is the answer. Timeouts and "no audio" do not outrank it.
+        let meaningful = errors.contains { error in
+            switch error {
+            case .preview, .differentRecording, .unsupportedFormat, .upstreamRisk, .authRequired, .notLossless: true
+            default: false
+            }
+        }
+        guard !meaningful, errors.contains(where: { $0.limitedUntil != nil }) else { return nil }
         let channels = errors.filter { if case .rateLimited = $0 { true } else { false } }
         let untils = (channels.isEmpty ? errors : channels).compactMap { error -> Date? in error.limitedUntil.flatMap { $0 } }
         return channels.isEmpty ? .ownThrottle(until: untils.min()) : .rateLimited(until: untils.min())

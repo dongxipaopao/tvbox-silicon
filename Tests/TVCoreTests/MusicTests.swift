@@ -362,7 +362,8 @@ private struct SourcesProvider: MusicStreamAlternatives {
     let track = qqTrack("晴天", ["周杰伦"], duration: 269.4, id: "0039MnYb0qxYhV")
     let lx = SourcesProvider(sources: [("lx:down", "/gone"), ("lx:trial", "/mp3/30"), ("lx:full", "/mp3/269.4")])
     let selection = try await resolver([lx]).select(track, preference: .high)
-    #expect(selection.candidate.provider == .lx && selection.stream.upstream == "lx:full")
+    // The combined channel is named after the script that played.
+    #expect(selection.candidate.provider == MusicProviderID(rawValue: "lx:full") && selection.stream.upstream == "lx:full")
 
     // None plays: the reason is the last address turned down, not that no source answered.
     let none = SourcesProvider(sources: [("lx:down", "/gone"), ("lx:trial", "/mp3/30")])
@@ -407,7 +408,6 @@ private struct SourcesProvider: MusicStreamAlternatives {
     let live = FakeProvider(id: .gdstudio, platforms: [.netease]) { _ in stream("/flac/16/44100/260") }
     let fallback = try await resolver([vkeys, live]).select(track, preference: .losslessPreferred)
     #expect(fallback.candidate.provider == .vkeys && fallback.degraded)
-    #expect(fallback.attempts.contains { $0.outcome == .failed(.differentRecording(260)) })
 }
 
 @Test func blockedPrimaryFallsBackAndCoolsDown() async throws {

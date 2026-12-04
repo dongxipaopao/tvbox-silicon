@@ -44,8 +44,8 @@ private func candidate(_ provider: String, _ song: String) -> MusicCandidate {
         try await health.admit("gdstudio", now: past)
         Issue.record("the 51st request in one window should be limited")
     } catch {
-        guard case .rateLimited(let until) = error else {
-            Issue.record("expected a rate limit, got \(error)"); return
+        guard case .ownThrottle(let until) = error else {
+            Issue.record("expected the app's own throttle, got \(error)"); return
         }
         #expect(until != nil)
         #expect((until ?? .distantPast) > past)
@@ -101,11 +101,12 @@ private func candidate(_ provider: String, _ song: String) -> MusicCandidate {
 
 @Test func oneChannelsLimitDoesNotHideWhatTheOthersSaid() {
     let until = Date(timeIntervalSince1970: 1000)
-    // Every failure a limit: still reported as one, a channel's own word before the app's.
+    // A channel's own word comes before the app's.
     #expect(MusicResolver.soonestLimit([.rateLimited(until: until), .ownThrottle(until: nil)]) == .rateLimited(until: until))
     #expect(MusicResolver.soonestLimit([.ownThrottle(until: until)]) == .ownThrottle(until: until))
-    // A limit beside another failure is not the answer: the summary names the other one.
-    #expect(MusicResolver.soonestLimit([.rateLimited(until: until), .noResource]) == nil)
+    #expect(MusicResolver.soonestLimit([.rateLimited(until: until), .timeout]) == .rateLimited(until: until))
+    // A limit beside a preview is not the answer: the summary names the preview.
+    #expect(MusicResolver.soonestLimit([.rateLimited(until: until), .preview(30)]) == nil)
     #expect(MusicResolver.summary([.rateLimited(until: until), .preview(30)], budgetSpent: false) == .preview(30))
     #expect(MusicProviderError.ownThrottle(until: nil).countsAgainstChannel == false)
     #expect(MusicProviderError.ownThrottle(until: nil).errorDescription != MusicProviderError.rateLimited(until: nil).errorDescription)
