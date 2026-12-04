@@ -60,6 +60,9 @@ struct MusicTopResults: View {
 
 #endif
 
+/// Immersive Display (Music Extensions settings): the extensions' playlists as one wall of covers, with no shelf titles.
+enum MusicImmersive { static let key = "music.immersiveExtensions" }
+
 enum MusicBrowseMetrics {
     #if os(tvOS)
     static let cover = DiscoverLayout.posterWidth, tileSpacing = DiscoverLayout.spacing, sectionSpacing: CGFloat = 50, headerSpacing: CGFloat = 18
@@ -162,6 +165,35 @@ struct MusicBrowseShelves: View {
     #endif
     /// Apple TV: the page's explicit focus (`.defaultFocus` on the page); the first cover carries "music.firstCover".
     var pageFocus: FocusState<String?>.Binding? = nil
+    @AppStorage(MusicImmersive.key) private var immersive = false
+
+    private var immersiveOn: Bool { immersive && sections.contains { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) } }
+    /// The shelves shown as shelves: all of them, or with Immersive Display the built-in catalogs' only.
+    private var shown: [MusicBrowseSection] { immersiveOn ? sections.filter { !$0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) } : sections }
+
+    /// Immersive Display: every extension's playlists merged, each once, wrapping line after line with only the cover and
+    /// its words, no shelf titles.
+    @ViewBuilder private var immersiveGrid: some View {
+        if immersiveOn {
+            let items = MusicBrowse.flatten(sections.filter { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) })
+            #if os(tvOS)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: WatchNowTVCover.width), spacing: DiscoverLayout.spacing, alignment: .top)],
+                      alignment: .leading, spacing: 30) {
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, collection in
+                    let first = index == 0 && shown.isEmpty && importedPlaylists.isEmpty
+                    MusicCollectionTile(collection: collection, firstFocusIn: first ? focusScope : nil, pageFocus: first ? pageFocus : nil)
+                }
+            }
+            .padding(.horizontal, MusicBrowseMetrics.inset)
+            .focusSection()
+            #else
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: MusicBrowseMetrics.cover, maximum: MusicBrowseMetrics.cover * 1.35), spacing: 16, alignment: .top)],
+                      alignment: .leading, spacing: 20) {
+                ForEach(items) { MusicCollectionTile(collection: $0) }
+            }
+            #endif
+        }
+    }
 
     var body: some View {
         #if os(tvOS)
@@ -170,7 +202,7 @@ struct MusicBrowseShelves: View {
             if !importedPlaylists.isEmpty {
                 MusicImportedPlaylistsShelf(playlists: importedPlaylists, focusScope: focusScope, pageFocus: pageFocus)
             }
-            ForEach(Array(sections.enumerated()), id: \.element.id) { shelf, section in
+            ForEach(Array(shown.enumerated()), id: \.element.id) { shelf, section in
                 let all = Route { AnyView(MusicCollectionsPage(title: section.title, collections: section.collections)) }
                 WatchNowTVRail(title: section.title, seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.width, route: all),
                                gutter: MusicBrowseMetrics.inset) {
@@ -181,6 +213,7 @@ struct MusicBrowseShelves: View {
                     }
                 }
             }
+            immersiveGrid
         }
         .padding(.horizontal, -MusicBrowseMetrics.inset)
         #else
@@ -188,12 +221,13 @@ struct MusicBrowseShelves: View {
             if !importedPlaylists.isEmpty {
                 MusicImportedPlaylistsShelf(playlists: importedPlaylists)
             }
-            ForEach(sections) { section in
+            ForEach(shown) { section in
                 VStack(alignment: .leading, spacing: MusicBrowseMetrics.headerSpacing) {
                     MusicSectionLink(title: section.title) { MusicCollectionsPage(title: section.title, collections: section.collections) }
                     ScrollStrip(overlayArrows: true, arrowCenter: MusicBrowseMetrics.cover / 2) { tiles(section.collections) }
                 }
             }
+            immersiveGrid
         }
         #endif
     }

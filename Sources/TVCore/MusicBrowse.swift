@@ -41,6 +41,21 @@ public enum MusicBrowse {
         }
     }
 
+    /// What makes two cards the same list when their IDs differ.
+    static func look(_ item: MusicCollection) -> String {
+        [item.platform.rawValue, item.kind.rawValue, item.title, item.artwork?.absoluteString ?? ""].joined(separator: "\n")
+    }
+
+    /// Every card of the shelves as one list, shelf after shelf, each list once (Immersive Display).
+    public static func flatten(_ sections: [MusicBrowseSection]) -> [MusicCollection] {
+        var seen = Set<String>(), looks = Set<String>(), items: [MusicCollection] = []
+        for item in sections.flatMap(\.collections) where seen.insert(item.id).inserted && looks.insert(look(item)).inserted { items.append(item) }
+        return items
+    }
+
+    /// The shelves of the imported music extensions carry IDs that start with this.
+    public static let extensionShelfPrefix = "ext:"
+
     /// One row per shelf ID, in the order the sources first list them. A shelf several sources share
     /// takes one item from each in turn, so no catalog fills the start of the row; repeats are dropped.
     public static func merge(_ answers: [[MusicBrowseSection]]) -> [MusicBrowseSection] {
@@ -60,8 +75,7 @@ public enum MusicBrowse {
                     let item = shelf.collections[index]
                     // An extension's card ID is its `ext` text, whose key order is not fixed, so the same list can carry
                     // two IDs; the same title with the same cover is the same list.
-                    let look = [item.platform.rawValue, item.kind.rawValue, item.title, item.artwork?.absoluteString ?? ""].joined(separator: "\n")
-                    if seen.insert(item.id).inserted, looks.insert(look).inserted { items.append(item) }
+                    if seen.insert(item.id).inserted, looks.insert(Self.look(item)).inserted { items.append(item) }
                 }
             }
             return MusicBrowseSection(id: id, title: first.title, collections: items)

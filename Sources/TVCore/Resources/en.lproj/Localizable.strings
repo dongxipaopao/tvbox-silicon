@@ -2382,3 +2382,5 @@
 "“%@” is already the latest." = "“%@” is already the latest.";
 "Refresh “%@”" = "Refresh “%@”";
 "Python Sources" = "Python Sources";
+"Immersive Display" = "Immersive Display";
+"Immersive Display Detail" = "Lists every music extension's playlists as one wall of covers, with no shelf titles and no repeats.";

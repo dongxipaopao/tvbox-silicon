@@ -2382,3 +2382,5 @@
 "“%@” is already the latest." = "「%@」已是最新。";
 "Refresh “%@”" = "重新整理「%@」";
 "Python Sources" = "py源";
+"Immersive Display" = "沉浸式顯示";
+"Immersive Display Detail" = "把所有音樂擴充的歌單合併成一整面封面牆，不顯示欄目標題，自動去重。";
