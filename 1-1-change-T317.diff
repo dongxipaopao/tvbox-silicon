@@ -1,0 +1,380 @@
+diff --git a/.gitignore b/.gitignore
+index a6b7b4af..566bbbf3 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -23,3 +23,7 @@ exports/
+ .env
+ .env.*
+ !.env.example
++
++# Personal LX source: fetched at build time from a repository secret, never committed
++Sources/TVCore/ScriptAssets/music/lx/personal.js
++Sources/TVCore/ScriptAssets/music/lx/personal.url
+diff --git a/App/MusicPlayerViews.swift b/App/MusicPlayerViews.swift
+index 79ce22cc..15db85ef 100644
+--- a/App/MusicPlayerViews.swift
++++ b/App/MusicPlayerViews.swift
+@@ -658,7 +658,7 @@ struct MusicScrubber: View {
+     var failed = false
+ 
+     static var note: String {
+-        L10n.text("Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Yingxia includes none: add only sources you trust.")
++        L10n.text("Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Some are built in; add others only if you trust them.")
+     }
+ 
+     func add(address text: String) {
+@@ -711,6 +711,20 @@ struct MusicScrubber: View {
+         withAnimation(.smooth) { sources = LXSourceLibrary.shared.sources }
+     }
+ 
++    /// Fetches the script again from its address (through the mirrors when GitHub is out of reach), keeping its place and switch.
++    func refresh(_ source: LXSource) {
++        guard !busy, source.origin != nil else { return }
++        busy = true; message = nil; failed = false
++        Task {
++            do {
++                let changed = try await LXSourceLibrary.shared.refresh(source.id)
++                sources = LXSourceLibrary.shared.sources
++                message = changed ? L10n.text("Refreshed “%@”.", source.info.name) : L10n.text("“%@” is already the latest.", source.info.name)
++            } catch { report(error) }
++            busy = false
++        }
++    }
++
+     func isFirst(_ source: LXSource) -> Bool { sources.first?.id == source.id }
+     func isLast(_ source: LXSource) -> Bool { sources.last?.id == source.id }
+ 
+@@ -750,6 +764,9 @@ struct MusicLXSourcesSection: View {
+                     TVSettingsAction(title: L10n.text("Move Up")) { model.move(source, by: -1) }
+                     TVSettingsAction(title: L10n.text("Move “%@” to Top", source.info.name)) { model.moveToTop(source) }
+                 }
++                if source.origin != nil {
++                    TVSettingsAction(title: L10n.text("Refresh “%@”", source.info.name)) { model.refresh(source) }
++                }
+                 if !model.isLast(source) {
+                     TVSettingsAction(title: L10n.text("Move Down")) { model.move(source, by: 1) }
+                 }
+@@ -792,10 +809,15 @@ struct MusicLXSourcesSection: View {
+                     if !model.isFirst(source) {
+                         Button { model.moveToTop(source) } label: { Label(L10n.text("Move to Top"), systemImage: "pin") }
+                     }
++                    if source.origin != nil {
++                        Button { model.refresh(source) } label: { Label(L10n.text("Refresh"), systemImage: "arrow.clockwise") }
++                            .disabled(model.busy)
++                    }
+                     Button(role: .destructive) { model.remove(source) } label: { Label(L10n.text("Remove"), systemImage: "trash") }
+                 }
+                 .accessibilityAction(named: L10n.text("Remove “%@”", source.info.name)) { model.remove(source) }
+                 .accessibilityAction(named: L10n.text("Move to Top")) { model.moveToTop(source) }
++                .accessibilityAction(named: L10n.text("Refresh")) { model.refresh(source) }
+             }
+             #if os(iOS)
+             .onMove { model.move(fromOffsets: $0, toOffset: $1) }
+diff --git a/App/TVBoxApp.swift b/App/TVBoxApp.swift
+index 5468aff6..59a97e44 100644
+--- a/App/TVBoxApp.swift
++++ b/App/TVBoxApp.swift
+@@ -67,7 +67,10 @@ import TVCore
+                 #endif
+                 .task { Diagnostics.shared.record(.info, "app", "Application scene opened") }
+                 .task { await ErrorReports.shared.start() }
+-                .task { await LXSourceLibrary.shared.ensureBundled() }
++                .task {
++                    LXSourceLibrary.shared.ensureBuiltIns()
++                    await LXSourceLibrary.shared.ensureBundled()
++                }
+                 .task {
+                     #if DEBUG
+                     if QALaunch.section != nil || QALaunch.page != nil { await QALaunch.start(store); return }
+diff --git a/Sources/TVCore/MusicLXBuiltIn.swift b/Sources/TVCore/MusicLXBuiltIn.swift
+index 6a1aad59..4a6de65b 100644
+--- a/Sources/TVCore/MusicLXBuiltIn.swift
++++ b/Sources/TVCore/MusicLXBuiltIn.swift
+@@ -1,20 +1,47 @@
+ import Foundation
+ 
+-/// LX Music sources shipped inside the app (published at github.com/pdone/lx-music-source), so adding one needs no
+-/// network to fetch the script, and no VPN where GitHub is out of reach. None is on until the listener adds it; the
+-/// list's order after adding is the playback priority, like any other source.
++/// LX Music sources shipped inside the app (published at github.com/pdone/lx-music-source). Their scripts are in the app, so
++/// they work with no network and no VPN where GitHub is out of reach; "Refresh" fetches the newest copy from the address
++/// (through the mirrors). They are only added to the list at launch, never started there, so start-up stays as fast.
++/// The list's order is the playback priority, like any other source.
+ public struct LXBuiltInSource: Identifiable, Hashable, Sendable {
+     public let key: String
+     public let name: String
++    /// The catalogs it declared and their qualities, read once when it was chosen, so listing it never runs the script.
++    let sources: [String: [String]]
++    /// On from the first launch: the few that answered best in testing (more on at once would make the runtime
++    /// start and drop scripts as songs move between them).
++    let onByDefault: Bool
+     public var id: String { "builtin-" + key }
+     var asset: String { "assets://music/lx/\(key).js" }
+     public var script: String? { ScriptAssets.bundled(asset) }
++    /// Where the script comes from, to refresh it. A source that is only in some builds keeps its address in the app too.
++    var origin: URL? {
++        if key == Self.personalKey { return ScriptAssets.bundled("assets://music/lx/personal.url").flatMap { URL(string: $0.trimmingCharacters(in: .whitespacesAndNewlines)) } }
++        return URL(string: "https://raw.githubusercontent.com/pdone/lx-music-source/main/\(key)/latest.js")
++    }
+ 
++    /// The source a build adds from its own secret (its script and address are not in the public repository).
++    static let personalKey = "personal"
++
++    private static func entry(_ key: String, _ name: String, _ declared: String, on: Bool = false) -> LXBuiltInSource {
++        var sources: [String: [String]] = [:]
++        for part in declared.split(separator: " ") {
++            let pair = part.split(separator: ":")
++            sources[String(pair[0])] = pair[1].split(separator: "/").map(String.init)
++        }
++        return LXBuiltInSource(key: key, name: name, sources: sources, onByDefault: on)
++    }
++
++    /// In the order they are added to the list.
+     public static let all: [LXBuiltInSource] = [
+-        ("changqing", "长青SVIP音源"), ("feichangdao", "非常刀"), ("fish", "fish_music"), ("flower", "野花"),
+-        ("grass", "野草"), ("helloworld", "Hello World"), ("huanyin", "幻音音源"), ("huibq", "Huibq_lxmusic"),
+-        ("hyw", "HYWmusic_公益版"), ("ikun", "ikun音源"), ("jiexiang", "杰翔聚合音源"), ("juhe", "聚合API接口(CF)"),
+-        ("qdy", "全豆要[聚合音源]"), ("qingliang", "轻量音源"), ("sixyin", "六音音源"), ("suyin", "溯音音源"),
+-        ("xinghai", "星海音乐源"), ("xinglan", "星澜聚合音源"), ("yuningxi", "lx-玉宁熙-Pro"),
+-    ].map { LXBuiltInSource(key: $0.0, name: $0.1) }
++        entry(personalKey, "Hei Music聚合源", "kg:128k/320k/flac kw:128k/320k/flac mg:128k/320k/flac tx:128k/320k/flac wy:128k/320k/flac", on: true),
++        entry("fish", "fish_music", "kg:128k/320k/flac kw:128k/320k/flac/flac24bit mg:128k/320k/flac tx:128k/320k/flac/flac24bit wy:128k/320k/flac", on: true),
++        entry("xinglan", "星澜聚合音源", "kg:128k/320k/flac kw:128k/320k/flac/flac24bit mg:128k/320k/flac/flac24bit tx:128k/320k/flac/flac24bit wy:128k/320k/flac", on: true),
++        entry("jiexiang", "杰翔聚合音源", "kg:128k/320k/flac kw:128k/320k/flac/flac24bit mg:128k/320k/flac tx:128k/320k/flac wy:128k/320k/flac", on: true),
++        entry("helloworld", "Hello World", "kg:128k/320k/flac kw:128k/320k/flac/flac24bit mg:128k/320k/flac tx:128k/320k/flac/flac24bit wy:128k/320k/flac/flac24bit"),
++        entry("huanyin", "幻音音源", "kw:128k/320k/flac/flac24bit mg:128k/320k tx:128k/320k/flac/flac24bit wy:128k/320k/flac/flac24bit"),
++        entry("qdy", "全豆要[聚合音源]", "kg:128k/320k/flac kw:128k/320k/flac mg:128k/320k/flac tx:128k/320k/flac wy:128k/320k/flac"),
++        entry("changqing", "长青SVIP音源", "kg:128k/320k/flac kw:128k/320k/flac mg:128k/320k/flac tx:128k/320k/flac wy:128k/320k/flac"),
++    ]
+ }
+diff --git a/Sources/TVCore/MusicLXSources.swift b/Sources/TVCore/MusicLXSources.swift
+index db7dfa78..6c922c5d 100644
+--- a/Sources/TVCore/MusicLXSources.swift
++++ b/Sources/TVCore/MusicLXSources.swift
+@@ -165,6 +165,29 @@ public final class LXSourceLibrary: @unchecked Sendable {
+         } catch { return false }
+     }
+ 
++    /// Ids of the built-in sources already put in the list; one the listener removed is not put back.
++    static let builtInSeededKey = "musicLXSourcesBuiltInSeeded"
++
++    /// Puts each built-in source in the list once, after the sources already there. Nothing is started: its script and
++    /// the catalogs it covers are known from the app, so this is a few records in the defaults and is quick at launch.
++    /// Returns whether the list changed.
++    @discardableResult
++    public func ensureBuiltIns() -> Bool {
++        var seeded = Set(defaults.stringArray(forKey: Self.builtInSeededKey) ?? [])
++        var added: [LXSource] = []
++        for built in LXBuiltInSource.all where !seeded.contains(built.id) {
++            guard let script = built.script else { continue }
++            seeded.insert(built.id)
++            guard !sources.contains(where: { $0.id == built.id }) else { continue }
++            added.append(LXSource(id: built.id, info: LXSourceInfo(script: script), sources: built.sources, origin: built.origin, enabled: built.onByDefault))
++        }
++        guard !added.isEmpty || seeded.count != (defaults.stringArray(forKey: Self.builtInSeededKey) ?? []).count else { return false }
++        defaults.set(seeded.sorted(), forKey: Self.builtInSeededKey)
++        guard !added.isEmpty else { return false }
++        update { $0.append(contentsOf: added) }
++        return true
++    }
++
+     /// The text of `data` when it reads as an LX Music source: a script that opens with the comment LX Music reads, naming
+     /// the source (published ones all do, obfuscated ones too). A Listenify music extension can open with the same
+     /// comment; it defines `getSongInfo`.
+@@ -205,7 +228,7 @@ public final class LXSourceLibrary: @unchecked Sendable {
+         }
+         let info = LXSourceInfo(script: script)
+         var source = LXSource(id: id ?? previous?.id ?? UUID().uuidString, info: info, sources: [:], origin: origin ?? previous?.origin,
+-                              added: previous?.added ?? Date())
++                              enabled: previous?.enabled ?? true, added: previous?.added ?? Date())
+         if let previous { await runtime.close(previous.id) }
+         let declared = try await runtime.start(source, script: script)
+         source.sources = declared.filter { LXSourceKey.platform($0.key) != nil }
+@@ -222,6 +245,20 @@ public final class LXSourceLibrary: @unchecked Sendable {
+         return source
+     }
+ 
++    /// Fetches the source's script again from where it came from (a GitHub address goes through the mirrors when GitHub
++    /// can't be reached) and keeps it when it changed; its place in the order and whether it is on stay as they were.
++    /// Answers whether the script changed.
++    @discardableResult
++    public func refresh(_ id: String, transport: MusicTransport = URLSessionMusicTransport(), runtime: LXSourceRuntime = .shared) async throws -> Bool {
++        guard let source = sources.first(where: { $0.id == id }), let origin = source.origin else { throw TVError.invalidURL }
++        let script = try await GitHubMirrors.shared.fetch(origin, timeout: 30) { address, timeout in
++            try await Self.download(address, timeout: timeout, transport: transport)
++        }
++        if let current = try? await self.script(for: source), current == script { return false }
++        try await add(script: script, origin: origin, id: id, runtime: runtime)
++        return true
++    }
++
+     public func setEnabled(_ id: String, _ enabled: Bool) {
+         update { list in
+             if let index = list.firstIndex(where: { $0.id == id }) { list[index].enabled = enabled }
+@@ -275,6 +312,8 @@ public final class LXSourceLibrary: @unchecked Sendable {
+     /// The script, fetched again from its origin when the system cleared the copy.
+     func script(for source: LXSource) async throws -> String {
+         if let data = try? Data(contentsOf: file(source.id)) { return String(decoding: data, as: UTF8.self) }
++        // A built-in source has its script inside the app until the listener refreshes it.
++        if let bundled = LXBuiltInSource.all.first(where: { $0.id == source.id })?.script { return bundled }
+         guard let origin = source.origin else { throw MusicProviderError.noResource }
+         let script = try await Self.download(origin)
+         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+@@ -283,9 +322,9 @@ public final class LXSourceLibrary: @unchecked Sendable {
+     }
+ 
+     /// A source's text from an HTTP or HTTPS address.
+-    public static func download(_ url: URL, transport: MusicTransport = URLSessionMusicTransport()) async throws -> String {
++    public static func download(_ url: URL, timeout: TimeInterval = 30, transport: MusicTransport = URLSessionMusicTransport()) async throws -> String {
+         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { throw TVError.invalidURL }
+-        let response = try await MusicHTTP.withTimeout(30) { try await transport.send(MusicHTTP.request(url, timeout: 30), limit: scriptLimit + 1) }
++        let response = try await MusicHTTP.withTimeout(timeout) { try await transport.send(MusicHTTP.request(url, timeout: timeout), limit: scriptLimit + 1) }
+         guard (200..<300).contains(response.status) else { throw TVError.http(response.status) }
+         guard response.body.count <= scriptLimit, let text = String(data: response.body, encoding: .utf8), !text.isEmpty else {
+             throw TVError.unsupported(L10n.text("This file is not an LX Music source."))
+@@ -312,7 +351,7 @@ public actor LXSourceRuntime {
+     public static let shared = LXSourceRuntime()
+     private var sessions: [String: ScriptSession] = [:]
+     private var recent: [String] = []
+-    static let maximumSessions = 3
++    static let maximumSessions = 5
+     /// A lookup's share of the resolver's eight seconds per channel.
+     static let lookupSeconds: Double = 7.5
+ 
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index fed02e68..9d841126 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -1368,7 +1368,7 @@
+ "This file is not an LX Music source." = "This file is not an LX Music source.";
+ "This source plays none of the catalogs Yingxia searches (QQ Music, NetEase Cloud Music, Kugou, Kuwo, Migu)." = "This source plays none of the catalogs XiPlayer searches (QQ Music, NetEase Cloud Music, Kugou, Kuwo, Migu).";
+ "The LX Music source did not start: %@" = "The LX Music source did not start: %@";
+-"Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Yingxia includes none: add only sources you trust." = "Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. XiPlayer includes none: add only sources you trust.";
++"Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Some are built in; add others only if you trust them." = "Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Some are built in; add others only if you trust them.";
+ "Added “%@”." = "Added “%@”.";
+ "Remove “%@”" = "Remove “%@”";
+ "Add from Address" = "Add from Address";
+@@ -2378,3 +2378,6 @@
+ "Low" = "Low";
+ "Medium" = "Medium";
+ "High" = "High";
++"Refreshed “%@”." = "Refreshed “%@”.";
++"“%@” is already the latest." = "“%@” is already the latest.";
++"Refresh “%@”" = "Refresh “%@”";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index f8760ef4..d86ad7b3 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -1368,7 +1368,7 @@
+ "This file is not an LX Music source." = "このファイルは LX Music のカスタムソースではありません。";
+ "This source plays none of the catalogs Yingxia searches (QQ Music, NetEase Cloud Music, Kugou, Kuwo, Migu)." = "このソースはXiPlayerが検索するカタログ（QQ Music、NetEase Cloud Music、Kugou、Kuwo、Migu）のどれにも対応していません。";
+ "The LX Music source did not start: %@" = "LX Music ソースを開始できませんでした: %@";
+-"Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Yingxia includes none: add only sources you trust." = "LX Music のカスタムソース用のスクリプトです。QQ Music、NetEase Cloud Music、Kuwo、Migu の曲について、上のチャンネルのあとで音声を問い合わせます。XiPlayerには付属しません。信頼できるソースだけを追加してください。";
++"Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Some are built in; add others only if you trust them." = "LX Music のカスタムソース用のスクリプトです。上のチャンネルのあとで、QQ Music、NetEase Cloud Music、Kuwo、Migu の曲の音声を取得します。一部は内蔵です。ほかは信頼できるものだけを追加してください。";
+ "Added “%@”." = "「%@」を追加しました。";
+ "Remove “%@”" = "「%@」を削除";
+ "Add from Address" = "アドレスから追加";
+@@ -2490,3 +2490,6 @@
+ "Low" = "弱";
+ "Medium" = "中";
+ "High" = "強";
++"Refreshed “%@”." = "「%@」を更新しました。";
++"“%@” is already the latest." = "「%@」は最新です。";
++"Refresh “%@”" = "「%@」を更新";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 001f8ed5..cc6cd8e4 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -1368,7 +1368,7 @@
+ "This file is not an LX Music source." = "这不是洛雪音乐的自定义源脚本。";
+ "This source plays none of the catalogs Yingxia searches (QQ Music, NetEase Cloud Music, Kugou, Kuwo, Migu)." = "这个音源不支持XiPlayer搜索的任何曲库（QQ 音乐、网易云音乐、酷狗、酷我、咪咕）。";
+ "The LX Music source did not start: %@" = "洛雪音源无法启动：%@";
+-"Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Yingxia includes none: add only sources you trust." = "为洛雪音乐“自定义源”编写的脚本。上面的通道之后才会向它们获取歌曲音频，适用于 QQ 音乐、网易云音乐、酷我和咪咕的歌曲。XiPlayer不自带任何音源，请只添加你信任的音源。";
++"Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Some are built in; add others only if you trust them." = "为洛雪音乐“自定义源”编写的脚本。上面的通道之后才会向它们获取歌曲音频，适用于 QQ 音乐、网易云音乐、酷我和咪咕的歌曲。部分已内置；其他请只添加你信任的源。";
+ "Added “%@”." = "已添加“%@”。";
+ "Remove “%@”" = "移除“%@”";
+ "Add from Address" = "从地址添加";
+@@ -2378,3 +2378,6 @@
+ "Low" = "低";
+ "Medium" = "中";
+ "High" = "高";
++"Refreshed “%@”." = "已刷新“%@”。";
++"“%@” is already the latest." = "“%@”已是最新。";
++"Refresh “%@”" = "刷新“%@”";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 91a30b33..917af90c 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -1368,7 +1368,7 @@
+ "This file is not an LX Music source." = "這不是洛雪音樂的自訂源腳本。";
+ "This source plays none of the catalogs Yingxia searches (QQ Music, NetEase Cloud Music, Kugou, Kuwo, Migu)." = "這個音源不支援XiPlayer搜尋的任何曲庫（QQ 音樂、網易雲音樂、酷狗、酷我、咪咕）。";
+ "The LX Music source did not start: %@" = "洛雪音源無法啟動：%@";
+-"Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Yingxia includes none: add only sources you trust." = "為洛雪音樂「自訂源」編寫的腳本。上方的通道之後才會向它們取得歌曲音訊，適用於 QQ 音樂、網易雲音樂、酷我和咪咕的歌曲。XiPlayer不內建任何音源，請只加入你信任的音源。";
++"Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Some are built in; add others only if you trust them." = "為洛雪音樂「自訂源」編寫的腳本。上方的通道之後才會向它們取得歌曲音訊，適用於 QQ 音樂、網易雲音樂、酷我和咪咕的歌曲。部分已內建；其他請只加入你信任的源。";
+ "Added “%@”." = "已加入「%@」。";
+ "Remove “%@”" = "移除「%@」";
+ "Add from Address" = "從網址加入";
+@@ -2378,3 +2378,6 @@
+ "Low" = "低";
+ "Medium" = "中";
+ "High" = "高";
++"Refreshed “%@”." = "已重新整理「%@」。";
++"“%@” is already the latest." = "「%@」已是最新。";
++"Refresh “%@”" = "重新整理「%@」";
+diff --git a/Tests/TVCoreTests/MusicLXSourcesTests.swift b/Tests/TVCoreTests/MusicLXSourcesTests.swift
+index 756d70b5..86d1e2c7 100644
+--- a/Tests/TVCoreTests/MusicLXSourcesTests.swift
++++ b/Tests/TVCoreTests/MusicLXSourcesTests.swift
+@@ -255,3 +255,52 @@ private func temporaryLibrary() throws -> (LXSourceLibrary, URL, UserDefaults) {
+     let other = try await library.add(script: fakeSource + "\n// other\n", origin: nil, runtime: runtime)
+     #expect(other.id != first.id && library.sources.map(\.id) == [first.id, other.id])
+ }
++
++private struct ScriptTransport: MusicTransport {
++    let script: String
++    func send(_ request: URLRequest, limit: Int) async throws -> MusicHTTPResponse {
++        MusicHTTPResponse(status: 200, body: Data(script.utf8))
++    }
++}
++
++@Test func builtInSourcesAreListedWithoutRunningAnyScript() throws {
++    let (library, folder, defaults) = try temporaryLibrary()
++    defer { try? FileManager.default.removeItem(at: folder) }
++    // Each one's script is in the app, named as the catalog says, and is a plain address to refresh from.
++    let inApp = LXBuiltInSource.all.filter { $0.key != LXBuiltInSource.personalKey }
++    #expect(inApp.count == 7)
++    for built in inApp {
++        let script = try #require(built.script)
++        #expect(!LXSourceInfo(script: script).name.isEmpty && !built.sources.isEmpty && built.origin?.host() == "raw.githubusercontent.com")
++    }
++    #expect(library.ensureBuiltIns())
++    #expect(library.sources.map(\.id) == inApp.map(\.id))
++    // Only the best three are on, so a start-up and a first song ask few scripts.
++    #expect(library.enabled.map(\.id) == ["builtin-fish", "builtin-xinglan", "builtin-jiexiang"])
++    #expect(library.sources.allSatisfy { !$0.sources.isEmpty && $0.origin != nil })
++    // Once only: a source the listener removed stays removed, and the order they set stays.
++    library.moveToTop("builtin-jiexiang")
++    library.remove("builtin-fish")
++    #expect(!library.ensureBuiltIns())
++    #expect(library.sources.first?.id == "builtin-jiexiang" && !library.sources.contains { $0.id == "builtin-fish" })
++    // A new launch reads the same list.
++    #expect(LXSourceLibrary(folder: folder, defaults: defaults).sources.count == inApp.count - 1)
++}
++
++@Test func refreshingASourceKeepsItsPlaceAndSwitch() async throws {
++    let (library, folder, _) = try temporaryLibrary()
++    defer { try? FileManager.default.removeItem(at: folder) }
++    let runtime = LXSourceRuntime()
++    library.ensureBuiltIns()
++    library.setEnabled("builtin-xinglan", false)
++    let before = library.sources.map(\.id)
++    let changed = try await library.refresh("builtin-xinglan", transport: ScriptTransport(script: fakeSource), runtime: runtime)
++    #expect(changed)
++    let refreshed = try #require(library.sources.first { $0.id == "builtin-xinglan" })
++    #expect(library.sources.map(\.id) == before && !refreshed.enabled && refreshed.info.name == "测试音源")
++    #expect(refreshed.platforms == [.qq, .migu, .kugou])
++    // The same script again changes nothing; a source with no address cannot be refreshed.
++    #expect(try await library.refresh("builtin-xinglan", transport: ScriptTransport(script: fakeSource), runtime: runtime) == false)
++    let local = try await library.add(script: fakeSource.replacingOccurrences(of: "v1.2.3", with: "v9"), origin: nil, runtime: runtime)
++    await #expect(throws: TVError.self) { try await library.refresh(local.id, transport: ScriptTransport(script: fakeSource), runtime: runtime) }
++}
