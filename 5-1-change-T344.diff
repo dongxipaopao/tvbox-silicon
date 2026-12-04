@@ -1,0 +1,126 @@
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index 965daf8..e6ea4b7 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -808,6 +808,10 @@ struct MusicCollectionView: View {
+     @State private var error: String?
+     /// The album in Apple Music's catalog, for its notes, release date and label.
+     @State private var apple: AppleMusicCatalog.Album?
++    #if os(tvOS)
++    @Namespace private var rows
++    @Environment(\.resetFocus) private var resetFocus
++    #endif
+ 
+     static func details(_ collection: MusicCollection) -> String {
+         [collection.subtitle, collection.trackCount.map { L10n.text("%lld songs", $0) }, collection.year, collection.platform.name]
+@@ -815,6 +819,8 @@ struct MusicCollectionView: View {
+     }
+ 
+     var body: some View {
++        let playing = store.music.track.flatMap { current in tracks.firstIndex { $0.id == current.id } }
++        ScrollViewReader { proxy in
+         ScrollView {
+             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
+                 #if os(tvOS)
+@@ -823,7 +829,14 @@ struct MusicCollectionView: View {
+                 #if os(macOS)
+                 MusicCollectionHeader(collection: collection, tracks: tracks).padding(.bottom, 28)
+                 #else
+-                header.padding(.bottom, 24)
++                header(playing: playing) {
++                    guard let playing else { return }
++                    withAnimation { proxy.scrollTo(playing, anchor: .center) }
++                    #if os(tvOS)
++                    // The list moves first, then focus follows to the row that is playing.
++                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { resetFocus(in: rows) }
++                    #endif
++                }.padding(.bottom, 24)
+                 #endif
+                 if loading && tracks.isEmpty { ProgressView().frame(maxWidth: .infinity).padding(.vertical, 60) }
+                 if let error {
+@@ -837,16 +850,25 @@ struct MusicCollectionView: View {
+                 }
+                 #else
+                 ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
+-                    MusicTrackRow(track: track, number: index + 1) {
++                    let row = MusicTrackRow(track: track, number: index + 1) {
+                         store.music.play(MusicQueue(tracks: tracks, start: index, collection: collection))
+                     }
++                    #if os(tvOS)
++                    row.prefersDefaultFocus(index == playing, in: rows)
++                    #else
++                    row
++                    #endif
+                 }
+                 #endif
+                 if let apple, MusicAppleAlbumAbout.shows(apple) { MusicAppleAlbumAbout(album: apple) }
+             }
++            #if os(tvOS)
++            .focusScope(rows)
++            #endif
+             .glassRowInsets()
+             .pageContainer()
+         }
++        }
+         .screenBackdrop()
+         .screenTitle(collection.title)
+         #if os(macOS)
+@@ -874,7 +896,7 @@ struct MusicCollectionView: View {
+         }
+     }
+ 
+-    private var header: some View {
++    private func header(playing: Int?, locate: @escaping () -> Void) -> some View {
+         VStack(alignment: .leading, spacing: 18) {
+             HStack(alignment: .center, spacing: MusicLayout.gap * 1.4) {
+                 MusicArtwork(url: collection.artwork, size: MusicLayout.header, symbol: collection.kind == .album ? "square.stack" : "music.note.list")
+@@ -902,6 +924,13 @@ struct MusicCollectionView: View {
+                     .controlButton()
+                     MusicDownloadButton(tracks: tracks, collection: collection).controlButton()
+                     MusicCollectionLikeButton(collection: collection, iconOnly: true).controlButton()
++                    // Scrolls to the song that is playing, when this list has it; greyed out when it does not.
++                    Button(action: locate) {
++                        Label(L10n.text("Show Playing Song"), systemImage: "scope").labelStyle(.iconOnly)
++                    }
++                    .controlButton()
++                    .disabled(playing == nil)
++                    .accessibilityIdentifier("collection.locate")
+             }
+             .fixedSize()
+             .disabled(tracks.isEmpty)
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 95b9d01..760cebd 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2391,3 +2391,4 @@
+ "Merged New Songs" = "New Songs";
+ "Merged Recommended" = "Recommended";
+ "Merged Popular Playlists" = "Popular Playlists";
++"Show Playing Song" = "Show Playing Song";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 9188037..1425bf7 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2503,3 +2503,4 @@
+ "Merged New Songs" = "新曲";
+ "Merged Recommended" = "おすすめ";
+ "Merged Popular Playlists" = "人気プレイリスト";
++"Show Playing Song" = "再生中の曲を表示";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index ce672de..e9d4a19 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2391,3 +2391,4 @@
+ "Merged New Songs" = "新歌";
+ "Merged Recommended" = "推荐";
+ "Merged Popular Playlists" = "热门歌单";
++"Show Playing Song" = "定位到正在播放";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 2e3a51d..1256b56 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2391,3 +2391,4 @@
+ "Merged New Songs" = "新歌";
+ "Merged Recommended" = "推薦";
+ "Merged Popular Playlists" = "熱門歌單";
++"Show Playing Song" = "定位到正在播放";
