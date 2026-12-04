@@ -2000,12 +2000,10 @@ enum DiscoverContent: Equatable {
     }
 }
 
-/// The Discover tab. On iPhone, iPad and Mac a menu at the top left picks what the page shows: the library, any
-/// on-demand source, or a live playlist; the choice is saved. Apple TV keeps its own layout and source screen.
+/// The Discover tab. A menu at the top left picks what the page shows: the library (TMDB, as before), any on-demand
+/// source, or a live playlist; the choice is saved. On Apple TV the menu button sits at the top left of the library page
+/// and at the top centre of a source's page, clear of that page's own source name and magnifier.
 struct DiscoverView: View {
-    #if os(tvOS)
-    var body: some View { DiscoverLibraryView() }
-    #else
     @Environment(Store.self) private var store
     @AppStorage("discover.contentSource") private var saved = ""
     @State private var choosing = false
@@ -2028,102 +2026,201 @@ struct DiscoverView: View {
         }
     }
 
-    var body: some View {
-        Group {
-            switch content {
-            case .library:
-                DiscoverLibraryView()
-            case .site(let key):
-                if let config = store.subscription, let site = sites.first(where: { $0.key == key }) {
-                    SiteView(site: site, origin: config.origin, jarURL: config.spiderURL).id(key)
-                }
-            case .live(let url):
-                if let source = lives.first(where: { $0.url.absoluteString == url }) {
-                    LiveChannelsView(source: source).id(url)
-                }
+    @ViewBuilder private var page: some View {
+        switch content {
+        case .library:
+            DiscoverLibraryView()
+        case .site(let key):
+            if let config = store.subscription, let site = sites.first(where: { $0.key == key }) {
+                SiteView(site: site, origin: config.origin, jarURL: config.spiderURL).id(key)
             }
-        }
-        .toolbar {
-            ToolbarItem(placement: .navigation) {
-                Button { choosing = true } label: {
-                    HStack(spacing: 4) {
-                        Text(title).lineLimit(1)
-                        Image(systemName: "chevron.down").font(.caption.weight(.semibold))
-                    }
-                }
-                .accessibilityLabel(L10n.text("Switch Source"))
-                .accessibilityValue(title)
-                .accessibilityIdentifier("discover.source")
+        case .live(let url):
+            if let source = lives.first(where: { $0.url.absoluteString == url }) {
+                LiveChannelsView(source: source).id(url)
             }
-        }
-        .sheet(isPresented: $choosing) {
-            ContentSourceSheet(current: content) { saved = $0.saved }
-                .preferredColorScheme(.dark)
-                #if os(iOS)
-                .presentationDetents([.medium, .large])
-                #endif
         }
     }
-    #endif
+
+    private var menuLabel: some View {
+        HStack(spacing: 6) {
+            Text(title).lineLimit(1)
+            Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
+        }
+    }
+
+    var body: some View {
+        page
+            #if os(tvOS)
+            .overlay(alignment: content == .library ? .topLeading : .top) {
+                Button { choosing = true } label: { menuLabel.font(.system(size: 30, weight: .semibold)) }
+                    .glassPill()
+                    .accessibilityLabel(L10n.text("Switch Source"))
+                    .accessibilityValue(title)
+                    .accessibilityIdentifier("discover.source")
+                    .padding(.leading, content == .library ? 50 : 0).padding(.top, 50)
+                    .frame(maxWidth: content == .library ? .infinity : nil, alignment: .leading).focusSection()
+            }
+            #else
+            .toolbar {
+                ToolbarItem(placement: .navigation) {
+                    Button { choosing = true } label: { menuLabel }
+                        .accessibilityLabel(L10n.text("Switch Source"))
+                        .accessibilityValue(title)
+                        .accessibilityIdentifier("discover.source")
+                }
+            }
+            #endif
+            .sheet(isPresented: $choosing) {
+                ContentSourceMenu(current: content) { saved = $0.saved }
+                    .preferredColorScheme(.dark)
+                    #if os(iOS)
+                    .presentationDetents([.medium, .large])
+                    #endif
+            }
+    }
 }
 
-#if !os(tvOS)
-/// The content-source menu: library, every on-demand source by subscription, and the live playlists, with a search field.
-private struct ContentSourceSheet: View {
+/// Lays its children out left to right, wrapping to the next line when a row is full.
+private struct WrapLayout: Layout {
+    var spacing: CGFloat = 8
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > width { x = 0; y += row + spacing; row = 0 }
+            x += size.width + spacing
+            row = max(row, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: widest, height: y + row)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, row: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + size.width > bounds.maxX { x = bounds.minX; y += row + spacing; row = 0 }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            row = max(row, size.height)
+        }
+    }
+}
+
+/// The content-source menu: a search field; TMDB; the subscriptions as chips that wrap; and under them that
+/// subscription's on-demand sources and live playlists. Playlists the viewer added on their own are always first in the
+/// live list. A search looks through every subscription at once.
+private struct ContentSourceMenu: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     let current: DiscoverContent
     let choose: (DiscoverContent) -> Void
     @State private var query = ""
+    @State private var chip: String?
 
-    private func matches(_ text: String) -> Bool {
-        let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return typed.isEmpty || text.localizedCaseInsensitiveContains(typed)
+    private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private func matches(_ text: String) -> Bool { typed.isEmpty || text.localizedCaseInsensitiveContains(typed) }
+
+    /// Playlists added as a subscription of their own (an M3U or TXT address): no sources, one playlist.
+    private var ownLives: [LiveSource] {
+        store.subscriptions.compactMap { entry in
+            guard let document = store.documents[entry.address], document.sites.isEmpty, document.lives.count == 1 else { return nil }
+            return document.lives[0]
+        }
+    }
+    private func lives(of group: SourceGroup) -> [LiveSource] {
+        guard case .subscription(let address) = group.kind, let document = store.documents[address] else { return [] }
+        let own = Set(ownLives.map(\.url))
+        return document.lives.filter { !own.contains($0.url) }
+    }
+    private func selectedChip(_ groups: [SourceGroup]) -> String {
+        if let chip, groups.contains(where: { $0.id == chip }) { return chip }
+        if case .site(let key) = current, let holder = groups.first(where: { $0.sites.contains { $0.key == key } }) { return holder.id }
+        return groups.first?.id ?? ""
     }
 
-    private func row(_ name: String, selected: Bool, pick: DiscoverContent) -> some View {
+    private func row(_ name: String, symbol: String, selected: Bool, pick: DiscoverContent) -> some View {
         Button { choose(pick); dismiss() } label: {
-            HStack {
+            HStack(spacing: 12) {
+                Image(systemName: symbol).frame(width: 28)
                 Text(name).lineLimit(1)
                 Spacer(minLength: 8)
                 if selected { Image(systemName: "checkmark") }
-            }.contentShape(Rectangle())
+            }
+            #if os(tvOS)
+            .font(.system(size: 30, weight: .medium)).padding(.horizontal, 28).padding(.vertical, 18)
+            #else
+            .padding(.horizontal, 14).padding(.vertical, 12).contentShape(Rectangle())
+            #endif
         }
-        .buttonStyle(.plain)
+        .glassRow()
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func heading(_ text: String) -> some View {
+        Text(text).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
     }
 
     var body: some View {
         let groups = store.sourceGroups(includeHidden: false)
-        let lives = (store.subscription?.lives ?? []).filter { matches($0.name) }
+        let active = selectedChip(groups)
+        // Searching ignores the chips; otherwise only the chosen subscription's sources show.
+        let shownGroups = typed.isEmpty ? groups.filter { $0.id == active } : groups
+        let sites = shownGroups.flatMap(\.sites).filter { matches($0.name) }
+        let groupLives = shownGroups.flatMap { lives(of: $0) }
+        var seen = Set<URL>()
+        let liveList = (ownLives + groupLives).filter { matches($0.name) && seen.insert($0.url).inserted }
         NavigationStack {
-            List {
-                if matches("TMDB") || matches(L10n.text("Discover")) {
-                    Section(L10n.text("Library")) { row("TMDB", selected: current == .library, pick: .library) }
-                }
-                ForEach(groups) { group in
-                    let sites = group.sites.filter { matches($0.name) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if matches("TMDB") {
+                        row("TMDB", symbol: "film", selected: current == .library, pick: .library)
+                    }
+                    if typed.isEmpty, groups.count > 1 {
+                        WrapLayout(spacing: 10) {
+                            ForEach(groups) { group in
+                                Button { chip = group.id } label: {
+                                    #if os(tvOS)
+                                    Text(L10n.text(group.title)).lineLimit(1)
+                                    #else
+                                    Text(L10n.text(group.title)).lineLimit(1).font(.subheadline.weight(.medium))
+                                        .padding(.horizontal, 14).padding(.vertical, 7)
+                                        .background(group.id == active ? Color.white.opacity(0.22) : Color.white.opacity(0.08), in: Capsule())
+                                    #endif
+                                }
+                                #if os(tvOS)
+                                .glassPill(selected: group.id == active)
+                                #else
+                                .buttonStyle(.plain)
+                                #endif
+                                .accessibilityAddTraits(group.id == active ? .isSelected : [])
+                            }
+                        }.padding(.vertical, 4)
+                    }
                     if !sites.isEmpty {
-                        Section(L10n.text(group.title)) {
-                            ForEach(sites) { site in row(site.name, selected: current == .site(site.key), pick: .site(site.key)) }
+                        heading(L10n.text("Sources"))
+                        ForEach(sites) { site in
+                            row(site.name, symbol: "play.rectangle", selected: current == .site(site.key), pick: .site(site.key))
+                        }
+                    }
+                    if !liveList.isEmpty {
+                        heading(L10n.text("Live TV"))
+                        ForEach(liveList, id: \.url) { source in
+                            row(source.name, symbol: "dot.radiowaves.left.and.right",
+                                selected: current == .live(source.url.absoluteString), pick: .live(source.url.absoluteString))
                         }
                     }
                 }
-                if !lives.isEmpty {
-                    Section(L10n.text("Live TV")) {
-                        ForEach(lives) { source in
-                            row(source.name, selected: current == .live(source.url.absoluteString), pick: .live(source.url.absoluteString))
-                        }
-                    }
-                }
+                .padding(.horizontal, 16).padding(.vertical, 8)
             }
             .searchable(text: $query, prompt: Text(L10n.text("Find a source")))
             .navigationTitle(L10n.text("Switch Source"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
             #endif
+            #if !os(tvOS)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.text("Done")) { dismiss() } } }
+            #endif
         }
     }
 }
-#endif
