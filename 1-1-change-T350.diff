@@ -1,0 +1,40 @@
+diff --git a/App/GlassKit.swift b/App/GlassKit.swift
+index 79376df0..59623444 100644
+--- a/App/GlassKit.swift
++++ b/App/GlassKit.swift
+@@ -27,9 +27,9 @@ extension View {
+     /// Apple TV opens the page on its content, with a magnifier at the top right: only pressing it opens the keyboard
+     /// (the system search line sat over the keyboard row and pushed the page down). Elsewhere it is `catalogSearchable`.
+     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
+-    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, onSubmit: @escaping () -> Void = {}) -> some View {
++    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, onSubmit: @escaping () -> Void = {}) -> some View {
+         #if os(tvOS)
+-        modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, lift: lift, external: external, onSubmit: onSubmit))
++        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, lift: lift, external: external, onSubmit: onSubmit)) }
+         #else
+         catalogSearchable(text: text, prompt: prompt)
+         #endif
+diff --git a/App/SitesView.swift b/App/SitesView.swift
+index a383f003..8a9f93c2 100644
+--- a/App/SitesView.swift
++++ b/App/SitesView.swift
+@@ -1481,7 +1481,18 @@ struct SiteBrowseView: View {
+                 .tvSearchEntry(text: Binding(get: { query }, set: { value in
+                     query = value
+                     if value.isEmpty && !browser.query.isEmpty { startRequest { await home() } }
+-                }), prompt: L10n.text("Search videos"), leading: AnyView(tvSourceTitle)) { startRequest { await search() } }
++                }), prompt: L10n.text("Search videos"), leading: AnyView(tvSourceTitle), hidden: folder != nil && !site.isBilibili) { startRequest { await search() } }
++                // A folder's page (a drive's list) has no magnifier: the page opens on its first card, and when the cards
++                // arrive after the skeleton, focus moves there instead of staying on whatever held it while loading.
++                .onChange(of: browser.videos.first?.id) { _, id in
++                    guard id != nil, folder != nil, !site.isBilibili else { return }
++                    if let now = tvFocus, now == "site.firstPoster" || now.hasPrefix("site.poster") { return }
++                    Task { @MainActor in
++                        try? await Task.sleep(for: .milliseconds(200))
++                        if let now = tvFocus, now == "site.firstPoster" || now.hasPrefix("site.poster") { return }
++                        tvFocus = "site.firstPoster"
++                    }
++                }
+                 #else
+                 .catalogSearchable(text: Binding(get: { query }, set: { value in
+                     query = value
