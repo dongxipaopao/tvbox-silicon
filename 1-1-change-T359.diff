@@ -1,0 +1,77 @@
+diff --git a/App/MusicTVScreen.swift b/App/MusicTVScreen.swift
+index b6b8b3fc..8dd27ff4 100644
+--- a/App/MusicTVScreen.swift
++++ b/App/MusicTVScreen.swift
+@@ -341,27 +341,20 @@ private struct MusicQueuePanel: View {
+             HStack(spacing: 0) {
+                 ScrollViewReader { proxy in
+                     ScrollView {
+-                        LazyVStack(alignment: .leading, spacing: 2) {
++                        // Flat rows, 84 high, no rounded corners: a thin darker line between them; the focused row is white.
++                        LazyVStack(alignment: .leading, spacing: 0) {
+                             ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
+                                 Button {
+                                     lastTouch = Date()
+                                     if index != current { music.jump(to: index) }
+                                     close()
+                                 } label: {
+-                                    HStack(alignment: .top, spacing: 6) {
+-                                        if index == current { Image(systemName: "play.fill") }
+-                                        VStack(alignment: .leading, spacing: 2) {
+-                                            Text(track.title).lineLimit(2)
+-                                            if !track.artistLine.isEmpty { Text(track.artistLine).font(.system(size: 20)).opacity(0.6).lineLimit(1) }
+-                                        }
+-                                    }
+-                                    .font(.caption)
+-                                    .frame(maxWidth: .infinity, alignment: .leading)
+-                                    .padding(.vertical, 6).padding(.horizontal, 8)
+-                                    .foregroundStyle(index == current ? Color.accentColor : Color.white)
++                                    QueueRow(track: track, playing: index == current)
+                                 }
++                                .buttonStyle(QueueRowStyle())
+                                 .focused($focus, equals: index)
+                                 .id(index)
++                                Rectangle().fill(Color(white: 0.23)).frame(height: 2)
+                             }
+                         }
+                         .padding(.vertical, 60)
+@@ -372,7 +365,7 @@ private struct MusicQueuePanel: View {
+                     }
+                 }
+                 .frame(width: screen.size.width / 5)
+-                .background(Color.black.opacity(0.75))
++                .background(Color(red: 0.345, green: 0.345, blue: 0.37).opacity(0.92))
+                 Spacer(minLength: 0)
+             }
+         }
+@@ -389,6 +382,30 @@ private struct MusicQueuePanel: View {
+     }
+ }
+ 
++private struct QueueRow: View {
++    let track: MusicTrack
++    let playing: Bool
++    @Environment(\.isFocused) private var focused
++
++    var body: some View {
++        HStack(alignment: .center, spacing: 8) {
++            if playing { Image(systemName: "play.fill").font(.system(size: 20)) }
++            VStack(alignment: .leading, spacing: 2) {
++                Text(track.title).font(.system(size: 28)).lineLimit(1)
++                if !track.artistLine.isEmpty { Text(track.artistLine).font(.system(size: 20)).opacity(0.7).lineLimit(1) }
++            }
++        }
++        .frame(maxWidth: .infinity, minHeight: 84, maxHeight: 84, alignment: .leading)
++        .padding(.horizontal, 22)
++        .foregroundStyle(focused ? Color.black : playing ? Color.accentColor : Color.white)
++        .background(focused ? Color(white: 0.94) : .clear)
++    }
++}
++
++private struct QueueRowStyle: ButtonStyle {
++    func makeBody(configuration: Configuration) -> some View { configuration.label }
++}
++
+ /// What fills the screen behind AVKit's controls: the cover's colours, the source at the top, and
+ /// the cover with the song, or beside its lyrics.
+ private struct MusicTVContent: View {
