@@ -1,0 +1,204 @@
+diff --git a/App/MusicTVScreen.swift b/App/MusicTVScreen.swift
+index b2a8a4d..9789903 100644
+--- a/App/MusicTVScreen.swift
++++ b/App/MusicTVScreen.swift
+@@ -14,6 +14,8 @@ struct MusicPlayerScreen: View {
+     @State private var showsLyrics = true
+     /// The artist or album page the transport bar's menu opens over the player.
+     @State private var page: MusicPagePick?
++    /// The queue panel on the left, opened by Left while the bar is hidden.
++    @State private var queueOpen = false
+ 
+     var body: some View {
+         let music = store.music
+@@ -21,8 +23,15 @@ struct MusicPlayerScreen: View {
+         let revision = [String(music.queue?.index ?? -1), String(music.queue?.tracks.count ?? 0), String(music.attempts.count),
+                         music.selection?.candidate.id ?? "", String(music.lyrics != nil), String(music.lyricsOffset), String(showsLyrics)]
+             .joined(separator: "|")
+-        MusicNativePlayer(store: store, showsLyrics: $showsLyrics, revision: revision, openPage: { page = $0 })
+-            .ignoresSafeArea()
++        ZStack {
++            MusicNativePlayer(store: store, showsLyrics: $showsLyrics, revision: revision, openPage: { page = $0 },
++                              queueOpen: queueOpen, openQueue: { if (music.queue?.tracks.count ?? 0) > 1 { queueOpen = true } })
++                .ignoresSafeArea()
++            if queueOpen {
++                // Menu reaches the panel and the screen's own back in one press: closing a moment later leaves only the panel.
++                MusicQueuePanel(close: { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { queueOpen = false } }).environment(store)
++            }
++        }
+             .fullScreenCover(item: $page) { MusicPageSheet(pick: $0) }
+             .onChange(of: music.track == nil) { _, gone in if gone { dismiss() } }
+     }
+@@ -79,15 +88,25 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+     @Binding var showsLyrics: Bool
+     let revision: String
+     let openPage: (MusicPagePick) -> Void
++    /// The queue panel is open: AVKit's controls give way to it, as the video player's do to its lists.
++    let queueOpen: Bool
++    let openQueue: () -> Void
+     /// Up and Down on the remote change the song while the transport bar is hidden (Up: previous, Down: next), one song per click.
+     /// With the bar showing, they move AVKit's focus along it as before, so the bar's own buttons stay reachable.
+     final class Coordinator: NSObject, UIGestureRecognizerDelegate, @preconcurrency AVPlayerViewControllerDelegate {
+         var host: UIHostingController<AnyView>?
+         // The bar is showing when a song starts; AVKit reports when it hides.
+-        var barVisible = true
++        // The screen opens on the bare cover and lyrics: no bar until the centre button (`controlsOn`).
++        var barVisible = false
++        var controlsOn = false
+         var menuSignature = ""
+         weak var store: Store?
++        weak var controller: AVPlayerViewController?
++        var openQueue: (() -> Void)?
+         let up = UITapGestureRecognizer(), down = UITapGestureRecognizer()
++        let left = UITapGestureRecognizer()
++        /// Fires the moment the centre button goes down, to switch AVKit's controls on for that very press.
++        let select = UILongPressGestureRecognizer()
+         override init() {
+             super.init()
+             for (recognizer, type, action) in [(up, UIPress.PressType.upArrow, #selector(pressedUp)), (down, .downArrow, #selector(pressedDown))] {
+@@ -96,6 +115,25 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+                 recognizer.delegate = self
+                 recognizer.addTarget(self, action: action)
+             }
++            left.allowedPressTypes = [NSNumber(value: UIPress.PressType.leftArrow.rawValue)]
++            left.cancelsTouchesInView = false
++            left.delegate = self
++            left.addTarget(self, action: #selector(pressedLeft))
++            select.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
++            select.minimumPressDuration = 0
++            select.cancelsTouchesInView = false
++            select.delegate = self
++            select.addTarget(self, action: #selector(pressedSelect))
++        }
++        @objc private func pressedSelect() {
++            guard select.state == .began, !controlsOn else { return }
++            controlsOn = true
++            controller?.showsPlaybackControls = true
++        }
++        /// Left, with the bar hidden, opens the queue on the left (with the bar showing it moves along the bar).
++        @objc private func pressedLeft() {
++            guard !barVisible else { return }
++            openQueue?()
+         }
+         func playerViewController(_ controller: AVPlayerViewController, willTransitionToVisibilityOfTransportBar visible: Bool,
+                                   with coordinator: AVPlayerViewControllerAnimationCoordinator) {
+@@ -108,6 +146,7 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+             #if DEBUG
+             qaPlayerPost("music recognizer asked begin=\(!barVisible)")
+             #endif
++            if gestureRecognizer === select { return true }
+             return !barVisible
+         }
+         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+@@ -132,6 +171,11 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+         let controller = MusicPlayerController()
+         controller.player = store.music.player
+         controller.delegate = context.coordinator
++        controller.showsPlaybackControls = false
++        context.coordinator.controller = controller
++        context.coordinator.openQueue = openQueue
++        controller.view.addGestureRecognizer(context.coordinator.left)
++        controller.view.addGestureRecognizer(context.coordinator.select)
+         context.coordinator.store = store
+         controller.barVisible = { [weak coordinator = context.coordinator] in coordinator?.barVisible ?? true }
+         if MusicUpDownSongChange.enabled {
+@@ -160,6 +204,9 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {
+         let music = store.music
+         if controller.player !== music.player { controller.player = music.player }
++        context.coordinator.openQueue = openQueue
++        let controls = context.coordinator.controlsOn && !queueOpen
++        if controller.showsPlaybackControls != controls { controller.showsPlaybackControls = controls }
+         context.coordinator.host?.rootView = overlay
+         var items: [UIMenuElement] = []
+         // The heart first, one press saves the song; on the phone it sits beside the menu.
+@@ -207,12 +254,14 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+                                   attributes: next == nil ? [.disabled] : []) { _ in music.next() })
+         }
+         if let queue = music.queue, !queue.tracks.isEmpty {
+-            let repeats = MusicRepeatMode.allCases.map { mode in
+-                UIAction(title: mode.label, state: music.repeatMode == mode ? .on : .off) { _ in music.setRepeat(mode) } as UIMenuElement
+-            }
+-            items.append(UIMenu(title: music.repeatMode.label, image: UIImage(systemName: music.repeatMode.symbol), children: repeats))
++            // One press steps Off, Repeat All, Repeat One. AVKit's bar draws every button alike and ignores an action's
++            // on state, so the mode is in the icon: a bare arrow when off, a filled disc when on (with a 1 for one song).
++            let mode = music.repeatMode
++            let repeatSymbol = mode == .off ? "repeat" : mode == .all ? "repeat.circle.fill" : "repeat.1.circle.fill"
++            items.append(UIAction(title: mode.label, image: UIImage(systemName: repeatSymbol), state: mode == .off ? .off : .on) { _ in music.setRepeat(mode.next) })
+             if queue.tracks.count > 1 {
+-                items.append(UIAction(title: L10n.text("Shuffle"), image: UIImage(systemName: "shuffle"), state: music.shuffled ? .on : .off) { _ in music.toggleShuffle() })
++                items.append(UIAction(title: L10n.text("Shuffle"), image: UIImage(systemName: music.shuffled ? "shuffle.circle.fill" : "shuffle"),
++                                      state: music.shuffled ? .on : .off) { _ in music.toggleShuffle() })
+             }
+         }
+         if let lyrics = music.lyrics, !lyrics.lines.isEmpty {
+@@ -273,6 +322,69 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+     }
+ }
+ 
++/// The queue in a narrow panel (a fifth of the width) on the left of Now Playing: Up and Down move along it, Select plays
++/// the song, Menu or ten idle seconds close it.
++private struct MusicQueuePanel: View {
++    @Environment(Store.self) private var store
++    let close: () -> Void
++    @FocusState private var focus: Int?
++    @State private var lastTouch = Date()
++
++    var body: some View {
++        let music = store.music
++        let tracks = music.queue?.tracks ?? [], current = music.queue?.index ?? 0
++        GeometryReader { screen in
++            HStack(spacing: 0) {
++                ScrollViewReader { proxy in
++                    ScrollView {
++                        LazyVStack(alignment: .leading, spacing: 2) {
++                            ForEach(Array(tracks.enumerated()), id: \.offset) { index, track in
++                                Button {
++                                    lastTouch = Date()
++                                    if index != current { music.jump(to: index) }
++                                    close()
++                                } label: {
++                                    HStack(alignment: .top, spacing: 6) {
++                                        if index == current { Image(systemName: "play.fill") }
++                                        VStack(alignment: .leading, spacing: 2) {
++                                            Text(track.title).lineLimit(2)
++                                            if !track.artistLine.isEmpty { Text(track.artistLine).font(.system(size: 20)).opacity(0.6).lineLimit(1) }
++                                        }
++                                    }
++                                    .font(.caption)
++                                    .frame(maxWidth: .infinity, alignment: .leading)
++                                    .padding(.vertical, 6).padding(.horizontal, 8)
++                                    .foregroundStyle(index == current ? Color.accentColor : Color.white)
++                                }
++                                .focused($focus, equals: index)
++                                .id(index)
++                            }
++                        }
++                        .padding(.vertical, 60)
++                    }
++                    .onAppear {
++                        proxy.scrollTo(current, anchor: .center)
++                        focus = current
++                    }
++                }
++                .frame(width: screen.size.width / 5)
++                .background(Color.black.opacity(0.75))
++                Spacer(minLength: 0)
++            }
++        }
++        .ignoresSafeArea()
++        .onMoveCommand { _ in lastTouch = Date() }
++        .onExitCommand(perform: close)
++        .task {
++            while !Task.isCancelled {
++                try? await Task.sleep(for: .seconds(1))
++                if Date().timeIntervalSince(lastTouch) >= 10 { close(); break }
++            }
++        }
++        .accessibilityIdentifier("music.queue.panel")
++    }
++}
++
+ /// What fills the screen behind AVKit's controls: the cover's colours, the source at the top, and
+ /// the cover with the song, or beside its lyrics.
+ private struct MusicTVContent: View {
