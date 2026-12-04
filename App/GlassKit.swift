@@ -27,9 +27,9 @@ extension View {
     /// Apple TV opens the page on its content, with a magnifier at the top right: only pressing it opens the keyboard
     /// (the system search line sat over the keyboard row and pushed the page down). Elsewhere it is `catalogSearchable`.
     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
-    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, lift: CGFloat = 0, onSubmit: @escaping () -> Void = {}) -> some View {
+    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, onSubmit: @escaping () -> Void = {}) -> some View {
         #if os(tvOS)
-        modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, lift: lift, onSubmit: onSubmit))
+        modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, lift: lift, external: external, onSubmit: onSubmit))
         #else
         catalogSearchable(text: text, prompt: prompt)
         #endif
@@ -773,10 +773,21 @@ struct TVSearchEntry: ViewModifier {
     var leading: AnyView? = nil
     /// Lifts the magnifier into the row of the back button (Music's page), so the content starts right under that row.
     var lift: CGFloat = 0
+    /// A page that draws its own magnifier in its content (Music's first row, so it scrolls with the page and the remote
+    /// reaches it with Up) opens the keyboard through this instead of the fixed bar at the top.
+    var external: Binding<Bool>? = nil
     let onSubmit: () -> Void
     @State private var entering = false
 
     func body(content: Content) -> some View {
+        if let external {
+            content.fullScreenCover(isPresented: external) { keyboard(dismiss: { external.wrappedValue = false }) }
+        } else {
+            bar(content)
+        }
+    }
+
+    private func bar(_ content: Content) -> some View {
         content
             .safeAreaInset(edge: .top, spacing: 0) {
                 HStack(spacing: 0) {
@@ -793,22 +804,22 @@ struct TVSearchEntry: ViewModifier {
                 .offset(y: -lift)
                 .frame(height: lift > 0 ? 0 : nil, alignment: .top)
             }
-            .fullScreenCover(isPresented: $entering) { keyboard }
+            .fullScreenCover(isPresented: $entering) { keyboard(dismiss: { entering = false }) }
     }
 
-    private var keyboard: some View {
+    private func keyboard(dismiss: @escaping () -> Void) -> some View {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     // The remote's keyboard has no return key: this is what runs the typed search.
                     if !typed.isEmpty {
-                        SearchQueryButton(query: typed) { entering = false; onSubmit() }.accessibilityIdentifier("search.submit")
+                        SearchQueryButton(query: typed) { dismiss(); onSubmit() }.accessibilityIdentifier("search.submit")
                     }
                 }.pageContainer()
             }
             .searchable(text: $text, prompt: Text(prompt))
-            .onSubmit(of: .search) { entering = false; onSubmit() }
+            .onSubmit(of: .search) { dismiss(); onSubmit() }
             .screenBackdrop()
         }
     }

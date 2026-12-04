@@ -25,6 +25,10 @@ struct MusicView: View {
     @State private var resolvingLink: String?
     @State private var failedLink: String?
     @State private var showsSettings = false
+    #if os(tvOS)
+    /// The keyboard screen of the magnifier in the page's first row.
+    @State private var searching = false
+    #endif
     /// Apple TV opens on the first playlist shelf's first cover, not on the search.
     @Namespace private var focusScope
     #if os(tvOS)
@@ -45,11 +49,21 @@ struct MusicView: View {
             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
                 #if os(tvOS)
                 let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Now Playing and the magnifier share the first row. It scrolls with the page, so it never sits over a shelf,
+                // and Up from the first shelf reaches it.
+                HStack(alignment: .top, spacing: 0) {
+                    if typed.isEmpty || typed == search.query { MusicNowPlayingButton() }
+                    Spacer(minLength: 0)
+                    Button { searching = true } label: { Image(systemName: "magnifyingglass") }
+                        .glassPill()
+                        .accessibilityLabel(L10n.text("Song, artist, album or playlist"))
+                        .accessibilityIdentifier("search.entry")
+                        .padding(.bottom, 16)
+                }
+                .focusSection()
                 if !typed.isEmpty, typed != search.query {
                     SearchQueryButton(query: typed) { if !openLinkedPlaylist(typed) { search.search(typed, immediately: true) } }
                         .padding(.bottom, 12)
-                } else if typed.isEmpty {
-                    MusicNowPlayingButton()
                 }
                 #endif
                 #if !os(macOS)
@@ -67,7 +81,7 @@ struct MusicView: View {
         .defaultFocus($musicFocus, "music.firstCover")
         #endif
         .screenBackdrop()
-        .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), lift: 96) {
+        .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), external: $searching) {
             guard !openLinkedPlaylist(query) else { return }
             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
