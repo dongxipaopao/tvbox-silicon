@@ -1,0 +1,44 @@
+diff --git a/Tests/TVCoreTests/MusicTests.swift b/Tests/TVCoreTests/MusicTests.swift
+index cd51108f..09799e10 100644
+--- a/Tests/TVCoreTests/MusicTests.swift
++++ b/Tests/TVCoreTests/MusicTests.swift
+@@ -74,6 +74,8 @@ private func audioTransport() -> FakeTransport {
+             let seconds = Double(parts.dropFirst().first!)!
+             let total = Int(seconds * 40_000)
+             return MusicHTTPResponse(status: 206, headers: ["content-range": "bytes 0-4099/\(total)"], body: mp3Header())
++        case "limited":
++            return MusicHTTPResponse(status: 429, body: Data())
+         default:
+             return MusicHTTPResponse(status: 404, body: Data())
+         }
+@@ -911,3 +913,30 @@ private struct FakeCatalog: MusicCatalogSource {
+     try await settle(model)
+     #expect(model.failed && model.failures[.qq] == .rateLimited(until: nil) && model.results.isEmpty)
+ }
++
++/// A source that answers "rate limited" never holds the song at 0:00: the next channel or script is asked at once,
++/// without waiting out the limit, and the limited one is only asked again after the others.
++@Test func aRateLimitedChannelFailsOverToTheNextAtOnce() async throws {
++    let track = qqTrack("说好一辈子", ["张云雷"], duration: 287.0, id: "qqmid")
++    let limited = FakeProvider(id: .vkeys, platforms: [.qq]) { _ in throw MusicProviderError.rateLimited(until: Date().addingTimeInterval(600)) }
++    let hyw = FakeProvider(id: .hyw, platforms: [.qq]) { _ in stream("/mp3/287") }
++    let health = MusicHealth(file: nil)
++    let start = Date()
++    let selection = try await MusicPacing.$foreground.withValue(true) {
++        try await resolver([limited, hyw], health: health).select(track, preference: .high)
++    }
++    #expect(selection.candidate.provider == .hyw)
++    #expect(Date().timeIntervalSince(start) < 2)
++    // The next song asks the other channel first; the limited one waits for its cooldown.
++    let again = try await resolver([limited, hyw], health: health).select(track, preference: .high)
++    #expect(again.attempts.map(\.candidate.provider) == [.hyw])
++}
++
++@Test func aScriptWhoseAddressIsRateLimitedPassesTheSongToTheNextScript() async throws {
++    let track = qqTrack("说好一辈子", ["张云雷"], duration: 287.0, id: "qqmid")
++    let lx = SourcesProvider(sources: [("lx:limited", "/limited/1"), ("lx:full", "/mp3/287")])
++    let start = Date()
++    let selection = try await MusicPacing.$foreground.withValue(true) { try await resolver([lx]).select(track, preference: .high) }
++    #expect(selection.stream.upstream == "lx:full")
++    #expect(Date().timeIntervalSince(start) < 2)
++}
