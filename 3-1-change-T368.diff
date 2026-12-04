@@ -1,0 +1,66 @@
+diff --git a/App/DiscoveryView.swift b/App/DiscoveryView.swift
+index ab5d2440..86ba3cbc 100644
+--- a/App/DiscoveryView.swift
++++ b/App/DiscoveryView.swift
+@@ -874,17 +874,9 @@ struct RecommendationsView: View {
+                         .lineLimit(1)
+                 }
+                 .glassPill()
+-                .contextMenu { sourceActions(site) }
++                // The sheet only where nothing can be pushed.
++                .contextMenu { sourceActions(site, switchSource: { if openRoute != nil { pickSource(site) } else { choosingSource = true } }) }
+                 .accessibilityIdentifier("recommendations.open")
+-                Button {
+-                    // The sheet only where nothing can be pushed.
+-                    if openRoute != nil { pickSource(site) } else { choosingSource = true }
+-                } label: {
+-                    Image(systemName: "arrow.left.arrow.right")
+-                }
+-                .glassPill()
+-                .accessibilityLabel(L10n.text("Recommendation Source"))
+-                .accessibilityIdentifier("recommendations.switch")
+                 .sheet(isPresented: $choosingSource, onDismiss: { afterPicker?(); afterPicker = nil }) {
+                     NavigationStack {
+                         ScrollViewReader { proxy in
+@@ -962,18 +954,6 @@ struct RecommendationsView: View {
+     private func sourcePickerButton(_ site: Site) -> some View {
+         HStack(spacing: 8) {
+             sourceNameButton(site)
+-            Button { pickSource(site) } label: {
+-                Image(systemName: "arrow.left.arrow.right").font(.subheadline.weight(.semibold))
+-                    .frame(width: SourceStrip.controlSize, height: SourceStrip.controlSize)
+-                    .glassOrFill(.regular.interactive(), Color.primary.opacity(0.06), in: Circle())
+-                    .contentShape(Circle())
+-            }
+-            .buttonStyle(.plain)
+-            .accessibilityLabel(L10n.text("Recommendation Source"))
+-            .accessibilityIdentifier("recommendations.switch")
+-            #if os(macOS)
+-            .help(L10n.text("Recommendation Source"))
+-            #endif
+         }
+     }
+ 
+@@ -989,7 +969,7 @@ struct RecommendationsView: View {
+             .contentShape(Capsule())
+         }
+         .buttonStyle(.plain)
+-        .contextMenu { sourceActions(site) }
++        .contextMenu { sourceActions(site, switchSource: { pickSource(site) }) }
+         .accessibilityIdentifier("recommendations.open")
+     }
+     #endif
+@@ -1261,7 +1241,12 @@ struct RecommendationsView: View {
+     /// A long press on a source (a right click on Mac): hide it, open its page to search only that source, as the
+     /// Sources page does, or go to the Sources page to manage them all. `leave` runs the two that leave Watch Now;
+     /// the tvOS picker passes one that closes its sheet first.
+-    @ViewBuilder private func sourceActions(_ candidate: Site, leave: @escaping (@escaping () -> Void) -> Void = { $0() }) -> some View {
++    @ViewBuilder private func sourceActions(_ candidate: Site, leave: @escaping (@escaping () -> Void) -> Void = { $0() }, switchSource: (() -> Void)? = nil) -> some View {
++        // T368: the round switch button beside the name is gone; choosing another recommendation source is here.
++        if let switchSource {
++            Button(action: switchSource) { Label(L10n.text("Recommendation Source"), systemImage: "arrow.left.arrow.right") }
++                .accessibilityIdentifier("recommendations.switch")
++        }
+         HideSourceButton(site: candidate, origin: config.origin)
+         Button {
+             leave {
