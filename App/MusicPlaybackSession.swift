@@ -897,7 +897,10 @@ typealias MusicTrack = TVCore.MusicTrack
             if !recordedPlay, let track {
                 recordedPlay = true; consecutiveFailures = 0; budgetWaits = nil; notice = nil
                 // A source's episodes are kept under their book in the playback history instead.
-                if let collection = queue?.collection { library.recordPlay(collection) } else if track.source == nil { library.recordPlay(track) }
+                // The song always goes in Recently Played > Songs; its album or playlist goes in too. (Before, a song played from an
+                // album or playlist was left out, so the Songs list stayed empty for anyone who plays from lists.)
+                if track.source == nil { library.recordPlay(track) }
+                if let collection = queue?.collection { library.recordPlay(collection) }
             }
         case .waitingToPlayAtSpecifiedRate:
             if phase == .playing { phase = .loading }
