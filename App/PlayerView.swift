@@ -48,6 +48,8 @@ struct PlaybackView: View {
     @State private var liveRail = false
     /// A Bilibili list video: the list's panel on the left, opened by a click of Left while the bar is hidden.
     @State private var bilibiliList = false
+    /// tvOS Bilibili: the controls stay away from the start and after each step to another video, until Select.
+    @State private var bilibiliWake = false
     /// A live-playlist channel (the playlist it was picked from is known). `PlaybackSession.isLive` is not used: this app
     /// opens every stream as non-live.
     /// Menu reaches both the rail and the player's back handler in one press: closing at once let the second one dismiss the
@@ -119,7 +121,8 @@ struct PlaybackView: View {
                                  liveStep: liveListed && !liveRail ? { store.stepLive($0) }
                                     : bilibiliSteps && !bilibiliList ? { [transportBar] delta in if !transportBar.visible { store.stepBilibili(delta) } } : nil,
                                  liveSelect: liveListed && !liveRail ? { liveRail = true } : nil,
-                                 hidesControls: liveListed || bilibiliList,
+                                 hidesControls: liveListed || bilibiliList || (bilibiliSteps && !bilibiliWake),
+                                 quietSelect: bilibiliSteps && !bilibiliWake && !bilibiliList ? { bilibiliWake = true } : nil,
                                  transportBar: transportBar,
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
                     .onAppear { playbackSpeed = session.player.defaultRate }
@@ -157,6 +160,8 @@ struct PlaybackView: View {
                 }
             }
             .animation(.easeInOut(duration: 0.3), value: transportBar.visible)
+            .onChange(of: transportBar.visible) { _, visible in if !visible { bilibiliWake = false } }
+            .onChange(of: channel.bilibiliPart) { _, _ in bilibiliWake = false }
             #elseif os(iOS)
             MobilePlayerView(channel: channel, session: session, pip: pip,
                              waiting: waitContent, chromeVisible: chromeVisible, toggleChrome: toggleChrome, poke: poke, hold: holdChrome,
@@ -861,6 +866,8 @@ private final class TitleSafePlayerController: AVPlayerViewController {
     /// A live channel list is known: the centre click opens it. Taken here, on the controller, because the tap
     /// recognizer never saw the press in QA (the channel list did not open); the press is not passed on.
     var onLiveSelect: (@MainActor () -> Void)?
+    /// Bilibili with the controls held back: the centre press brings them (set before AVKit handles the press).
+    var onQuietSelect: (@MainActor () -> Void)?
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         #if DEBUG
         for press in presses where press.type == .downArrow || press.type == .rightArrow || press.type == .upArrow || press.type == .select { qaPlayerPost("press \(press.type == .downArrow ? "down" : press.type == .upArrow ? "up" : press.type == .select ? "select" : "right") began") }
@@ -871,6 +878,10 @@ private final class TitleSafePlayerController: AVPlayerViewController {
             #endif
             open()
             return
+        }
+        if let wake = onQuietSelect, presses.contains(where: { $0.type == .select }) {
+            showsPlaybackControls = true
+            wake()
         }
         super.pressesBegan(presses, with: event)
     }
@@ -974,6 +985,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
     /// (QA: Select never reached `selectTap`), so a live channel list could not open; with it off, Select, Up, Down and
     /// the swipes all belong to the player's own recognizers (`liveSelect`, `liveStep`).
     var hidesControls = false
+    var quietSelect: (@MainActor () -> Void)? = nil
     /// Told when AVKit shows or hides the transport bar, for `titleRow`.
     var transportBar: TransportBarVisibility? = nil
     /// The title's logo and the video's tags, over the transport bar while it shows (#758).
@@ -1207,6 +1219,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         context.coordinator.stepUp.isEnabled = liveStep != nil; context.coordinator.stepDown.isEnabled = liveStep != nil
         (controller as? TitleSafePlayerController)?.stepsChannels = { liveStep != nil }
         (controller as? TitleSafePlayerController)?.onLiveSelect = liveSelect
+        (controller as? TitleSafePlayerController)?.onQuietSelect = quietSelect
         context.coordinator.back.isEnabled = exitWhileWaiting != nil
         // The episodes and the chapters are tabs in the info panel (swipe down), beside the video's own info.
         let listed = "\(chapters.map(\.start)):\(episodes?.key ?? ""):\(channels?.key ?? "")"
