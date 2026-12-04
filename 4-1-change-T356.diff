@@ -1,0 +1,16 @@
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index 4c5d42da..aed7eb0f 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -25,10 +25,8 @@ struct MusicView: View {
+     @State private var resolvingLink: String?
+     @State private var failedLink: String?
+     @State private var showsSettings = false
+-    #if os(tvOS)
+-    /// The keyboard screen of the magnifier in the page's first row.
++    /// The keyboard screen of the magnifier in the page's first row (tvOS); other platforms only pass it along.
+     @State private var searching = false
+-    #endif
+     /// Apple TV opens on the first playlist shelf's first cover, not on the search.
+     @Namespace private var focusScope
+     #if os(tvOS)
