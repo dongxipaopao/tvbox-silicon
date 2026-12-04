@@ -1,0 +1,192 @@
+diff --git a/App/MusicMacBrowse.swift b/App/MusicMacBrowse.swift
+index 0ddb8a7..d860351 100644
+--- a/App/MusicMacBrowse.swift
++++ b/App/MusicMacBrowse.swift
+@@ -62,6 +62,8 @@ struct MusicTopResults: View {
+ 
+ /// Immersive Display (Music Extensions settings): the extensions' playlists as one wall of covers, with no shelf titles.
+ enum MusicImmersive { static let key = "music.immersiveExtensions" }
++/// Merge Similar Sections (Music Extensions settings): the extensions' shelves of one kind (recommended, new songs, charts) as one.
++enum MusicMergeSections { static let key = "music.mergeSimilarSections" }
+ 
+ enum MusicBrowseMetrics {
+     #if os(tvOS)
+@@ -155,7 +157,7 @@ struct MusicCollectionTile: View {
+ /// shelf (charts, playlists, new albums), scrolling sideways. On the Mac and iPhone a shelf's title
+ /// opens all of it as a grid. The shelves come from `MusicBrowseModel`, whatever catalog filled them.
+ struct MusicBrowseShelves: View {
+-    let sections: [MusicBrowseSection]
++    let allSections: [MusicBrowseSection]
+     /// The listener's imported playlists, as a card row above every other shelf (charts and the rest).
+     var importedPlaylists: [MusicPlaylist] = []
+     /// Apple TV: the page's focus scope, whose first focus is the first cover of the first shelf.
+@@ -166,7 +168,11 @@ struct MusicBrowseShelves: View {
+     /// Apple TV: the page's explicit focus (`.defaultFocus` on the page); the first cover carries "music.firstCover".
+     var pageFocus: FocusState<String?>.Binding? = nil
+     @AppStorage(MusicImmersive.key) private var immersive = false
++    @AppStorage(MusicMergeSections.key) private var mergesSimilar = false
+ 
++    /// The sections as the two switches in Music Extensions settings shape them. With both on, Immersive Display wins on
++    /// titles (there are none) and takes the merged shelves' order and lists.
++    private var sections: [MusicBrowseSection] { mergesSimilar ? MusicBrowse.mergeSimilar(allSections) : allSections }
+     private var immersiveOn: Bool { immersive && sections.contains { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) } }
+     /// The shelves shown as shelves: all of them, or with Immersive Display the built-in catalogs' only.
+     private var shown: [MusicBrowseSection] { immersiveOn ? sections.filter { !$0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) } : sections }
+diff --git a/App/MusicPlayerViews.swift b/App/MusicPlayerViews.swift
+index 65952f7..62139ef 100644
+--- a/App/MusicPlayerViews.swift
++++ b/App/MusicPlayerViews.swift
+@@ -951,9 +951,11 @@ struct MusicExtensionsSection: View {
+     @State private var address = ""
+     @State private var receiving = false
+     @AppStorage(MusicImmersive.key) private var immersive = false
++    @AppStorage(MusicMergeSections.key) private var mergesSimilar = false
+     var body: some View {
+         TVSettingsSection(title: L10n.text("Music Extensions"), footer: [model.message, MusicExtensionsModel.note].compactMap { $0 }.joined(separator: "\n\n")) {
+             TVSettingsToggle(title: L10n.text("Immersive Display"), detail: L10n.text("Immersive Display Detail"), isOn: $immersive)
++            TVSettingsToggle(title: L10n.text("Merge Similar Sections"), detail: L10n.text("Merge Similar Sections Detail"), isOn: $mergesSimilar)
+             ForEach(model.items) { item in
+                 TVSettingsToggle(title: item.name, detail: MusicExtensionsModel.detail(item), isOn: model.enabled(item))
+                 TVSettingsAction(title: L10n.text("Remove “%@”", item.name), destructive: true) { model.remove(item) }
+@@ -979,6 +981,7 @@ struct MusicExtensionsSection: View {
+     @State private var address = ""
+     @State private var importing = false
+     @AppStorage(MusicImmersive.key) private var immersive = false
++    @AppStorage(MusicMergeSections.key) private var mergesSimilar = false
+     var body: some View {
+         Section {
+             Toggle(isOn: $immersive) {
+@@ -988,6 +991,13 @@ struct MusicExtensionsSection: View {
+                 }
+             }
+             .settingsSwitch()
++            Toggle(isOn: $mergesSimilar) {
++                VStack(alignment: .leading, spacing: 2) {
++                    Text(L10n.text("Merge Similar Sections"))
++                    Text(L10n.text("Merge Similar Sections Detail")).font(.caption).foregroundStyle(.secondary).lineLimit(3)
++                }
++            }
++            .settingsSwitch()
+             ForEach(model.items) { item in
+                 // The trash inside the switch's label, as for LX Music sources, so the switches line up.
+                 Toggle(isOn: model.enabled(item)) {
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index de7180f..965daf8 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -382,7 +382,7 @@ private struct MusicHome: View {
+         if downloads { MusicDownloadsLink().padding(.bottom, 20) }
+         if !library.history.isEmpty { MusicRecentLink(count: library.history.count).padding(.bottom, 20) }
+         if !browse.sections.isEmpty {
+-            MusicBrowseShelves(sections: browse.sections, importedPlaylists: store.playlists.playlists.filter { $0.source != nil },
++            MusicBrowseShelves(allSections: browse.sections, importedPlaylists: store.playlists.playlists.filter { $0.source != nil },
+                                focusScope: focusScope, pageFocus: pageFocus).padding(.bottom, 28)
+         } else if browse.loading {
+             ProgressView().frame(maxWidth: .infinity).padding(.vertical, 60)
+diff --git a/Sources/TVCore/MusicBrowse.swift b/Sources/TVCore/MusicBrowse.swift
+index feedf81..2d1be47 100644
+--- a/Sources/TVCore/MusicBrowse.swift
++++ b/Sources/TVCore/MusicBrowse.swift
+@@ -56,6 +56,42 @@ public enum MusicBrowse {
+     /// The shelves of the imported music extensions carry IDs that start with this.
+     public static let extensionShelfPrefix = "ext:"
+ 
++    /// The kind of shelf an extension's group name says it is (Merge Similar Sections): its key, the English title the
++    /// merged shelf is shown under, and the words that name it. Tried in this order, so "推荐新歌" is New Songs.
++    static let sectionKinds: [(key: String, title: String, words: [String])] = [
++        ("charts", "Merged Charts", ["榜", "chart", "rank", "billboard"]),
++        ("albums", "Merged New Albums", ["新碟", "新专辑", "新专", "new album", "新品"]),
++        ("songs", "Merged New Songs", ["新歌", "新曲", "new song", "new release", "new music"]),
++        ("recommended", "Merged Recommended", ["推荐", "每日", "猜你", "recommend", "daily", "for you"]),
++        ("popular", "Merged Popular Playlists", ["热门", "热歌", "流行", "华语", "精选", "歌单", "hot", "popular", "playlist", "pop"]),
++    ]
++
++    static func sectionKind(of title: String) -> (key: String, title: String)? {
++        let lower = title.lowercased()
++        for kind in sectionKinds where kind.words.contains(where: { lower.contains($0) }) { return (kind.key, kind.title) }
++        return nil
++    }
++
++    /// The imported extensions' shelves with those of one kind put under one shelf, their lists merged and each once. A
++    /// shelf whose name says no kind is merged only with a shelf of the same name. Other shelves, and the order the kinds first
++    /// appear in, stay as they were.
++    public static func mergeSimilar(_ sections: [MusicBrowseSection]) -> [MusicBrowseSection] {
++        var order: [String] = [], titles: [String: String] = [:], parts: [String: [MusicBrowseSection]] = [:]
++        var passthrough: [String: MusicBrowseSection] = [:]
++        for section in sections {
++            guard section.id.hasPrefix(extensionShelfPrefix) else { passthrough[section.id] = section; order.append(section.id); continue }
++            let kind = sectionKind(of: section.title)
++            let key = extensionShelfPrefix + "group:" + (kind?.key ?? "name:" + section.title.lowercased())
++            if parts[key] == nil { order.append(key); titles[key] = kind.map { L10n.text($0.title) } ?? section.title }
++            parts[key, default: []].append(section)
++        }
++        return order.compactMap { key in
++            if let section = passthrough[key] { return section }
++            guard let shelves = parts[key] else { return nil }
++            return MusicBrowseSection(id: key, title: titles[key] ?? "", collections: flatten(shelves))
++        }
++    }
++
+     /// One row per shelf ID, in the order the sources first list them. A shelf several sources share
+     /// takes one item from each in turn, so no catalog fills the start of the row; repeats are dropped.
+     public static func merge(_ answers: [[MusicBrowseSection]]) -> [MusicBrowseSection] {
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index e310337..95b9d01 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2384,3 +2384,10 @@
+ "Python Sources" = "Python Sources";
+ "Immersive Display" = "Immersive Display";
+ "Immersive Display Detail" = "Lists every music extension's playlists as one wall of covers, with no shelf titles and no repeats.";
++"Merge Similar Sections" = "Merge Similar Sections";
++"Merge Similar Sections Detail" = "Puts the shelves of the same kind from different music extensions (recommended, new songs, charts…) under one shelf, with their playlists merged and no repeats. With Immersive Display on, there are no titles and the merged order is kept.";
++"Merged Charts" = "Charts";
++"Merged New Albums" = "New Albums";
++"Merged New Songs" = "New Songs";
++"Merged Recommended" = "Recommended";
++"Merged Popular Playlists" = "Popular Playlists";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 62268ff..9188037 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2496,3 +2496,10 @@
+ "Python Sources" = "Python ソース";
+ "Immersive Display" = "没入表示";
+ "Immersive Display Detail" = "すべての音楽拡張機能のプレイリストを、見出しなし・重複なしで1つのカバーの壁にまとめて表示します。";
++"Merge Similar Sections" = "同種の見出しを統合";
++"Merge Similar Sections Detail" = "異なる音楽拡張機能にある同種の見出し（おすすめ、新曲、ランキングなど）を1つにまとめ、プレイリストを重複なしで統合します。没入表示がオンのときは見出しなしで、統合後の順序のまま表示します。";
++"Merged Charts" = "ランキング";
++"Merged New Albums" = "新着アルバム";
++"Merged New Songs" = "新曲";
++"Merged Recommended" = "おすすめ";
++"Merged Popular Playlists" = "人気プレイリスト";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 3fcaf4d..ce672de 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2384,3 +2384,10 @@
+ "Python Sources" = "py源";
+ "Immersive Display" = "沉浸式显示";
+ "Immersive Display Detail" = "把所有音乐扩展的歌单合并成一整面封面墙，不显示栏目标题，自动去重。";
++"Merge Similar Sections" = "合并同类栏目";
++"Merge Similar Sections Detail" = "把不同音乐扩展里同类的栏目（推荐、新歌、榜单等）归到同一个栏目下，歌单合并并去重。与沉浸式显示同时开启时，不显示标题，沿用合并后的顺序。";
++"Merged Charts" = "榜单";
++"Merged New Albums" = "新碟上架";
++"Merged New Songs" = "新歌";
++"Merged Recommended" = "推荐";
++"Merged Popular Playlists" = "热门歌单";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 187e03c..2e3a51d 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2384,3 +2384,10 @@
+ "Python Sources" = "py源";
+ "Immersive Display" = "沉浸式顯示";
+ "Immersive Display Detail" = "把所有音樂擴充的歌單合併成一整面封面牆，不顯示欄目標題，自動去重。";
++"Merge Similar Sections" = "合併同類欄目";
++"Merge Similar Sections Detail" = "把不同音樂擴充裡同類的欄目（推薦、新歌、榜單等）歸到同一個欄目下，歌單合併並去重。與沉浸式顯示同時開啟時，不顯示標題，沿用合併後的順序。";
++"Merged Charts" = "榜單";
++"Merged New Albums" = "新碟上架";
++"Merged New Songs" = "新歌";
++"Merged Recommended" = "推薦";
++"Merged Popular Playlists" = "熱門歌單";
