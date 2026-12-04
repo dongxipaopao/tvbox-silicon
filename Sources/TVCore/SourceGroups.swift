@@ -27,6 +27,8 @@ public struct SourceGroup: Equatable, Sendable, Identifiable {
 }
 
 public enum SourceGroups {
+    /// The chip that gathers the imported Python spiders; shown through `L10n`.
+    public static let pythonGroupTitle = "Python Sources"
     public static func make(entries: [SubscriptionEntry], documents: [String: Subscription], builtIns: [Site], builtInOrigin: URL, mergedSites: [Site], pinOrder: [Site], userHidden: (Site) -> Bool, includeHidden: Bool, jarURL: URL?) -> [SourceGroup] {
         func isPinned(_ site: Site, fallback: URL) -> Bool {
             let origin = site.origin(or: fallback)
@@ -40,11 +42,21 @@ public enum SourceGroups {
         if !pinnedSites.isEmpty { groups.append(SourceGroup(kind: .pinned, title: "Pinned Group", sites: pinnedSites)) }
         let builtInSites = builtIns.filter { eligible($0) && !isPinned($0, fallback: builtInOrigin) }
         if !builtInSites.isEmpty { groups.append(SourceGroup(kind: .builtIn, title: "Recommended", sites: builtInSites)) }
+        // Lone Python spiders the viewer imported share one chip, "Python Sources", in the place of the first of them, each
+        // spider an item inside it. (Its id is that first spider's address, which the chip's move actions use.)
+        var pythonIndex: Int?
         for entry in entries where entry.enabled {
-            guard let origin = documents[entry.address]?.origin else { continue }
+            guard let document = documents[entry.address] else { continue }
+            let origin = document.origin
             let own = mergedSites.filter { !$0.isBuiltIn && $0.provenance?.origin == origin && !isPinned($0, fallback: origin) && eligible($0) }
             let arranged = SourceStrategy.arrange(own, where: { _ in true })
-            if !arranged.isEmpty { groups.append(SourceGroup(kind: .subscription(entry.address), title: entry.title, sites: arranged)) }
+            if document.isSingleSpider, document.sites.first?.runtime == .python {
+                guard !arranged.isEmpty else { continue }
+                if let index = pythonIndex { groups[index].sites += arranged }
+                else { pythonIndex = groups.count; groups.append(SourceGroup(kind: .subscription(entry.address), title: pythonGroupTitle, sites: arranged)) }
+            } else if !arranged.isEmpty {
+                groups.append(SourceGroup(kind: .subscription(entry.address), title: entry.title, sites: arranged))
+            }
         }
         // Hidden sources leave their groups and wait in one group at the end, where they can be unhidden.
         if !includeHidden {

@@ -126,3 +126,24 @@ private func document(_ origin: String, sites: [(key: String, api: String)]) thr
     #expect(moved.map(\.address) == ["bing", "yi", "jia"])
     #expect(moved.map(\.name) == ["Bing", "Yi", "Jia"])
 }
+
+@Test func importedPythonSpidersShareOneChip() throws {
+    let script = Data("from base.spider import Spider\nclass Spider(Spider):\n    def getName(self):\n        return 'x'\n".utf8)
+    let one = try document("https://one.example/a.json", keys: ["show"])
+    let five = try #require(Subscription.singleSpider(script, origin: URL(string: "https://files.yingxia.invalid/0___555.py")!))
+    let other = try #require(Subscription.singleSpider(script, origin: URL(string: "https://files.yingxia.invalid/other.py")!))
+    // A Python spider is browsable only where the platform can run Python; elsewhere no group is made for it.
+    guard five.sites[0].canBrowse(jarURL: nil) else { return }
+    let two = try document("https://two.example/b.json", keys: ["later"])
+    let documents = [one.origin.absoluteString: one, five.origin.absoluteString: five, other.origin.absoluteString: other, two.origin.absoluteString: two]
+    let merged = try #require(Subscription.merge([one, five, other, two]))
+    let entries = [one, five, two, other].map { entry($0.origin.absoluteString, name: "", enabled: true) }
+    let groups = SourceGroups.make(entries: entries, documents: documents, builtIns: [], builtInOrigin: one.origin, mergedSites: merged.sites, pinOrder: [], userHidden: { _ in false }, includeHidden: false, jarURL: nil)
+    // One "Python Sources" chip where the first spider stands, holding every spider; other subscriptions keep their chips.
+    #expect(groups.map(\.title) == [entries[0].title, "Python Sources", entries[2].title])
+    #expect(groups[1].id == five.origin.absoluteString)
+    #expect(groups[1].sites.map(\.key).sorted() == ["0___555", "other"])
+    #expect(groups.flatMap(\.sites).count == 4)
+    // The sites keep their own subscription, so what is remembered per source and its subscription page still find it.
+    #expect(Set(groups[1].sites.compactMap { $0.provenance?.origin }) == [five.origin, other.origin])
+}

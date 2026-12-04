@@ -2381,3 +2381,4 @@
 "Refreshed “%@”." = "已重新整理「%@」。";
 "“%@” is already the latest." = "「%@」已是最新。";
 "Refresh “%@”" = "重新整理「%@」";
+"Python Sources" = "py源";
