@@ -1,0 +1,20 @@
+total 640
+-rw-------@ 1 runner  _analyticsusers  13067 Dec  4 15:22 AppIntentsLiveEntityService-2026-12-04-152257.ips
+-rw-------@ 1 runner  _analyticsusers  13067 Dec  4 15:23 AppIntentsLiveEntityService-2026-12-04-152308.ips
+-rw-------@ 1 runner  _analyticsusers   6042 Dec  4 15:08 conftest-2026-12-04-150823.ips
+-rw-------@ 1 runner  _analyticsusers   6044 Dec  4 15:08 conftest-2026-12-04-150853.ips
+-rw-------@ 1 runner  _analyticsusers  38344 Nov 23 15:59 ExcUserFault_nsattributedstringagent-2026-11-23-155918.ips
+-rw-------@ 1 runner  _analyticsusers  38431 Nov 23 16:30 ExcUserFault_nsattributedstringagent-2026-11-23-163014.ips
+-rw-------@ 1 runner  _analyticsusers  13592 Dec  4 15:30 intelligencetasksd-2026-12-04-153059.ips
+-rw-------@ 1 runner  _analyticsusers  14491 Dec  4 15:31 intelligencetasksd-2026-12-04-153101.ips
+-rw-------@ 1 runner  _analyticsusers  13985 Dec  4 15:31 intelligencetasksd-2026-12-04-153112.ips
+-rw-------@ 1 runner  _analyticsusers  14501 Dec  4 15:31 intelligencetasksd-2026-12-04-153122.ips
+-rw-------@ 1 runner  _analyticsusers  13597 Dec  4 15:31 intelligencetasksd-2026-12-04-153132.ips
+-rw-------@ 1 runner  _analyticsusers  14365 Dec  4 15:31 intelligencetasksd-2026-12-04-153142.ips
+-rw-------@ 1 runner  _analyticsusers  13613 Dec  4 15:31 intelligencetasksd-2026-12-04-153153.ips
+-rw-------@ 1 runner  _analyticsusers  13668 Dec  4 15:32 intelligencetasksd-2026-12-04-153207.ips
+-rw-------@ 1 runner  _analyticsusers  15687 Dec  4 15:32 intelligencetasksd-2026-12-04-153214.ips
+-rw-------@ 1 runner  _analyticsusers  13649 Dec  4 15:32 intelligencetasksd-2026-12-04-153225.ips
+-rw-------@ 1 runner  _analyticsusers  14927 Dec  4 15:32 intelligencetasksd-2026-12-04-153235.ips
+drwxrwx---  2 runner  _analyticsusers     64 Nov 23 15:56 Retired
+-rw-------@ 1 runner  _analyticsusers  14110 Dec  4 15:32 SettingsSearchReindexService-2026-12-04-153223.ips
