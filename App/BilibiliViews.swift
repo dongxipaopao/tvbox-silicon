@@ -2542,7 +2542,17 @@ struct BilibiliCreatorStrip: View {
         var cursor = next
         while rounds < 4 {
             rounds += 1
-            guard let page = try? await BilibiliHome.subscriptionCreators(cursor: cursor) else { return }
+            // The page's own feed asks for the same thing at the same moment, and Bilibili can refuse one of two alike requests
+            // at once: the strip then stayed empty with no trace. Try again a few times, and leave a line in the log.
+            var fetched: BilibiliHome.CreatorPage?
+            for attempt in 1...3 {
+                do { fetched = try await BilibiliHome.subscriptionCreators(cursor: cursor); break } catch {
+                    Diagnostics.shared.record(.info, "bilibili", "creator strip attempt \(attempt) failed: \(error.localizedDescription)")
+                    if attempt < 3 { try? await Task.sleep(for: .seconds(1.5 * Double(attempt))) }
+                }
+            }
+            guard let page = fetched else { return }
+            if page.creators.isEmpty { Diagnostics.shared.record(.info, "bilibili", "creator strip: page had no creators (next=\(page.next ?? "-"))") }
             var seen = Set(creators.map(\.mid))
             let fresh = page.creators.filter { seen.insert($0.mid).inserted }
             creators.append(contentsOf: fresh)
