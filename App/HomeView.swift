@@ -696,29 +696,55 @@ private struct HomeFavoritesShelf: View {
     }
     private var width: CGFloat { Layout.posterMin * 1.1 }
 
+    private var titleFont: Font {
+        #if os(tvOS)
+        .system(size: 30, weight: .semibold)
+        #else
+        .title2.weight(.bold)
+        #endif
+    }
+
+    /// A bordered tab, so it reads as a filter next to the section title.
+    private func tab(_ title: String, _ value: String, id: String) -> some View {
+        let selected = active == value
+        return Button { filter = value } label: {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(selected ? Color.primary : Color.secondary)
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .background(Capsule().fill(selected ? Color.primary.opacity(0.14) : Color.clear))
+                .overlay(Capsule().strokeBorder(selected ? Color.primary.opacity(0.6) : Color.secondary.opacity(0.45), lineWidth: 1))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(id)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: Layout.headerSpacing) {
-            SectionHeader(title: L10n.text("Favorites"), action: open)
             ChipRow {
-                GlassGroup(spacing: 8) {
-                    HStack(spacing: 8) {
-                        Chip(title: L10n.text("Films"), selected: active == "film") { filter = "film" }
-                            .accessibilityIdentifier("home.favorites.film")
-                        Chip(title: L10n.text("TV Series"), selected: active == "series") { filter = "series" }
-                            .accessibilityIdentifier("home.favorites.series")
+                HStack(spacing: 12) {
+                    Text(L10n.text("Favorites")).font(titleFont).foregroundStyle(.primary)
+                    tab(L10n.text("Films"), "film", id: "home.favorites.film")
+                    tab(L10n.text("TV Series"), "series", id: "home.favorites.series")
+                    Button(action: open) {
+                        Image(systemName: "chevron.right").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
+                            .padding(6).contentShape(Rectangle())
                     }
-                }.padding(.vertical, 4)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(L10n.text("Favorites"))
+                }
             }
             .tvFocusSection()
             ChipRow {
                 HStack(alignment: .top, spacing: Layout.cardSpacing) {
                     if active == "film" {
-                        ForEach(Array(filmVideos.prefix(12)), id: \.self) { FavoriteFilmCard(video: $0).frame(width: width) }
-                        ForEach(Array(filmTitles.prefix(12))) { discoverCard($0) }
+                        ForEach(filmVideos, id: \.self) { FavoriteFilmCard(video: $0).frame(width: width) }
+                        ForEach(filmTitles) { discoverCard($0) }
                     } else {
-                        ForEach(Array(seriesVideos.prefix(12)), id: \.self) { FavoriteFilmCard(video: $0).frame(width: width) }
-                        ForEach(Array(seriesTitles.prefix(12))) { discoverCard($0) }
-                        ForEach(Array(episodes.prefix(12)), id: \.self) { FavoriteEpisodeCard(episode: $0).frame(width: width) }
+                        ForEach(seriesVideos, id: \.self) { FavoriteFilmCard(video: $0).frame(width: width) }
+                        ForEach(seriesTitles) { discoverCard($0) }
+                        ForEach(episodes, id: \.self) { FavoriteEpisodeCard(episode: $0).frame(width: width) }
                     }
                 }.padding(.vertical, 6)
             }
