@@ -2214,6 +2214,8 @@ struct BilibiliEntryView: View {
     @State private var nextCursor: String?
     @State private var paging = false
     @State private var pagingFailure: String?
+    /// The followed UP主 the Subscriptions list is narrowed to, from the strip under the tabs.
+    @State private var creator: Int?
     #if os(tvOS)
     /// Where the remote's focus sits: a category tab or a card. Drives the two-level back and the card previews (T298).
     @FocusState private var focus: EntryFocus?
@@ -2258,6 +2260,9 @@ struct BilibiliEntryView: View {
                     }
                 }
                 #endif
+                if category == .subscriptions {
+                    BilibiliCreatorStrip(selected: $creator)
+                }
                 if let failure, videos.isEmpty {
                     ErrorState(title: L10n.text("Couldn't Load Bilibili"), message: failure, details: failure, retry: { Task { await load() } }, busy: loading)
                 } else if videos.isEmpty && loading {
@@ -2310,7 +2315,8 @@ struct BilibiliEntryView: View {
         #else
         .screenTitle(L10n.text("Bilibili"))
         #endif
-        .task(id: category) { await load() }
+        .task(id: category) { creator = nil; await load() }
+        .onChange(of: creator) { Task { await load() } }
     }
 
     /// A card's label: the tile, with the muted preview over its cover while one plays (T298).
@@ -2337,7 +2343,7 @@ struct BilibiliEntryView: View {
         nextCursor = nil; pagingFailure = nil; paging = false
         defer { if mine == token { loading = false } }
         do {
-            let page = try await BilibiliHome.batch(category)
+            let page = try await (category == .subscriptions && creator != nil ? BilibiliHome.creatorBatch(mid: creator!) : BilibiliHome.batch(category))
             guard mine == token else { return }
             videos = page.videos
             #if DEBUG
@@ -2363,7 +2369,7 @@ struct BilibiliEntryView: View {
         paging = true; pagingFailure = nil
         defer { if mine == token { paging = false } }
         do {
-            let page = try await BilibiliHome.batch(category, cursor: cursor)
+            let page = try await (category == .subscriptions && creator != nil ? BilibiliHome.creatorBatch(mid: creator!, cursor: cursor) : BilibiliHome.batch(category, cursor: cursor))
             guard mine == token, !Task.isCancelled else { return }
             var seen = Set(videos.map(\.id))
             let fresh = page.videos.filter { seen.insert($0.id).inserted }
@@ -2386,7 +2392,8 @@ struct BilibiliEntryView: View {
         defer { opening = nil }
         do {
             let channel = try await BilibiliHome.channel(bvid: video.id, title: video.name)
-            let feed = BilibiliFeed(category: category, videos: videos, index: videos.firstIndex { $0.id == video.id } ?? 0, cursor: nextCursor)
+            let feed = BilibiliFeed(category: category, videos: videos, index: videos.firstIndex { $0.id == video.id } ?? 0, cursor: nextCursor,
+                                    creator: category == .subscriptions ? creator : nil)
             feed.playingPart = channel.bilibiliPart
             store.bilibiliFeed = feed
             store.playing = channel
@@ -2464,3 +2471,86 @@ private struct BilibiliPreviewView: UIViewRepresentable {
     static func dismantleUIView(_ view: Host, coordinator: ()) { view.videoLayer.player = nil }
 }
 #endif
+
+
+/// The UP主 the account follows, under the Bilibili page's tabs on Subscriptions: face and name, the one who posted
+/// last first, and a slide on to the left loads the older ones. Choosing one narrows the list to their videos, newest first; choosing again shows all.
+struct BilibiliCreatorStrip: View {
+    @Binding var selected: Int?
+    @State private var creators: [BilibiliHome.Creator] = []
+    @State private var next: String?
+    @State private var loading = false
+    @State private var started = false
+
+    #if os(tvOS)
+    private let face: CGFloat = 96
+    private let nameFont = Font.system(size: 22, weight: .medium)
+    private let width: CGFloat = 130
+    #else
+    private let face: CGFloat = 56
+    private let nameFont = Font.caption
+    private let width: CGFloat = 68
+    #endif
+
+    var body: some View {
+        Group {
+            if !creators.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 14) {
+                        ForEach(creators) { creator in
+                            Button { selected = selected == creator.mid ? nil : creator.mid } label: {
+                                VStack(spacing: 6) {
+                                    Color.clear.frame(width: face, height: face)
+                                        .overlay { PosterImage(url: creator.face, headers: Bilibili.imageHeaders, symbol: "person.fill") }
+                                        .clipShape(Circle())
+                                        .overlay { Circle().strokeBorder(Color.accentColor, lineWidth: selected == creator.mid ? 3 : 0) }
+                                    Text(creator.name).font(nameFont).lineLimit(1).frame(width: width)
+                                }
+                                .padding(.vertical, 4)
+                            }
+                            .cardButton()
+                            .accessibilityLabel(creator.name)
+                            .accessibilityAddTraits(selected == creator.mid ? [.isSelected] : [])
+                            .onAppear {
+                                if let index = creators.firstIndex(of: creator), index >= creators.count - 5 { Task { await more() } }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, 2)
+                }
+                #if os(tvOS)
+                .scrollClipDisabled()
+                .focusSection()
+                #endif
+                .accessibilityIdentifier("bilibili.creators")
+            }
+        }
+        .task {
+            guard !started else { return }
+            started = true
+            await more()
+        }
+    }
+
+    /// The next page of the feed. A page of videos by creators already shown adds nothing, so it fetches on, a few
+    /// pages at most, rather than stop short of the older ones.
+    private func more() async {
+        guard !loading, !(loadedOnce && next == nil) else { return }
+        loading = true
+        defer { loading = false }
+        var rounds = 0
+        var cursor = next
+        while rounds < 4 {
+            rounds += 1
+            guard let page = try? await BilibiliHome.subscriptionCreators(cursor: cursor) else { return }
+            var seen = Set(creators.map(\.mid))
+            let fresh = page.creators.filter { seen.insert($0.mid).inserted }
+            creators.append(contentsOf: fresh)
+            loadedOnce = true
+            next = page.next
+            cursor = page.next
+            if !fresh.isEmpty || page.next == nil { return }
+        }
+    }
+    @State private var loadedOnce = false
+}

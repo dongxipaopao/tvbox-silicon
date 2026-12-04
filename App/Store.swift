@@ -1511,15 +1511,20 @@ struct SyncedSubscription: Codable, Equatable, Sendable {
     var busy = false
     private var cursor: String?
     private let category: BilibiliHome.Category
-    init(category: BilibiliHome.Category, videos: [Video], index: Int, cursor: String?) {
-        self.category = category; self.videos = videos; self.index = index; self.cursor = cursor
+    /// The one UP主 the list is narrowed to (Subscriptions), whose own videos it extends with.
+    private let creator: Int?
+    init(category: BilibiliHome.Category, videos: [Video], index: Int, cursor: String?, creator: Int? = nil) {
+        self.creator = creator; self.category = category; self.videos = videos; self.index = index; self.cursor = cursor
     }
     /// Appends the next page, skipping videos already listed. Nothing more to fetch leaves the list as it is.
     func extend() async {
         var rounds = 0
         while let current = cursor, rounds < 4 {
             rounds += 1
-            guard let page = try? await BilibiliHome.batch(category, cursor: current) else { return }
+            let fetched: BilibiliHome.Page?
+            if let creator { fetched = try? await BilibiliHome.creatorBatch(mid: creator, cursor: current) }
+            else { fetched = try? await BilibiliHome.batch(category, cursor: current) }
+            guard let page = fetched else { return }
             var seen = Set(videos.map(\.id))
             let fresh = page.videos.filter { seen.insert($0.id).inserted }
             videos.append(contentsOf: fresh)

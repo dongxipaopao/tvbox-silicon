@@ -52,18 +52,68 @@ public enum BilibiliHome {
             if let cursor { url.queryItems?.append(URLQueryItem(name: "offset", value: cursor)) }
             let reply = try await BilibiliAPI.get(url.string!)
             let data = reply["data"]?.object ?? [:]
-            let videos = (data["items"]?.array ?? []).compactMap(\.object).compactMap { item -> Video? in
-                let modules = item["modules"]?.object
-                guard let archive = modules?["module_dynamic"]?.object?["major"]?.object?["archive"]?.object,
-                      let id = archive["bvid"]?.string, !id.isEmpty else { return nil }
-                let owner = modules?["module_author"]?.object?["name"]?.string ?? ""
-                let views = archive["stat"]?.object?["play"]?.string ?? ""
-                let remarks = [archive["duration_text"]?.string ?? "", owner, views.isEmpty ? "" : views + L10n.text(" views")].filter { !$0.isEmpty }.joined(separator: " · ")
-                return Video(id: id, name: HTMLText.name(archive["title"]?.string ?? id), poster: BilibiliAPI.picture(archive["cover"]),
-                             posterHeaders: Bilibili.mediaHeaders, remarks: remarks)
-            }
+            let videos = dynamicVideos(data)
             return Page(videos: videos, next: subscriptionCursor(data, previous: cursor))
         }
+    }
+
+    /// An UP主 the account follows, as the subscription feed shows them: the face, the name and when they last posted.
+    public struct Creator: Sendable, Identifiable, Equatable {
+        public let mid: Int
+        public let name: String
+        public let face: URL?
+        public let updated: Date?
+        public var id: Int { mid }
+    }
+
+    public struct CreatorPage: Sendable {
+        public let creators: [Creator]
+        public let next: String?
+    }
+
+    /// The UP主 of the subscription feed, newest update first, one entry each within the page. The feed is already
+    /// ordered by posting time, so paging with its offset reaches older and older updates.
+    public static func subscriptionCreators(cursor: String? = nil) async throws -> CreatorPage {
+        guard BilibiliAPI.signedIn else { throw TVError.unsupported(L10n.text("Sign in to Bilibili in Settings to see your subscriptions.")) }
+        var url = URLComponents(string: "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/all")!
+        url.queryItems = [URLQueryItem(name: "type", value: "video"), URLQueryItem(name: "timezone_offset", value: "-480")]
+        if let cursor { url.queryItems?.append(URLQueryItem(name: "offset", value: cursor)) }
+        let reply = try await BilibiliAPI.get(url.string!)
+        let data = reply["data"]?.object ?? [:]
+        var seen = Set<Int>()
+        let creators = (data["items"]?.array ?? []).compactMap(\.object).compactMap { item -> Creator? in
+            guard let author = item["modules"]?.object?["module_author"]?.object,
+                  let mid = author["mid"]?.int, mid > 0, seen.insert(mid).inserted else { return nil }
+            let name = author["name"]?.string ?? ""
+            guard !name.isEmpty else { return nil }
+            let stamp = author["pub_ts"]?.int.map { Date(timeIntervalSince1970: TimeInterval($0)) }
+            return Creator(mid: mid, name: name, face: BilibiliAPI.picture(author["face"]), updated: stamp)
+        }
+        return CreatorPage(creators: creators, next: subscriptionCursor(data, previous: cursor))
+    }
+
+    /// The video posts of a dynamic feed's reply, in the order Bilibili lists them (newest first).
+    static func dynamicVideos(_ data: [String: JSONValue]) -> [Video] {
+        (data["items"]?.array ?? []).compactMap(\.object).compactMap { item -> Video? in
+            let modules = item["modules"]?.object
+            guard let archive = modules?["module_dynamic"]?.object?["major"]?.object?["archive"]?.object,
+                  let id = archive["bvid"]?.string, !id.isEmpty else { return nil }
+            let owner = modules?["module_author"]?.object?["name"]?.string ?? ""
+            let views = archive["stat"]?.object?["play"]?.string ?? ""
+            let remarks = [archive["duration_text"]?.string ?? "", owner, views.isEmpty ? "" : views + L10n.text(" views")].filter { !$0.isEmpty }.joined(separator: " · ")
+            return Video(id: id, name: HTMLText.name(archive["title"]?.string ?? id), poster: BilibiliAPI.picture(archive["cover"]),
+                         posterHeaders: Bilibili.mediaHeaders, remarks: remarks)
+        }
+    }
+
+    /// One followed UP主's own videos, newest first, paged with Bilibili's offset like the subscription feed.
+    public static func creatorBatch(mid: Int, cursor: String? = nil) async throws -> Page {
+        var url = URLComponents(string: "https://api.bilibili.com/x/polymer/web-dynamic/v1/feed/space")!
+        url.queryItems = [URLQueryItem(name: "host_mid", value: String(mid)), URLQueryItem(name: "timezone_offset", value: "-480")]
+        if let cursor { url.queryItems?.append(URLQueryItem(name: "offset", value: cursor)) }
+        let reply = try await BilibiliAPI.get(url.string!)
+        let data = reply["data"]?.object ?? [:]
+        return Page(videos: dynamicVideos(data), next: subscriptionCursor(data, previous: cursor))
     }
 
     static func subscriptionCursor(_ data: [String: JSONValue], previous: String?) -> String? {

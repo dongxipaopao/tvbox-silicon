@@ -145,7 +145,7 @@ struct MobilePlayerView: View {
             if playingOn != nil { Color.black.playerBleed(!inline) }
             // A tap on the picture shows or hides the controls; a tap on a control keeps them up (see `rows`).
             // Two taps on a side skip, touching and holding plays faster, and sliding sideways seeks.
-            PictureGestures(tap: tapped, hold: held, swipe: swiped, levels: slidesLevels) { wider in
+            PictureGestures(tap: tapped, hold: held, swipe: swiped, levels: slidesLevels, steps: bilibiliSteps) { wider in
                 guard !locked else { return }
                 withAnimation(.easeInOut(duration: 0.25)) { videoFill = wider ? .fill : .fit }
             }
@@ -376,8 +376,27 @@ struct MobilePlayerView: View {
 
     private var screen: UIScreen? { UIApplication.shared.appWindowScene?.screen }
 
+    /// A Bilibili list video plays: sliding up or down in the middle third moves to the next or previous video.
+    private var bilibiliSteps: Bool { channel.bilibiliPart != nil && channel.bilibiliPart == store.bilibiliFeed?.playingPart }
+    @State private var stepSliding = false
+    @State private var stepMoved: CGFloat = 0
+
     private func swiped(_ phase: PictureGestures.Swipe) {
         if locked, case .began = phase { return }
+        switch phase {
+        case .began(.step):
+            stepSliding = true; stepMoved = 0
+            return
+        case .moved(let moved, _) where stepSliding:
+            stepMoved = moved.height
+            return
+        case .ended where stepSliding:
+            stepSliding = false
+            if abs(stepMoved) > 60 { store.stepBilibili(stepMoved < 0 ? 1 : -1) }
+            stepMoved = 0
+            return
+        default: break
+        }
         switch phase {
         case .began(.seek):
             guard showsTransport, seekable, clock.duration > 0, playingOn == nil, !pip.active else { return }
@@ -1472,7 +1491,7 @@ private struct AirPlayButton: View {
 private struct PictureGestures: UIViewRepresentable {
     enum Hold { case began, moved(CGSize), ended }
     /// Sideways seeks; up or down sets the brightness on the left half and the volume on the right.
-    enum Slide { case seek, brightness, volume }
+    enum Slide { case seek, brightness, volume, step }
     enum Swipe { case began(Slide), moved(CGSize, in: CGSize), ended }
     /// Where the tap landed across the picture, and the picture's width.
     let tap: (CGFloat, CGFloat) -> Void
@@ -1480,6 +1499,8 @@ private struct PictureGestures: UIViewRepresentable {
     let swipe: (Swipe) -> Void
     /// Whether slides up or down set the brightness and the volume.
     var levels = true
+    /// A Bilibili list is playing: the middle third of the picture steps through it instead of doing nothing.
+    var steps = false
     /// Pinched out (true) or in, as in YouTube: fill the screen or fit the picture.
     let pinch: (Bool) -> Void
 
@@ -1547,8 +1568,12 @@ private struct PictureGestures: UIViewRepresentable {
             let velocity = pan.velocity(in: view)
             if abs(velocity.x) > abs(velocity.y) { slide = .seek; return true }
             let location = pan.location(in: view)
-            guard parent?.levels == true, PictureLevel.slides(fromY: location.y, height: view.bounds.height) else { return false }
-            slide = location.x < view.bounds.width / 2 ? .brightness : .volume
+            guard PictureLevel.slides(fromY: location.y, height: view.bounds.height) else { return false }
+            let third = view.bounds.width / 3
+            if parent?.steps == true, location.x >= third, location.x <= 2 * third { slide = .step; return true }
+            guard parent?.levels == true else { return false }
+            if parent?.steps == true { slide = location.x < third ? .brightness : .volume }
+            else { slide = location.x < view.bounds.width / 2 ? .brightness : .volume }
             return true
         }
     }
