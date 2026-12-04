@@ -545,6 +545,10 @@ struct FormSettingsView: View {
     @State private var editingSources = false
     /// A subscription its menu asked to remove, waiting for the confirmation.
     @State private var removingSubscription: SubscriptionEntry?
+    /// The Subscriptions and Music groups folded to their title (kept across launches). Folding Subscriptions hides only
+    /// the subscriptions the user added; its action rows (hide or show, arrange, remove, add) stay.
+    @AppStorage("settings.subscriptionsFolded") private var subscriptionsFolded = false
+    @AppStorage("settings.musicFolded") private var musicFolded = false
     @State private var copyNotice: String?
     /// A source list, LX Music source or live plugin its menu asked to remove, waiting for the confirmation.
     @State private var removingExtra: SubscriptionExtra?
@@ -587,6 +591,7 @@ struct FormSettingsView: View {
             heroSection
 
             Section {
+                if !subscriptionsFolded {
                 ForEach(store.subscriptions) { entry in
                     let failure = store.subscriptionErrors[entry.address]
                     FormLink(symbol: failure == nil ? "list.bullet.rectangle.fill" : "exclamationmark.triangle.fill",
@@ -621,6 +626,7 @@ struct FormSettingsView: View {
                             .tint(.red)
                     }
                     .settingsAnchor(.subscription(entry.address))
+                }
                 }
                 // Next to the subscriptions they come from: hiding a source that stopped working, and showing again
                 // one hidden by mistake (#669, #704). The same list as the Sources page's Edit.
@@ -673,7 +679,7 @@ struct FormSettingsView: View {
             } header: {
                 #if os(iOS)
                 HStack {
-                    Text(L10n.text("Subscriptions"))
+                    FoldButton(title: L10n.text("Subscriptions"), folded: $subscriptionsFolded)
                     Spacer()
                     if store.importing {
                         ProgressView().appControlSize(.small)
@@ -693,8 +699,16 @@ struct FormSettingsView: View {
             }
 
             if !store.lxSources.isEmpty {
-                Section(L10n.text("Music")) {
-                    ForEach(store.lxSources.map(SubscriptionExtra.lxSource)) { extraRow($0).settingsAnchor(.extra($0)) }
+                Section {
+                    if !musicFolded {
+                        ForEach(store.lxSources.map(SubscriptionExtra.lxSource)) { extraRow($0).settingsAnchor(.extra($0)) }
+                    }
+                } header: {
+                    #if os(iOS)
+                    FoldButton(title: L10n.text("Music"), folded: $musicFolded)
+                    #else
+                    Text(L10n.text("Music"))
+                    #endif
                 }
             }
 
@@ -2326,6 +2340,10 @@ struct TVSettingsView: View {
     @State private var cloudSummary = ""
     @State private var copyNotice: String?
     @State private var removingSubscription: SubscriptionEntry?
+    /// The Subscriptions and Music groups folded to their title (kept across launches). Folding Subscriptions hides only
+    /// the subscriptions the user added; its action rows (hide or show, arrange, remove, add) stay.
+    @AppStorage("settings.subscriptionsFolded") private var subscriptionsFolded = false
+    @AppStorage("settings.musicFolded") private var musicFolded = false
     @State private var bilibiliSummary = ""
     @State private var douyinSummary = ""
     /// The recommended sources that take a sign-in, each with its row's subtitle.
@@ -2348,7 +2366,9 @@ struct TVSettingsView: View {
             subscriptionSection
             // Each kind in its own section rather than mixed in with the subscriptions (#1261).
             if !store.lxSources.isEmpty {
-                TVSettingsSection(title: L10n.text("Music")) { extraLinks(store.lxSources.map(SubscriptionExtra.lxSource)) }
+                TVSettingsSection(title: L10n.text("Music"), folded: $musicFolded) {
+                    if !musicFolded { extraLinks(store.lxSources.map(SubscriptionExtra.lxSource)) }
+                }
             }
             TVSettingsSection(title: L10n.text("Accounts")) {
                 if store.extrasUnlocked {
@@ -2450,7 +2470,8 @@ struct TVSettingsView: View {
     }
 
     private var subscriptionSection: some View {
-        TVSettingsSection(title: L10n.text("Subscriptions"), footer: store.notice) {
+        TVSettingsSection(title: L10n.text("Subscriptions"), footer: store.notice, folded: $subscriptionsFolded) {
+            if !subscriptionsFolded {
             ForEach(store.subscriptions) { entry in
                 let failed = store.subscriptionErrors[entry.address] != nil
                 TVSettingsLink(title: entry.title, value: store.subscriptionValue(entry), warning: failed) { TVSubscriptionPage(entry: entry) }
@@ -2474,6 +2495,7 @@ struct TVSettingsView: View {
                         }
                         Button(role: .destructive) { removingSubscription = entry } label: { Label(L10n.text("Remove"), systemImage: "trash") }
                     }
+            }
             }
             TVSettingsLink(title: L10n.text("Add Subscription")) { TVAddSubscriptionPage() }
             if store.subscriptions.count + SubscriptionExtra.all(store).count > 1 {
@@ -2552,12 +2574,28 @@ private struct TVSettingsHero: View {
 struct TVSettingsSection<Content: View>: View {
     var title: String? = nil
     var footer: String? = nil
+    /// Gives the title an arrow that folds the group (kept across launches by the caller).
+    var folded: Binding<Bool>? = nil
     @ViewBuilder var content: Content
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let title {
-                Text(title).font(.system(size: 25, weight: .semibold)).foregroundStyle(.secondary)
+                if let folded {
+                    Button { withAnimation { folded.wrappedValue.toggle() } } label: {
+                        HStack(spacing: 10) {
+                            Text(title).font(.system(size: 25, weight: .semibold))
+                            Image(systemName: "chevron.down").font(.system(size: 20, weight: .bold))
+                                .rotationEffect(.degrees(folded.wrappedValue ? -90 : 0))
+                        }
+                        .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
                     .padding(.leading, 28).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+                    .accessibilityLabel(title).accessibilityValue(L10n.text(folded.wrappedValue ? "Folded" : "Expanded"))
+                } else {
+                    Text(title).font(.system(size: 25, weight: .semibold)).foregroundStyle(.secondary)
+                        .padding(.leading, 28).padding(.bottom, 6).accessibilityAddTraits(.isHeader)
+                }
             }
             content
             if let footer, !footer.isEmpty {
@@ -3024,3 +3062,23 @@ struct ProfilesView: View {
         .accessibilityAddTraits(open ? .isSelected : [])
     }
 }
+
+#if os(iOS)
+/// A settings group's title with an arrow after it that folds the group.
+struct FoldButton: View {
+    let title: String
+    @Binding var folded: Bool
+    var body: some View {
+        Button { withAnimation { folded.toggle() } } label: {
+            HStack(spacing: 6) {
+                Text(title)
+                Image(systemName: "chevron.down").font(.footnote.weight(.semibold))
+                    .rotationEffect(.degrees(folded ? -90 : 0))
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title).accessibilityValue(L10n.text(folded ? "Folded" : "Expanded"))
+    }
+}
+#endif
