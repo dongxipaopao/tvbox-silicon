@@ -1102,7 +1102,9 @@ private struct NativePlayerView: UIViewControllerRepresentable {
             }
             // A Bilibili video's list: a click of Left, while the bar is hidden (with it showing, Left moves along the bar).
             left.allowedPressTypes = [NSNumber(value: UIPress.PressType.leftArrow.rawValue)]
-            left.cancelsTouchesInView = false
+            // The click is the list's alone: AVKit's own 10 s skip back must not run with it (T364).
+            left.cancelsTouchesInView = true
+            left.delaysTouchesBegan = true
             left.delegate = self
             left.addTarget(self, action: #selector(pressedLeft))
             for (recognizer, type, action) in [(stepUp, UIPress.PressType.upArrow, #selector(pressedStepUp)), (stepDown, .downArrow, #selector(pressedStepDown))] {
@@ -1130,6 +1132,10 @@ private struct NativePlayerView: UIViewControllerRepresentable {
             exit?()
         }
         func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        /// With the bar showing, Left belongs to AVKit (it moves along the bar); the list takes it only when the bar is hidden.
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            gestureRecognizer === left ? transportBar?.visible != true : true
+        }
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIViewController(context: Context) -> AVPlayerViewController {
