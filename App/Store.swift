@@ -173,11 +173,15 @@ import TVCore
     }
     /// Plays the previous (-1) or next (+1) video of the Bilibili list; the list grows by a page at its end.
     func stepBilibili(_ delta: Int) {
+        guard let feed = bilibiliFeed else { return }
+        playBilibili(at: feed.index + delta)
+    }
+    /// Plays the video at `target` in the Bilibili list (the full-screen list panel's choice, or a step).
+    func playBilibili(at target: Int) {
         guard let feed = bilibiliFeed, !feed.busy else { return }
         feed.busy = true
         Task { @MainActor in
             defer { feed.busy = false }
-            let target = feed.index + delta
             let toast: @MainActor (String) -> Void = { [weak self] in self?.showToast($0) }
             if target < 0 { toast(L10n.text("This is the first video")); return }
             if target >= feed.videos.count { await feed.extend() }

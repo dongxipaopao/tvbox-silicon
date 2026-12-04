@@ -46,6 +46,8 @@ struct PlaybackView: View {
     @State private var transportBar = TransportBarVisibility()
     /// Live TV: the channel and category lists on the right, and the name shown for a moment after Up or Down changes channel.
     @State private var liveRail = false
+    /// A Bilibili list video: the list's panel on the left, opened by two clicks of Left.
+    @State private var bilibiliList = false
     /// A live-playlist channel (the playlist it was picked from is known). `PlaybackSession.isLive` is not used: this app
     /// opens every stream as non-live.
     /// Menu reaches both the rail and the player's back handler in one press: closing at once let the second one dismiss the
@@ -56,6 +58,7 @@ struct PlaybackView: View {
         #endif
         dismiss()
     }
+    private func closeListSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { bilibiliList = false } }
     private func closeRailSoon() {
         #if DEBUG
         qaPlayerPost("rail close requested")
@@ -104,18 +107,20 @@ struct PlaybackView: View {
                                  skipping: session.canSkip ? session.skipSettings : nil, setSkipping: { session.applySkipSettings($0) },
                                  markSkip: { session.markSkip(intro: $0) },
                                  chapters: [],
-                                 exitWhileWaiting: liveRail && liveListed ? { closeRailSoon() } : session.showsPicture ? nil : { dismissPlayer() }, episodes: episodeChoices, channels: channelChoices,
+                                 exitWhileWaiting: bilibiliList ? { closeListSoon() } : liveRail && liveListed ? { closeRailSoon() } : session.showsPicture ? nil : { dismissPlayer() }, episodes: episodeChoices, channels: channelChoices,
                                  lines: session.lines.indices.map { L10n.text("Line %@", "\($0 + 1)") }, line: session.line,
                                  chooseLine: { session.choose(line: $0) },
                                  doubleDown: store.step(back: false, from: channel, session: session).map { step in { step.go() } },
                                  doubleRight: store.catalog(for: channel).map { _ in { [channel] in store.switchToNextLine(from: channel) } },
+                                 doubleLeft: bilibiliSteps && !bilibiliList ? { bilibiliList = true } : nil,
                                  liveStep: liveListed && !liveRail ? { store.stepLive($0) }
-                                    : bilibiliSteps ? { [transportBar] delta in if !transportBar.visible { store.stepBilibili(delta) } } : nil,
+                                    : bilibiliSteps && !bilibiliList ? { [transportBar] delta in if !transportBar.visible { store.stepBilibili(delta) } } : nil,
                                  liveSelect: liveListed && !liveRail ? { liveRail = true } : nil,
-                                 hidesControls: liveListed,
+                                 hidesControls: liveListed || bilibiliList,
                                  transportBar: transportBar,
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
                     .onAppear { playbackSpeed = session.player.defaultRate }
+                if bilibiliList { BilibiliPlaylistPanel(close: { closeListSoon() }).environment(store) }
                 if liveRail, liveListed { LiveRail(close: { closeRailSoon() }).environment(store) }
                 if let liveToast = store.liveToast, !liveRail {
                     // The title in the top left corner and the picture's size in the top right, both bare text (no
@@ -937,6 +942,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
     /// Double-click Down and Right on the remote: the next episode, and the video's next line.
     var doubleDown: (@MainActor () -> Void)? = nil
     var doubleRight: (@MainActor () -> Void)? = nil
+    /// Double-click Left: a Bilibili video's list panel.
+    var doubleLeft: (@MainActor () -> Void)? = nil
     /// Live TV: Up (-1) and Down (+1) with the bar hidden change channel; nil when there is no list to step through.
     var liveStep: (@MainActor (Int) -> Void)? = nil
     /// Live TV: a centre click with the lists closed opens them. AVKit showing its bar on its own does not.
@@ -970,8 +977,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         func playerViewControllerWillStartPictureInPicture(_ controller: AVPlayerViewController) { subtitles?.native = true }
         func playerViewControllerDidStopPictureInPicture(_ controller: AVPlayerViewController) { subtitles?.native = false }
         let back = UITapGestureRecognizer()
-        let down = UITapGestureRecognizer(), right = UITapGestureRecognizer()
-        var onDoubleDown: (@MainActor () -> Void)?, onDoubleRight: (@MainActor () -> Void)?
+        let down = UITapGestureRecognizer(), right = UITapGestureRecognizer(), left = UITapGestureRecognizer()
+        var onDoubleDown: (@MainActor () -> Void)?, onDoubleRight: (@MainActor () -> Void)?, onDoubleLeft: (@MainActor () -> Void)?
         var onLiveStep: (@MainActor (Int) -> Void)?
         var onLiveSelect: (@MainActor () -> Void)?
         let selectTap = UITapGestureRecognizer()
@@ -998,6 +1005,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
             onDoubleDown?()
         }
         @objc private func pressedDoubleRight() { onDoubleRight?() }
+        @objc private func pressedDoubleLeft() { onDoubleLeft?() }
         /// A light swipe on the remote's touch surface jumps 15 s: right forward, left back. Not for a live stream.
         /// Notes whether the transport bar was hidden when the finger touched down: with the bar showing, AVKit's own
         /// scrubbing takes the swipe, and a 15 s jump on top of it would move the picture twice.
@@ -1058,7 +1066,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         #endif
         override init() {
             super.init()
-            for (recognizer, type, action) in [(down, UIPress.PressType.downArrow, #selector(pressedDoubleDown)), (right, .rightArrow, #selector(pressedDoubleRight))] {
+            for (recognizer, type, action) in [(down, UIPress.PressType.downArrow, #selector(pressedDoubleDown)), (right, .rightArrow, #selector(pressedDoubleRight)), (left, .leftArrow, #selector(pressedDoubleLeft))] {
                 recognizer.allowedPressTypes = [NSNumber(value: type.rawValue)]
                 recognizer.numberOfTapsRequired = 2
                 // The first click waits out the double-click window, and is dropped when the second one comes: it must not
@@ -1133,6 +1141,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         controller.view.addGestureRecognizer(context.coordinator.back)
         controller.view.addGestureRecognizer(context.coordinator.down)
         controller.view.addGestureRecognizer(context.coordinator.right)
+        controller.view.addGestureRecognizer(context.coordinator.left)
         controller.view.addGestureRecognizer(context.coordinator.stepUp)
         controller.view.addGestureRecognizer(context.coordinator.stepDown)
         controller.view.addGestureRecognizer(context.coordinator.selectTap)
@@ -1155,8 +1164,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         context.coordinator.player = player
         context.coordinator.swipeRight.isEnabled = !live || liveSelect != nil; context.coordinator.swipeLeft.isEnabled = !live
         if controller.showsPlaybackControls == hidesControls { controller.showsPlaybackControls = !hidesControls }
-        context.coordinator.onDoubleDown = doubleDown; context.coordinator.onDoubleRight = doubleRight
-        context.coordinator.down.isEnabled = false; context.coordinator.right.isEnabled = doubleRight != nil
+        context.coordinator.onDoubleDown = doubleDown; context.coordinator.onDoubleRight = doubleRight; context.coordinator.onDoubleLeft = doubleLeft
+        context.coordinator.down.isEnabled = false; context.coordinator.right.isEnabled = doubleRight != nil; context.coordinator.left.isEnabled = doubleLeft != nil
         context.coordinator.onLiveStep = liveStep
         context.coordinator.onLiveSelect = liveSelect
         context.coordinator.selectTap.isEnabled = liveSelect != nil

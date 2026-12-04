@@ -163,6 +163,7 @@ struct MobilePlayerView: View {
             skippedLabel
             swipeLabel
             levelLabel
+            if showsList, bilibiliSteps { BilibiliPlaylistPanel(close: { showsList = false }).transition(.move(edge: .leading)) }
             episodeFailureLabel
             FrameSaverNotice(saver: frames, top: inline ? (chromeVisible ? 58 : 10) : chromeVisible ? 112 : 24)
                 .animation(.easeOut(duration: 0.2), value: chromeVisible)
@@ -378,12 +379,27 @@ struct MobilePlayerView: View {
 
     /// A Bilibili list video plays: sliding up or down in the middle third moves to the next or previous video.
     private var bilibiliSteps: Bool { channel.bilibiliPart != nil && channel.bilibiliPart == store.bilibiliFeed?.playingPart }
+    /// Swiping right from the left edge opens the Bilibili list panel (a sideways swipe elsewhere still seeks).
+    @State private var showsList = false
+    @State private var listSliding = false
+    @State private var listMoved: CGFloat = 0
     @State private var stepSliding = false
     @State private var stepMoved: CGFloat = 0
 
     private func swiped(_ phase: PictureGestures.Swipe) {
         if locked, case .began = phase { return }
         switch phase {
+        case .began(.list):
+            listSliding = true; listMoved = 0
+            return
+        case .moved(let moved, _) where listSliding:
+            listMoved = moved.width
+            return
+        case .ended where listSliding:
+            listSliding = false
+            if listMoved > 50 { showsList = true; hideChrome() }
+            listMoved = 0
+            return
         case .began(.step):
             stepSliding = true; stepMoved = 0
             return
@@ -1491,7 +1507,7 @@ private struct AirPlayButton: View {
 private struct PictureGestures: UIViewRepresentable {
     enum Hold { case began, moved(CGSize), ended }
     /// Sideways seeks; up or down sets the brightness on the left half and the volume on the right.
-    enum Slide { case seek, brightness, volume, step }
+    enum Slide { case seek, brightness, volume, step, list }
     enum Swipe { case began(Slide), moved(CGSize, in: CGSize), ended }
     /// Where the tap landed across the picture, and the picture's width.
     let tap: (CGFloat, CGFloat) -> Void
@@ -1566,7 +1582,11 @@ private struct PictureGestures: UIViewRepresentable {
         func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
             guard let pan = recognizer as? UIPanGestureRecognizer, let view = pan.view else { return true }
             let velocity = pan.velocity(in: view)
-            if abs(velocity.x) > abs(velocity.y) { slide = .seek; return true }
+            if abs(velocity.x) > abs(velocity.y) {
+                // Bilibili list playing: a swipe right that starts at the left edge opens the list instead of seeking.
+                if parent?.steps == true, velocity.x > 0, pan.location(in: view).x < 36 { slide = .list; return true }
+                slide = .seek; return true
+            }
             let location = pan.location(in: view)
             guard PictureLevel.slides(fromY: location.y, height: view.bounds.height) else { return false }
             let third = view.bounds.width / 3
