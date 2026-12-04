@@ -8,9 +8,9 @@ extension View {
     /// typed, as after Cancel. For a pushed page: in search mode the bar has no title or back button and swiping back is off.
     @ViewBuilder func catalogSearchable(text: Binding<String>, prompt: String, endsWhenIdle: Bool = false) -> some View {
         #if os(tvOS)
-        // The system search, as in the TV app and Global Search: a large search line over the keyboard row.
-        // A text field of our own sat in a corner the remote could not reach from the content below.
-        searchable(text: text, prompt: Text(prompt))
+        // T366: never an open keyboard on a page. Only the magnifier in the title row; pressing it opens the keyboard
+        // (the same entry as Sources and Live TV).
+        modifier(TVSearchEntry(text: text, prompt: prompt, lift: TVSearchEntry.topRowLift, onSubmit: {}))
         #elseif os(iOS)
         if endsWhenIdle {
             modifier(IdleEndingSearch(text: text, prompt: prompt))

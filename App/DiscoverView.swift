@@ -2276,7 +2276,11 @@ private struct ContentSourceMenu: View {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
             }
+            #if os(tvOS)
+            .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"))
+            #else
             .searchable(text: $query, prompt: Text(L10n.text("Find a source")))
+            #endif
             .navigationTitle(L10n.text("Switch Source"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)

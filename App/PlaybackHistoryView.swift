@@ -5,6 +5,10 @@ import TVCore
 struct PlaybackHistoryView: View {
     @Environment(Store.self) private var store
     @State private var query = ""
+    #if os(tvOS)
+    /// The page opens with the first cover focused, not the magnifier or the buttons above the grid.
+    @Namespace private var firstCover
+    #endif
     @State private var managing = false
     @State private var selected = Set<String>()
     @State private var confirmsDelete = false
@@ -63,12 +67,18 @@ struct PlaybackHistoryView: View {
                     ForEach(entries) { entry in
                         HistoryCard(entry: entry, selection: managing ? selected.contains(entry.id) : nil, details: true,
                                     action: managing ? { tap(entry) } : nil)
+                        #if os(tvOS)
+                        .prefersDefaultFocus(entry.id == entries.first?.id, in: firstCover)
+                        #endif
                     }
                 }
                 .tvFocusSection()
             }
             .pageContainer()
         }
+        #if os(tvOS)
+        .focusScope(firstCover)
+        #endif
     }
 
     /// Count and actions on one line, or actions under the count when a phone is too narrow;
