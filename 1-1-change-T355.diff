@@ -1,0 +1,71 @@
+diff --git a/App/MobilePlayer.swift b/App/MobilePlayer.swift
+index e94b282b..a2ef24ac 100644
+--- a/App/MobilePlayer.swift
++++ b/App/MobilePlayer.swift
+@@ -830,6 +830,18 @@ struct MobilePlayerView: View {
+                 .accessibilityLabel(L10n.text("Picture in Picture"))
+                 .accessibilityIdentifier("player.pip")
+             }
++            // One button between Fit and Fill, showing the one in use (T355); no menu, no on-screen name.
++            Button {
++                withAnimation(.easeInOut(duration: 0.25)) { videoFill = videoFill == .fill ? .fit : .fill }
++                poke()
++            } label: {
++                Image(systemName: videoFill == .fill ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
++                    .font(.system(size: 14, weight: .semibold)).frame(width: 22, height: 22)
++            }
++            .chromeButton()
++            .accessibilityLabel(L10n.text("Picture Size"))
++            .accessibilityValue(videoFill == .fill ? L10n.text("Fill") : L10n.text("Fit"))
++            .accessibilityIdentifier("player.videoFill")
+             // On a watch page the episodes are on the page itself.
+             if !inline { CatalogPlaybackActions(channel: channel, session: session) }
+             // Turns the picture even with Portrait Orientation Lock on, the way the system's own rotation can't.
+@@ -923,11 +935,6 @@ struct MobilePlayerView: View {
+             // A series' intro and outro (#1488), here with the player's other settings, on the video page too.
+             if session.canSkip, !session.isLive { SkipTimesMenuButton(session: session) { showsSkip = true } }
+             SleepTimerMenu(item: .episode, offersEnd: !session.isLive)
+-            Picker(selection: $videoFill) {
+-                ForEach(VideoFill.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
+-            } label: { Label(L10n.text("Picture Size"), systemImage: "aspectratio") }
+-            .pickerStyle(.menu)
+-            .accessibilityIdentifier("player.videoFill")
+             // The frame on screen, to Photos at the video's own size (#1342, #1332).
+             Button { frames.save(session.player, title: channel.name) } label: { Label(L10n.text("Save Frame"), systemImage: "camera") }
+                 .disabled(!session.showsPicture || frames.busy || playingOn != nil)
+@@ -1641,7 +1648,7 @@ extension VideoFill {
+     }
+     var symbol: String {
+         switch self {
+-        case .fit: "rectangle.center.inset.filled"
++        case .fit: "arrow.down.right.and.arrow.up.left"
+         case .fill: "arrow.up.left.and.arrow.down.right"
+         case .stretch: "arrow.left.and.right"
+         }
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index f3ee1e59..2cc0b4d2 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -1284,15 +1284,16 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         }
+         do {
+             let fills = fills
+-            var options: [UIMenuElement] = [
+-                UIAction(title: L10n.text("Fill Screen"), image: UIImage(systemName: "arrow.up.left.and.arrow.down.right"),
+-                         state: fills.wrappedValue ? .on : .off) { _ in fills.wrappedValue.toggle() },
+-            ]
++            // One button between Fit and Fill, showing the one in use (T355): no menu and no on-screen name.
++            pictureItem.append(UIAction(title: L10n.text("Picture Size"),
++                                        image: UIImage(systemName: fills.wrappedValue ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")) { _ in
++                fills.wrappedValue.toggle()
++            })
+             // SDR to HDR (T270c): Off and the strengths, read when the menu opens.
+             if VideoEnhancement.canConvertHDR {
+-                options.append(UIDeferredMenuElement.uncached { $0([PlayerHDR.menuElement()]) })
++                pictureItem.append(UIMenu(title: L10n.text("Picture"), image: UIImage(systemName: "wand.and.sparkles"),
++                                          children: [UIDeferredMenuElement.uncached { $0([PlayerHDR.menuElement()]) }]))
+             }
+-            pictureItem.append(UIMenu(title: L10n.text("Picture"), image: UIImage(systemName: VideoEnhancement.offered ? "wand.and.sparkles" : "aspectratio"), children: options))
+         }
+         items.append(SleepTimer.shared.uiMenu(item: .episode, offersEnd: !live))
+         let info = info
