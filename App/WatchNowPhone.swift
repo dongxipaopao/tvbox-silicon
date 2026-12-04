@@ -552,7 +552,6 @@ struct WatchPlateLabel: View {
         .contentShape(Rectangle())
     }
 }
-#endif
 
 /// Favorites under Continue Watching: what the Favorites page lists, with Films and TV Series tabs after the heading and an
 /// arrow that opens the page.
@@ -634,3 +633,4 @@ private struct WatchNowPhoneFavorites: View {
         }
     }
 }
+#endif
