@@ -520,7 +520,7 @@ typealias MusicTrack = TVCore.MusicTrack
         let item = AVPlayerItem(asset: asset)
         #if os(tvOS)
         // AVKit's transport bar and info panel show the song from these.
-        item.externalMetadata = Self.metadata(for: track)
+        // Only the cover goes in: our own screen draws the title, and a title here made AVKit add its own small one and an Info tab.
         loadArtwork(for: track, item: item, run: run)
         #endif
         itemObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in

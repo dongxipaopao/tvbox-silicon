@@ -138,6 +138,12 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         func playerViewController(_ controller: AVPlayerViewController, willTransitionToVisibilityOfTransportBar visible: Bool,
                                   with coordinator: AVPlayerViewControllerAnimationCoordinator) {
             barVisible = visible
+            // Only the centre button brings the controls up: once the bar goes away they are off again, so a swipe
+            // (or Up, Down, Left) on the bare screen never raises it.
+            if !visible {
+                controlsOn = false
+                DispatchQueue.main.async { [weak controller] in controller?.showsPlaybackControls = false }
+            }
             #if DEBUG
             qaPlayerPost("music bar visible=\(visible)")
             #endif
@@ -172,6 +178,7 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         controller.player = store.music.player
         controller.delegate = context.coordinator
         controller.showsPlaybackControls = false
+        if #available(tvOS 15.0, *) { controller.transportBarIncludesTitleView = false }
         context.coordinator.controller = controller
         context.coordinator.openQueue = openQueue
         controller.view.addGestureRecognizer(context.coordinator.left)
