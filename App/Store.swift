@@ -130,6 +130,24 @@ import TVCore
         liveToast = name
         Task { try? await Task.sleep(for: .seconds(4)); if liveToast == name { liveToast = nil } }
     }
+    /// Live channels that failed one after another; a channel that plays sets it back to 0.
+    @ObservationIgnored var liveFailures = 0
+    /// The live channel on screen cannot play: the next one starts after a short pause. After as many failures as the list has
+    /// channels (at most 12) it stops with a light line, and the player stays usable (the channel list opens, Up and Down move on).
+    func liveChannelFailed(_ channel: Channel) {
+        guard playing?.id == channel.id else { return }
+        liveFailures += 1
+        if liveFailures > min(max(liveList.count - 1, 1), 12) {
+            showToast(L10n.text("No channel plays right now. Pick another from the list."))
+            return
+        }
+        showToast(L10n.text("%@ can't play, trying the next channel", channel.name))
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let self, self.playing?.id == channel.id else { return }
+            self.stepLive(1)
+        }
+    }
     /// The channel name shown for a moment after Up or Down changes the live channel.
     var liveToast: String?
     /// The Bilibili page's list while one of its videos plays full screen: Up and Down move through it.

@@ -2506,3 +2506,6 @@
 "Show Playing Song" = "再生中の曲を表示";
 "Folded" = "折りたたみ済み";
 "Expanded" = "展開済み";
+"Channel can't play, trying the next one" = "このチャンネルは再生できません。次を試しています";
+"No channel plays right now. Pick another from the list." = "いま再生できるチャンネルがありません。リストから選んでください。";
+"%@ can't play, trying the next channel" = "%@ は再生できません。次のチャンネルを試しています";

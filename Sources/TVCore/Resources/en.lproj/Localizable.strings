@@ -2394,3 +2394,6 @@
 "Show Playing Song" = "Show Playing Song";
 "Folded" = "Folded";
 "Expanded" = "Expanded";
+"Channel can't play, trying the next one" = "Channel can't play, trying the next one";
+"No channel plays right now. Pick another from the list." = "No channel plays right now. Pick another from the list.";
+"%@ can't play, trying the next channel" = "%@ can't play, trying the next channel";

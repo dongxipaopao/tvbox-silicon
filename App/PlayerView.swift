@@ -66,8 +66,9 @@ struct PlaybackView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { liveRail = false } }
     /// A video opened from the Bilibili page: Up and Down play the one before or after it in that list.
     private var bilibiliSteps: Bool { channel.bilibiliPart != nil && channel.bilibiliPart == store.bilibiliFeed?.playingPart }
-    private var liveListed: Bool { channel.historyContext == nil && store.liveIDs.contains(channel.id) }
     #endif
+    /// A channel picked from the live list: when it fails, the next channel plays by itself instead of an error page.
+    private var liveListed: Bool { channel.historyContext == nil && store.liveIDs.contains(channel.id) }
     #if os(macOS)
     @State private var importsSubtitleFile = false
     @State private var asksSubtitleAddress = false
@@ -97,7 +98,7 @@ struct PlaybackView: View {
             #endif
             #if os(tvOS)
             // Remove the native focus environment while recovery controls are shown.
-            if session.error == nil {
+            if session.error == nil || liveListed {
                 NativePlayerView(player: session.player,
                                  subtitles: session.subtitles, qualities: session.qualities, quality: session.quality, choose: { session.choose(quality: $0) },
                                  audio: session.audioChoices, audioChoice: session.audioChoice, chooseAudio: { session.chooseAudio($0) },
@@ -142,7 +143,7 @@ struct PlaybackView: View {
             }
             // Until the picture starts, AVKit's player keeps the Back press to itself, so a stream that never
             // loads (a dead live channel) left no way out but quitting the app. This takes focus and closes instead.
-            if session.error == nil && !session.showsPicture {
+            if (session.error == nil || liveListed) && !session.showsPicture {
                 Color.clear.loadingFocus(takeFocus: true) { dismiss() }
                     .accessibilityIdentifier("player.waiting")
             }
@@ -249,6 +250,11 @@ struct PlaybackView: View {
         }
         #endif
         .onChange(of: channel) { _, channel in startCatalogPlayback(session, channel: channel, store: store); showOnStart(opening: false) }
+        #if !os(macOS)
+        // A live channel that cannot play moves on to the next one (a few in a row at most); a channel that plays resets the count.
+        .onChange(of: session.error != nil, initial: true) { _, failed in if failed && liveListed { store.liveChannelFailed(channel) } }
+        .onChange(of: session.showsPicture) { _, shown in if shown { store.liveFailures = 0 } }
+        #endif
         #if os(iOS)
         .onChange(of: session.showsPicture || session.error != nil, initial: true) { _, started in watch?.started(started) }
         .onAppear { watch?.opened(session) }
@@ -487,7 +493,16 @@ struct PlaybackView: View {
     }
 
     @ViewBuilder private var status: some View {
-        if let error = session.error {
+        if session.error != nil, liveListed {
+            // Live TV never shows the failure page: the next channel is already starting (or, when none plays, a light line).
+            #if os(iOS)
+            Text(L10n.text("Channel can't play, trying the next one")).font(.callout).foregroundStyle(.white.opacity(0.85))
+                .padding(.horizontal, 14).padding(.vertical, 8).background(.black.opacity(0.5), in: Capsule())
+                .allowsHitTesting(false)
+            #else
+            EmptyView()
+            #endif
+        } else if let error = session.error {
             #if os(tvOS)
             TVPlaybackFailureView(channelName: channel.name, details: error, symbol: session.errorSymbol, backdrop: waitContent,
                                   retry: { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) },

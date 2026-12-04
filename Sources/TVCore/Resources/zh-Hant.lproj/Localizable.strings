@@ -2394,3 +2394,6 @@
 "Show Playing Song" = "定位到正在播放";
 "Folded" = "已摺疊";
 "Expanded" = "已展開";
+"Channel can't play, trying the next one" = "這個頻道播放不了，正在換下一個";
+"No channel plays right now. Pick another from the list." = "暫時沒有能播放的頻道，請從列表中選一個。";
+"%@ can't play, trying the next channel" = "%@ 播放不了，正在換下一個頻道";
