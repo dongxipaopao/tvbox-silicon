@@ -658,7 +658,7 @@ struct MusicScrubber: View {
     var failed = false
 
     static var note: String {
-        L10n.text("Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Yingxia includes none: add only sources you trust.")
+        L10n.text("Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Some are built in; add others only if you trust them.")
     }
 
     func add(address text: String) {
@@ -711,6 +711,20 @@ struct MusicScrubber: View {
         withAnimation(.smooth) { sources = LXSourceLibrary.shared.sources }
     }
 
+    /// Fetches the script again from its address (through the mirrors when GitHub is out of reach), keeping its place and switch.
+    func refresh(_ source: LXSource) {
+        guard !busy, source.origin != nil else { return }
+        busy = true; message = nil; failed = false
+        Task {
+            do {
+                let changed = try await LXSourceLibrary.shared.refresh(source.id)
+                sources = LXSourceLibrary.shared.sources
+                message = changed ? L10n.text("Refreshed “%@”.", source.info.name) : L10n.text("“%@” is already the latest.", source.info.name)
+            } catch { report(error) }
+            busy = false
+        }
+    }
+
     func isFirst(_ source: LXSource) -> Bool { sources.first?.id == source.id }
     func isLast(_ source: LXSource) -> Bool { sources.last?.id == source.id }
 
@@ -749,6 +763,9 @@ struct MusicLXSourcesSection: View {
                 if !model.isFirst(source) {
                     TVSettingsAction(title: L10n.text("Move Up")) { model.move(source, by: -1) }
                     TVSettingsAction(title: L10n.text("Move “%@” to Top", source.info.name)) { model.moveToTop(source) }
+                }
+                if source.origin != nil {
+                    TVSettingsAction(title: L10n.text("Refresh “%@”", source.info.name)) { model.refresh(source) }
                 }
                 if !model.isLast(source) {
                     TVSettingsAction(title: L10n.text("Move Down")) { model.move(source, by: 1) }
@@ -792,10 +809,15 @@ struct MusicLXSourcesSection: View {
                     if !model.isFirst(source) {
                         Button { model.moveToTop(source) } label: { Label(L10n.text("Move to Top"), systemImage: "pin") }
                     }
+                    if source.origin != nil {
+                        Button { model.refresh(source) } label: { Label(L10n.text("Refresh"), systemImage: "arrow.clockwise") }
+                            .disabled(model.busy)
+                    }
                     Button(role: .destructive) { model.remove(source) } label: { Label(L10n.text("Remove"), systemImage: "trash") }
                 }
                 .accessibilityAction(named: L10n.text("Remove “%@”", source.info.name)) { model.remove(source) }
                 .accessibilityAction(named: L10n.text("Move to Top")) { model.moveToTop(source) }
+                .accessibilityAction(named: L10n.text("Refresh")) { model.refresh(source) }
             }
             #if os(iOS)
             .onMove { model.move(fromOffsets: $0, toOffset: $1) }

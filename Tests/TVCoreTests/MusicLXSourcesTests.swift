@@ -255,3 +255,52 @@ private func temporaryLibrary() throws -> (LXSourceLibrary, URL, UserDefaults) {
     let other = try await library.add(script: fakeSource + "\n// other\n", origin: nil, runtime: runtime)
     #expect(other.id != first.id && library.sources.map(\.id) == [first.id, other.id])
 }
+
+private struct ScriptTransport: MusicTransport {
+    let script: String
+    func send(_ request: URLRequest, limit: Int) async throws -> MusicHTTPResponse {
+        MusicHTTPResponse(status: 200, body: Data(script.utf8))
+    }
+}
+
+@Test func builtInSourcesAreListedWithoutRunningAnyScript() throws {
+    let (library, folder, defaults) = try temporaryLibrary()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    // Each one's script is in the app, named as the catalog says, and is a plain address to refresh from.
+    let inApp = LXBuiltInSource.all.filter { $0.key != LXBuiltInSource.personalKey }
+    #expect(inApp.count == 7)
+    for built in inApp {
+        let script = try #require(built.script)
+        #expect(!LXSourceInfo(script: script).name.isEmpty && !built.sources.isEmpty && built.origin?.host() == "raw.githubusercontent.com")
+    }
+    #expect(library.ensureBuiltIns())
+    #expect(library.sources.map(\.id) == inApp.map(\.id))
+    // Only the best three are on, so a start-up and a first song ask few scripts.
+    #expect(library.enabled.map(\.id) == ["builtin-fish", "builtin-xinglan", "builtin-jiexiang"])
+    #expect(library.sources.allSatisfy { !$0.sources.isEmpty && $0.origin != nil })
+    // Once only: a source the listener removed stays removed, and the order they set stays.
+    library.moveToTop("builtin-jiexiang")
+    library.remove("builtin-fish")
+    #expect(!library.ensureBuiltIns())
+    #expect(library.sources.first?.id == "builtin-jiexiang" && !library.sources.contains { $0.id == "builtin-fish" })
+    // A new launch reads the same list.
+    #expect(LXSourceLibrary(folder: folder, defaults: defaults).sources.count == inApp.count - 1)
+}
+
+@Test func refreshingASourceKeepsItsPlaceAndSwitch() async throws {
+    let (library, folder, _) = try temporaryLibrary()
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let runtime = LXSourceRuntime()
+    library.ensureBuiltIns()
+    library.setEnabled("builtin-xinglan", false)
+    let before = library.sources.map(\.id)
+    let changed = try await library.refresh("builtin-xinglan", transport: ScriptTransport(script: fakeSource), runtime: runtime)
+    #expect(changed)
+    let refreshed = try #require(library.sources.first { $0.id == "builtin-xinglan" })
+    #expect(library.sources.map(\.id) == before && !refreshed.enabled && refreshed.info.name == "测试音源")
+    #expect(refreshed.platforms == [.qq, .migu, .kugou])
+    // The same script again changes nothing; a source with no address cannot be refreshed.
+    #expect(try await library.refresh("builtin-xinglan", transport: ScriptTransport(script: fakeSource), runtime: runtime) == false)
+    let local = try await library.add(script: fakeSource.replacingOccurrences(of: "v1.2.3", with: "v9"), origin: nil, runtime: runtime)
+    await #expect(throws: TVError.self) { try await library.refresh(local.id, transport: ScriptTransport(script: fakeSource), runtime: runtime) }
+}

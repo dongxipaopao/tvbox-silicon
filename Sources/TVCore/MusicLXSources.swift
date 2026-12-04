@@ -165,6 +165,29 @@ public final class LXSourceLibrary: @unchecked Sendable {
         } catch { return false }
     }
 
+    /// Ids of the built-in sources already put in the list; one the listener removed is not put back.
+    static let builtInSeededKey = "musicLXSourcesBuiltInSeeded"
+
+    /// Puts each built-in source in the list once, after the sources already there. Nothing is started: its script and
+    /// the catalogs it covers are known from the app, so this is a few records in the defaults and is quick at launch.
+    /// Returns whether the list changed.
+    @discardableResult
+    public func ensureBuiltIns() -> Bool {
+        var seeded = Set(defaults.stringArray(forKey: Self.builtInSeededKey) ?? [])
+        var added: [LXSource] = []
+        for built in LXBuiltInSource.all where !seeded.contains(built.id) {
+            guard let script = built.script else { continue }
+            seeded.insert(built.id)
+            guard !sources.contains(where: { $0.id == built.id }) else { continue }
+            added.append(LXSource(id: built.id, info: LXSourceInfo(script: script), sources: built.sources, origin: built.origin, enabled: built.onByDefault))
+        }
+        guard !added.isEmpty || seeded.count != (defaults.stringArray(forKey: Self.builtInSeededKey) ?? []).count else { return false }
+        defaults.set(seeded.sorted(), forKey: Self.builtInSeededKey)
+        guard !added.isEmpty else { return false }
+        update { $0.append(contentsOf: added) }
+        return true
+    }
+
     /// The text of `data` when it reads as an LX Music source: a script that opens with the comment LX Music reads, naming
     /// the source (published ones all do, obfuscated ones too). A Listenify music extension can open with the same
     /// comment; it defines `getSongInfo`.
@@ -205,7 +228,7 @@ public final class LXSourceLibrary: @unchecked Sendable {
         }
         let info = LXSourceInfo(script: script)
         var source = LXSource(id: id ?? previous?.id ?? UUID().uuidString, info: info, sources: [:], origin: origin ?? previous?.origin,
-                              added: previous?.added ?? Date())
+                              enabled: previous?.enabled ?? true, added: previous?.added ?? Date())
         if let previous { await runtime.close(previous.id) }
         let declared = try await runtime.start(source, script: script)
         source.sources = declared.filter { LXSourceKey.platform($0.key) != nil }
@@ -220,6 +243,20 @@ public final class LXSourceLibrary: @unchecked Sendable {
         }
         Diagnostics.shared.record(.info, "music", "lx source added: \(source.sources.keys.sorted().joined(separator: ","))")
         return source
+    }
+
+    /// Fetches the source's script again from where it came from (a GitHub address goes through the mirrors when GitHub
+    /// can't be reached) and keeps it when it changed; its place in the order and whether it is on stay as they were.
+    /// Answers whether the script changed.
+    @discardableResult
+    public func refresh(_ id: String, transport: MusicTransport = URLSessionMusicTransport(), runtime: LXSourceRuntime = .shared) async throws -> Bool {
+        guard let source = sources.first(where: { $0.id == id }), let origin = source.origin else { throw TVError.invalidURL }
+        let script = try await GitHubMirrors.shared.fetch(origin, timeout: 30) { address, timeout in
+            try await Self.download(address, timeout: timeout, transport: transport)
+        }
+        if let current = try? await self.script(for: source), current == script { return false }
+        try await add(script: script, origin: origin, id: id, runtime: runtime)
+        return true
     }
 
     public func setEnabled(_ id: String, _ enabled: Bool) {
@@ -275,6 +312,8 @@ public final class LXSourceLibrary: @unchecked Sendable {
     /// The script, fetched again from its origin when the system cleared the copy.
     func script(for source: LXSource) async throws -> String {
         if let data = try? Data(contentsOf: file(source.id)) { return String(decoding: data, as: UTF8.self) }
+        // A built-in source has its script inside the app until the listener refreshes it.
+        if let bundled = LXBuiltInSource.all.first(where: { $0.id == source.id })?.script { return bundled }
         guard let origin = source.origin else { throw MusicProviderError.noResource }
         let script = try await Self.download(origin)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -283,9 +322,9 @@ public final class LXSourceLibrary: @unchecked Sendable {
     }
 
     /// A source's text from an HTTP or HTTPS address.
-    public static func download(_ url: URL, transport: MusicTransport = URLSessionMusicTransport()) async throws -> String {
+    public static func download(_ url: URL, timeout: TimeInterval = 30, transport: MusicTransport = URLSessionMusicTransport()) async throws -> String {
         guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else { throw TVError.invalidURL }
-        let response = try await MusicHTTP.withTimeout(30) { try await transport.send(MusicHTTP.request(url, timeout: 30), limit: scriptLimit + 1) }
+        let response = try await MusicHTTP.withTimeout(timeout) { try await transport.send(MusicHTTP.request(url, timeout: timeout), limit: scriptLimit + 1) }
         guard (200..<300).contains(response.status) else { throw TVError.http(response.status) }
         guard response.body.count <= scriptLimit, let text = String(data: response.body, encoding: .utf8), !text.isEmpty else {
             throw TVError.unsupported(L10n.text("This file is not an LX Music source."))
@@ -312,7 +351,7 @@ public actor LXSourceRuntime {
     public static let shared = LXSourceRuntime()
     private var sessions: [String: ScriptSession] = [:]
     private var recent: [String] = []
-    static let maximumSessions = 3
+    static let maximumSessions = 5
     /// A lookup's share of the resolver's eight seconds per channel.
     static let lookupSeconds: Double = 7.5
 

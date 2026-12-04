@@ -23,3 +23,7 @@ exports/
 .env
 .env.*
 !.env.example
+
+# Personal LX source: fetched at build time from a repository secret, never committed
+Sources/TVCore/ScriptAssets/music/lx/personal.js
+Sources/TVCore/ScriptAssets/music/lx/personal.url

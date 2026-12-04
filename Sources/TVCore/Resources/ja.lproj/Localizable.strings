@@ -1368,7 +1368,7 @@
 "This file is not an LX Music source." = "このファイルは LX Music のカスタムソースではありません。";
 "This source plays none of the catalogs Yingxia searches (QQ Music, NetEase Cloud Music, Kugou, Kuwo, Migu)." = "このソースはXiPlayerが検索するカタログ（QQ Music、NetEase Cloud Music、Kugou、Kuwo、Migu）のどれにも対応していません。";
 "The LX Music source did not start: %@" = "LX Music ソースを開始できませんでした: %@";
-"Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Yingxia includes none: add only sources you trust." = "LX Music のカスタムソース用のスクリプトです。QQ Music、NetEase Cloud Music、Kuwo、Migu の曲について、上のチャンネルのあとで音声を問い合わせます。XiPlayerには付属しません。信頼できるソースだけを追加してください。";
+"Scripts made for LX Music's custom sources. They are asked for a song's audio after the channels above, for QQ Music, NetEase Cloud Music, Kuwo and Migu songs. Some are built in; add others only if you trust them." = "LX Music のカスタムソース用のスクリプトです。上のチャンネルのあとで、QQ Music、NetEase Cloud Music、Kuwo、Migu の曲の音声を取得します。一部は内蔵です。ほかは信頼できるものだけを追加してください。";
 "Added “%@”." = "「%@」を追加しました。";
 "Remove “%@”" = "「%@」を削除";
 "Add from Address" = "アドレスから追加";
@@ -2490,3 +2490,6 @@
 "Low" = "弱";
 "Medium" = "中";
 "High" = "強";
+"Refreshed “%@”." = "「%@」を更新しました。";
+"“%@” is already the latest." = "「%@」は最新です。";
+"Refresh “%@”" = "「%@」を更新";
