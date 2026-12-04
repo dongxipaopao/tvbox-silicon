@@ -1,0 +1,15 @@
+diff --git a/Sources/TVCore/BilibiliHome.swift b/Sources/TVCore/BilibiliHome.swift
+index c0d16518..23ecc7d5 100644
+--- a/Sources/TVCore/BilibiliHome.swift
++++ b/Sources/TVCore/BilibiliHome.swift
+@@ -206,7 +206,9 @@ public enum BilibiliHome {
+         guard let reply = try? await BilibiliAPI.get("https://api.bilibili.com/x/web-interface/wbi/search/type",
+                                                      signed: ["search_type": "video", "keyword": keyword, "page": "1"]),
+               let bvid = trailerBVID(reply["data"]?.object?["result"]?.array ?? []) else { return nil }
+-        return try? await channel(bvid: bvid, title: "")
++        // T369: quality 32 (480p) is below 64, so the answer is one plain https file. From 64 up it is a DASH master on the
++        // custom tvbox-dash scheme (T334/T335), which the https check in the trailer resolver refused: no trailer button.
++        return try? await channel(bvid: bvid, title: "", quality: 32)
+     }
+ 
+     /// The search result most likely to be the trailer: the first video whose title says so, else the
