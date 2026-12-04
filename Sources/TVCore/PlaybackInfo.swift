@@ -17,6 +17,8 @@ public struct PlaybackInfo: Equatable, Sendable {
     public var audioCodec: UInt32?
     public var sampleRate: Double?
     public var channels: Int?
+    /// Bits per colour component the picture declares (8, 10), when the format says.
+    public var bitDepth: Int?
     /// What the stream plays at, in bits per second.
     public var bitrate: Double?
     /// What arrives over the network, in bytes per second.
@@ -229,6 +231,63 @@ public struct PlaybackInfo: Equatable, Sendable {
         default: "\(channels) ch"
         }
     }
+
+    /// The short card that shows over the picture for a few seconds when playback starts: the size and range, the
+    /// codec with its depth and the bitrate, and the sound. No frame rate. Nil until the picture's size is known.
+    public struct StartBadge: Equatable, Sendable {
+        public var resolution: String
+        public var range: String
+        public var rangeKind: String
+        public var detail: String
+        public var audio: String?
+        public var channels: String?
+    }
+
+    public var startBadge: StartBadge? {
+        guard let size = Self.sizeName(width: width, height: height) else { return nil }
+        let code = videoCodec.map(Self.fourCC)
+        let range: String, kind: String
+        if dolbyVisionProfile != nil || (code.map { Self.dolbyVision.contains($0) } ?? false) { range = "Dolby Vision"; kind = "dv" }
+        else if let hdr = transferFunction.flatMap(Self.dynamicRange) { range = hdr; kind = hdr == "HLG" ? "hlg" : "hdr" }
+        else { range = "SDR"; kind = "sdr" }
+        let resolution = size.hasSuffix("P") ? String(size.dropLast()) + "p" : size
+        var codecText = code.flatMap(Self.baseVideoName)
+        let depth = bitDepth ?? (kind == "sdr" ? nil : 10)
+        if let depth, codecText != nil { codecText! += " \(depth)bit" }
+        var parts: [String] = []
+        if let codecText { parts.append(codecText) }
+        if let bitrate, bitrate.isFinite, bitrate > 0 {
+            parts.append(bitrate < 1_000_000 ? "\(Int((bitrate / 1000).rounded())) Kbps" : Self.number(bitrate / 1_000_000, digits: bitrate < 10_000_000 ? 1 : 0) + " Mbps")
+        }
+        let sound = audioCodec.map { Self.shortAudioName(Self.fourCC($0)) }
+        return StartBadge(resolution: resolution, range: range, rangeKind: kind, detail: parts.joined(separator: " · "),
+                          audio: sound, channels: channels.flatMap { $0 > 0 ? Self.layout($0) : nil })
+    }
+
+    static func baseVideoName(_ code: String) -> String? {
+        switch code {
+        case "avc1", "avc3", "dva1", "dvav": "H.264"
+        case "hvc1", "hev1", "dvh1", "dvhe": "HEVC"
+        case "av01", "dav1": "AV1"
+        case "vp09": "VP9"
+        case "mp4v": "MPEG-4"
+        case "mp2v", "mpg2": "MPEG-2"
+        case "apcn", "apch", "apcs", "apco", "ap4h", "ap4x": "ProRes"
+        default: code.hasPrefix("0x") ? nil : code.trimmingCharacters(in: .whitespaces).uppercased()
+        }
+    }
+
+    static func shortAudioName(_ code: String) -> String {
+        switch code {
+        case "ac-3": "DD"
+        case "ec-3": "DD+"
+        case "dtsc", "dtsh", "dtsl", "dtse": "DTS"
+        case "aac ", "mp4a", "aach", "aacp": "AAC"
+        default: audioName(fourCCValue(code))
+        }
+    }
+
+    static func fourCCValue(_ text: String) -> UInt32 { text.utf8.prefix(4).reduce(0) { $0 << 8 | UInt32($1) } }
 
     /// 850 kb/s, 4.2 Mb/s, 120 Mb/s.
     static func bits(_ perSecond: Double) -> String {

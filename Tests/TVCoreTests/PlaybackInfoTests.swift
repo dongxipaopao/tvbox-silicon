@@ -126,3 +126,20 @@ private func code(_ text: String) -> UInt32 { text.utf8.reduce(0) { $0 << 8 | UI
     #expect(PlaybackInfo.badgeImageID("↓2.4MB/s") == nil)
     #expect(PlaybackInfo.badgeImageID("DV P7→HDR10") == nil)
 }
+
+@Test func startBadgeIsShortAndHasNoFrameRate() {
+    var info = PlaybackInfo()
+    #expect(info.startBadge == nil)
+    info.videoCodec = code("hvc1"); info.width = 3840; info.height = 2160; info.frameRate = 23.976
+    info.transferFunction = "ITU_R_709_2"; info.bitrate = 11_400_000
+    info.audioCodec = code("ac-3"); info.channels = 6
+    let sdr = info.startBadge
+    #expect(sdr?.resolution == "4K" && sdr?.range == "SDR" && sdr?.audio == "DD" && sdr?.channels == "5.1")
+    #expect(sdr?.detail == "HEVC · 11 Mbps")
+    info.transferFunction = "SMPTE_ST_2084_PQ"; info.bitDepth = 10
+    #expect(info.startBadge?.detail == "HEVC 10bit · 11 Mbps" && info.startBadge?.range == "HDR10")
+    info.dolbyVisionProfile = 8
+    #expect(info.startBadge?.range == "Dolby Vision")
+    info.width = 1920; info.height = 1080; info.audioCodec = code("ec-3")
+    #expect(info.startBadge?.resolution == "1080p" && info.startBadge?.audio == "DD+")
+}

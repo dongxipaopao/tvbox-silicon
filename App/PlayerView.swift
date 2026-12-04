@@ -80,7 +80,9 @@ struct PlaybackView: View {
 
     private var chromeVisible: Bool {
         #if os(iOS)
-        if playerLayout == .inline, quietStart { return session.error != nil }
+        // The player opens on the bare picture, in any layout: a tap brings the controls. Loading still shows them
+        // (the close button), and they leave when the picture starts.
+        if quietStart { return session.error != nil || (playerLayout != .inline && session.loading && channel.bilibiliPart == nil) }
         #endif
         // A Bilibili video opens on the bare picture, loading included: a tap on the screen brings the controls.
         return showsChrome || session.error != nil || (session.loading && channel.bilibiliPart == nil)
@@ -195,6 +197,10 @@ struct PlaybackView: View {
         .persistentSystemOverlays(playerLayout != .inline && !chromeVisible ? .hidden : .automatic)
         #else
         .preferredColorScheme(.dark)
+        #endif
+        #if !os(macOS)
+        // The few seconds after playback starts: the picture's size, range, codec, bitrate and sound at the top left.
+        .overlay(alignment: .topLeading) { PlaybackStartBadge(session: session, channel: channel) }
         #endif
         // Translated subtitles are translated here, where Translation can ask to download a language.
         .subtitleTranslation()
@@ -401,7 +407,7 @@ struct PlaybackView: View {
             hideTask?.cancel(); showsChrome = false
             return
         }
-        if playerLayout == .inline, !UserDefaults.standard.bool(forKey: "qaPlayerControls") {
+        if playerLayout == .inline || opening, !UserDefaults.standard.bool(forKey: "qaPlayerControls") {
             hideTask?.cancel(); quietStart = true; showsChrome = false
             return
         }
@@ -2651,6 +2657,7 @@ struct TVPlayerTitleRow: View {
         next.width = Int(size.width.rounded()); next.height = Int(size.height.rounded())
         if next.width == 0 || next.height == 0 { next.width = picture?.width ?? 0; next.height = picture?.height ?? 0 }
         next.videoCodec = picture?.codec
+        next.bitDepth = picture?.bitDepth
         next.transferFunction = picture?.transferFunction
         next.hardwareDecoding = picture?.codec.map(Self.decodesInHardware)
         next.dolbyVisionProfile = picture?.dolbyVisionProfile
@@ -2699,6 +2706,7 @@ struct TVPlayerTitleRow: View {
         var frameRate: Double?
         var sampleRate: Double?
         var channels: Int?
+        var bitDepth: Int?
         /// Bits per second the track declares.
         var dataRate: Double?
     }
@@ -2720,6 +2728,7 @@ struct TVPlayerTitleRow: View {
             if CMFormatDescriptionGetMediaType(description) == kCMMediaType_Video {
                 let dimensions = CMVideoFormatDescriptionGetDimensions(description)
                 format.width = Int(dimensions.width); format.height = Int(dimensions.height)
+                format.bitDepth = (CMFormatDescriptionGetExtension(description, extensionKey: kCMFormatDescriptionExtension_BitsPerComponent) as? NSNumber)?.intValue
             }
             if let stream = CMAudioFormatDescriptionGetStreamBasicDescription(description)?.pointee {
                 format.sampleRate = stream.mSampleRate > 0 ? stream.mSampleRate : nil
