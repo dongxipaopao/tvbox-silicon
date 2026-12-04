@@ -80,14 +80,13 @@ struct MusicUpNext: View {
         }
     }
 
-    /// "Up Next" with Shuffle and Repeat beside it, as in Music (#1281). Repeat One applies even to a single song.
+    /// "Up Next" with the play-mode button beside it (#1281, #296). Repeat One applies even to a single song.
     private func header(_ music: MusicPlaybackSession) -> some View {
     HStack(spacing: 10) {
         Text(L10n.text("Up Next")).font(.headline)
         Spacer()
-        mode("shuffle", label: L10n.text("Shuffle"), on: music.shuffled) { music.toggleShuffle() }
-            .disabled((music.queue?.tracks.count ?? 0) < 2)
-        mode(music.repeatMode.symbol, label: music.repeatMode.label, on: music.repeatMode != .off) { music.cycleRepeat() }
+        // One button for the three modes, as the bottom bar has it (#296): Repeat One, Repeat All, Shuffle.
+        mode(music.playMode.symbol, label: music.playMode.label, on: music.playMode.on) { music.cyclePlayMode() }
     }
     .padding(.top, 12).padding(.bottom, 6)
 }

@@ -261,15 +261,12 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
                                   attributes: next == nil ? [.disabled] : []) { _ in music.next() })
         }
         if let queue = music.queue, !queue.tracks.isEmpty {
-            // One press steps Off, Repeat All, Repeat One. AVKit's bar draws every button alike and ignores an action's
-            // on state, so the mode is in the icon: a bare arrow when off, a filled disc when on (with a 1 for one song).
-            let mode = music.repeatMode
-            let repeatSymbol = mode == .off ? "repeat" : mode == .all ? "repeat.circle.fill" : "repeat.1.circle.fill"
-            items.append(UIAction(title: mode.label, image: UIImage(systemName: repeatSymbol), state: mode == .off ? .off : .on) { _ in music.setRepeat(mode.next) })
-            if queue.tracks.count > 1 {
-                items.append(UIAction(title: L10n.text("Shuffle"), image: UIImage(systemName: music.shuffled ? "shuffle.circle.fill" : "shuffle"),
-                                      state: music.shuffled ? .on : .off) { _ in music.toggleShuffle() })
-            }
+            // One button, three modes (#296): each press steps Repeat One, Repeat All, Shuffle, and back to Repeat One (Off
+            // starts at Repeat One). AVKit's bar draws every button alike and ignores an action's on state, so the mode is
+            // in the icon: a filled disc with a 1 (one song), a filled repeat disc (all), a filled shuffle disc (shuffle).
+            let mode = music.playMode
+            let modeSymbol = mode.shuffled ? "shuffle.circle.fill" : mode.repeating == .one ? "repeat.1.circle.fill" : mode.repeating == .all ? "repeat.circle.fill" : "repeat"
+            items.append(UIAction(title: mode.label, image: UIImage(systemName: modeSymbol), state: mode.on ? .on : .off) { _ in music.cyclePlayMode() })
         }
         if let lyrics = music.lyrics, !lyrics.lines.isEmpty {
             let binding = $showsLyrics
