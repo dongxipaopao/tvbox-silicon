@@ -1284,15 +1284,16 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         }
         do {
             let fills = fills
-            var options: [UIMenuElement] = [
-                UIAction(title: L10n.text("Fill Screen"), image: UIImage(systemName: "arrow.up.left.and.arrow.down.right"),
-                         state: fills.wrappedValue ? .on : .off) { _ in fills.wrappedValue.toggle() },
-            ]
+            // One button between Fit and Fill, showing the one in use (T355): no menu and no on-screen name.
+            pictureItem.append(UIAction(title: L10n.text("Picture Size"),
+                                        image: UIImage(systemName: fills.wrappedValue ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")) { _ in
+                fills.wrappedValue.toggle()
+            })
             // SDR to HDR (T270c): Off and the strengths, read when the menu opens.
             if VideoEnhancement.canConvertHDR {
-                options.append(UIDeferredMenuElement.uncached { $0([PlayerHDR.menuElement()]) })
+                pictureItem.append(UIMenu(title: L10n.text("Picture"), image: UIImage(systemName: "wand.and.sparkles"),
+                                          children: [UIDeferredMenuElement.uncached { $0([PlayerHDR.menuElement()]) }]))
             }
-            pictureItem.append(UIMenu(title: L10n.text("Picture"), image: UIImage(systemName: VideoEnhancement.offered ? "wand.and.sparkles" : "aspectratio"), children: options))
         }
         items.append(SleepTimer.shared.uiMenu(item: .episode, offersEnd: !live))
         let info = info

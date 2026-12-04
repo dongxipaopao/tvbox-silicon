@@ -830,6 +830,18 @@ struct MobilePlayerView: View {
                 .accessibilityLabel(L10n.text("Picture in Picture"))
                 .accessibilityIdentifier("player.pip")
             }
+            // One button between Fit and Fill, showing the one in use (T355); no menu, no on-screen name.
+            Button {
+                withAnimation(.easeInOut(duration: 0.25)) { videoFill = videoFill == .fill ? .fit : .fill }
+                poke()
+            } label: {
+                Image(systemName: videoFill == .fill ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left")
+                    .font(.system(size: 14, weight: .semibold)).frame(width: 22, height: 22)
+            }
+            .chromeButton()
+            .accessibilityLabel(L10n.text("Picture Size"))
+            .accessibilityValue(videoFill == .fill ? L10n.text("Fill") : L10n.text("Fit"))
+            .accessibilityIdentifier("player.videoFill")
             // On a watch page the episodes are on the page itself.
             if !inline { CatalogPlaybackActions(channel: channel, session: session) }
             // Turns the picture even with Portrait Orientation Lock on, the way the system's own rotation can't.
@@ -923,11 +935,6 @@ struct MobilePlayerView: View {
             // A series' intro and outro (#1488), here with the player's other settings, on the video page too.
             if session.canSkip, !session.isLive { SkipTimesMenuButton(session: session) { showsSkip = true } }
             SleepTimerMenu(item: .episode, offersEnd: !session.isLive)
-            Picker(selection: $videoFill) {
-                ForEach(VideoFill.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
-            } label: { Label(L10n.text("Picture Size"), systemImage: "aspectratio") }
-            .pickerStyle(.menu)
-            .accessibilityIdentifier("player.videoFill")
             // The frame on screen, to Photos at the video's own size (#1342, #1332).
             Button { frames.save(session.player, title: channel.name) } label: { Label(L10n.text("Save Frame"), systemImage: "camera") }
                 .disabled(!session.showsPicture || frames.busy || playingOn != nil)
@@ -1641,7 +1648,7 @@ extension VideoFill {
     }
     var symbol: String {
         switch self {
-        case .fit: "rectangle.center.inset.filled"
+        case .fit: "arrow.down.right.and.arrow.up.left"
         case .fill: "arrow.up.left.and.arrow.down.right"
         case .stretch: "arrow.left.and.right"
         }
