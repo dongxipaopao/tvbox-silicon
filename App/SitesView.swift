@@ -1481,7 +1481,18 @@ struct SiteBrowseView: View {
                 .tvSearchEntry(text: Binding(get: { query }, set: { value in
                     query = value
                     if value.isEmpty && !browser.query.isEmpty { startRequest { await home() } }
-                }), prompt: L10n.text("Search videos"), leading: AnyView(tvSourceTitle)) { startRequest { await search() } }
+                }), prompt: L10n.text("Search videos"), leading: AnyView(tvSourceTitle), hidden: folder != nil && !site.isBilibili) { startRequest { await search() } }
+                // A folder's page (a drive's list) has no magnifier: the page opens on its first card, and when the cards
+                // arrive after the skeleton, focus moves there instead of staying on whatever held it while loading.
+                .onChange(of: browser.videos.first?.id) { _, id in
+                    guard id != nil, folder != nil, !site.isBilibili else { return }
+                    if let now = tvFocus, now == "site.firstPoster" || now.hasPrefix("site.poster") { return }
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(200))
+                        if let now = tvFocus, now == "site.firstPoster" || now.hasPrefix("site.poster") { return }
+                        tvFocus = "site.firstPoster"
+                    }
+                }
                 #else
                 .catalogSearchable(text: Binding(get: { query }, set: { value in
                     query = value
