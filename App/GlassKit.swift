@@ -773,6 +773,9 @@ struct TVSearchEntry: ViewModifier {
     var leading: AnyView? = nil
     /// Lifts the magnifier into the row of the back button (Music's page), so the content starts right under that row.
     var lift: CGFloat = 0
+    /// How far up the back button's row is from the bar's usual place: the magnifier shares that row, so there is no empty band
+    /// between the title and the content. (The bar's own height is then not counted: `lift > 0` makes it 0 high.)
+    static let topRowLift: CGFloat = 92
     /// A page that draws its own magnifier in its content (Music's first row, so it scrolls with the page and the remote
     /// reaches it with Up) opens the keyboard through this instead of the fixed bar at the top.
     var external: Binding<Bool>? = nil

@@ -196,7 +196,7 @@ struct LiveChannelsView: View {
             }.pageContainer()
         }
         .screenBackdrop()
-        .tvSearchEntry(text: $query, prompt: L10n.text("Search channels"))
+        .tvSearchEntry(text: $query, prompt: L10n.text("Search channels"), lift: TVSearchEntry.topRowLift)
         .task(id: source.id) { store.loadLiveHidden(source: source.id); if !loaded { await load() } }
         .liveDeleteConfirmation($deleting, count: { name in channels.filter { $0.group == name && !store.liveHidden.hides($0) }.count }) { item in
             switch item {
