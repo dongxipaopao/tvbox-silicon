@@ -1,0 +1,26 @@
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+index dcc1483d..3cc2f766 100644
+--- a/App/LiveTVView.swift
++++ b/App/LiveTVView.swift
+@@ -196,7 +196,7 @@ struct LiveChannelsView: View {
+             }.pageContainer()
+         }
+         .screenBackdrop()
+-        .tvSearchEntry(text: $query, prompt: L10n.text("Search channels"), lift: TVSearchEntry.topRowLift)
++        .tvSearchEntry(text: $query, prompt: L10n.text("Search channels"), lift: 92)
+         .task(id: source.id) { store.loadLiveHidden(source: source.id); if !loaded { await load() } }
+         .liveDeleteConfirmation($deleting, count: { name in channels.filter { $0.group == name && !store.liveHidden.hides($0) }.count }) { item in
+             switch item {
+diff --git a/App/SitesView.swift b/App/SitesView.swift
+index 1265b7a9..83c89e8f 100644
+--- a/App/SitesView.swift
++++ b/App/SitesView.swift
+@@ -151,7 +151,7 @@ struct SitesView: View {
+             } else { EmptyResults(symbol: "square.grid.2x2", title: L10n.text("No Sources Yet"), message: L10n.text("Add a TVBox subscription in Settings."), fills: true) }
+         }
+         .screenBackdrop()
+-        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: TVSearchEntry.topRowLift)
++        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: 92)
+         .modifier(SitesTitle(picking: pick != nil))
+         #if DEBUG
+         // `-qaSection sites -qaQuery <text>` shows the Sources page's search.
