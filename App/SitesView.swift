@@ -151,7 +151,7 @@ struct SitesView: View {
             } else { EmptyResults(symbol: "square.grid.2x2", title: L10n.text("No Sources Yet"), message: L10n.text("Add a TVBox subscription in Settings."), fills: true) }
         }
         .screenBackdrop()
-        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: TVSearchEntry.topRowLift)
+        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: 92)
         .modifier(SitesTitle(picking: pick != nil))
         #if DEBUG
         // `-qaSection sites -qaQuery <text>` shows the Sources page's search.
