@@ -2223,6 +2223,7 @@ struct BilibiliEntryView: View {
     @State private var previewID: String?
     @State private var previewPlayer: AVPlayer?
     @State private var previewTask: Task<Void, Never>?
+    @State private var prefetchTask: Task<Void, Never>?
     /// Bilibili's risk control: previews give up for the session after two refused resolves.
     @State private var previewFailures = 0
     @State private var lastPreview = Date.distantPast
@@ -2409,7 +2410,15 @@ struct BilibiliEntryView: View {
     private func previewFocusChanged(_ new: EntryFocus?) {
         previewTask?.cancel()
         stopPreview()
-        guard case .card(let id) = new, previewFailures < 2, let video = videos.first(where: { $0.id == id }) else { return }
+        guard case .card(let id) = new, let video = videos.first(where: { $0.id == id }) else { return }
+        // Resolve the video for a tap a moment after the focus settles, so opening it does not wait on Bilibili (T408).
+        prefetchTask?.cancel()
+        prefetchTask = Task {
+            try? await Task.sleep(for: .milliseconds(700))
+            guard !Task.isCancelled else { return }
+            BilibiliHome.prefetch(bvid: video.id, title: video.name)
+        }
+        guard previewFailures < 2 else { return }
         previewTask = Task { await startPreview(video) }
     }
 

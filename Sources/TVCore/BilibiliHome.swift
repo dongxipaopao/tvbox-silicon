@@ -142,6 +142,45 @@ public enum BilibiliHome {
     /// From 64 up the video comes as DASH when Bilibili answers with it, every quality up to 1080p in one stream that
     /// the player's Quality menu switches between; a single file otherwise.
     public static func channel(bvid: String, title: String, quality: Int = 80) async throws -> Channel {
+        // A video resolved a moment ago (a focused card's prefetch, the queue's next video) is reused: opening one costs
+        // several requests in a row, which is the wait after a tap (T408). Stream addresses last hours; 10 minutes is kept.
+        let key = "\(bvid)#\(quality)"
+        if let task = resolveCache.task(for: key) {
+            if let channel = try? await task.value { return channel }
+            resolveCache.drop(key, task)
+        }
+        let task = Task { try await resolveChannel(bvid: bvid, title: title, quality: quality) }
+        resolveCache.store(task, for: key)
+        do { return try await task.value } catch { resolveCache.drop(key, task); throw error }
+    }
+
+    /// Starts resolving `bvid` ahead of a tap; the result waits in the cache. Failures are dropped quietly.
+    public static func prefetch(bvid: String, title: String) {
+        Task { _ = try? await channel(bvid: bvid, title: title) }
+    }
+
+    private static let resolveCache = ResolveCache()
+
+    private final class ResolveCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var entries: [String: (task: Task<Channel, Error>, at: Date)] = [:]
+        func task(for key: String) -> Task<Channel, Error>? {
+            lock.lock(); defer { lock.unlock() }
+            guard let entry = entries[key], Date().timeIntervalSince(entry.at) < 600 else { entries[key] = nil; return nil }
+            return entry.task
+        }
+        func store(_ task: Task<Channel, Error>, for key: String) {
+            lock.lock(); defer { lock.unlock() }
+            if entries.count > 40 { entries = entries.filter { Date().timeIntervalSince($0.value.at) < 600 } }
+            entries[key] = (task, Date())
+        }
+        func drop(_ key: String, _ task: Task<Channel, Error>) {
+            lock.lock(); defer { lock.unlock() }
+            if entries[key]?.task == task { entries[key] = nil }
+        }
+    }
+
+    private static func resolveChannel(bvid: String, title: String, quality: Int) async throws -> Channel {
         let view = try await BilibiliAPI.get("https://api.bilibili.com/x/web-interface/view?bvid=" + (bvid.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? bvid))
         guard let data = view["data"]?.object, let aid = data["aid"]?.int, let cid = data["cid"]?.int ?? data["pages"]?.array?.first?.object?["cid"]?.int, aid > 0, cid > 0 else {
             throw TVError.unsupported(L10n.text("Bilibili refused the request. Try again later."))
