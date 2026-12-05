@@ -20,21 +20,87 @@ struct LiveTVView: View {
         }
     }
 
+    @ViewBuilder private func playlistTile(_ source: LiveSource) -> some View {
+        let hidden = hiddenIDs.contains(source.id)
+        if editing {
+            Button {
+                var next = hiddenIDs
+                if hidden { next.remove(source.id) } else { next.insert(source.id) }
+                setHidden(next)
+            } label: {
+                LivePlaylistTile(source: source, switchState: !hidden)
+            }
+            .tileButton()
+            .accessibilityValue(L10n.text(hidden ? "Hidden" : "Shown"))
+        } else {
+            RouteLink { LiveChannelsView(source: source) } label: { LivePlaylistTile(source: source) }
+                .tileButton()
+                .accessibilityIdentifier("live.playlist")
+                .contextMenu {
+                    if let entry = ownSubscription(source) {
+                        Button(role: .destructive) { removing = entry } label: {
+                            Label(L10n.text("Remove Playlist"), systemImage: "trash")
+                        }
+                    }
+                }
+        }
+    }
+
     private func add(_ text: String) {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !typed.isEmpty else { return }
         Task { await store.importSubscription(address: typed) }
     }
 
+    /// Playlists the viewer hid (this device only: nothing is removed), by `LiveSource.id`.
+    @State private var hiddenIDs = Set(UserDefaults.standard.stringArray(forKey: Self.hiddenKey) ?? [])
+    @State private var editing = false
+    @State private var showsHidden = false
+    private static let hiddenKey = "liveHiddenPlaylists"
+    private static let orderKey = "livePlaylistOrder"
+
+    /// The playlists with the ones added since last time first; the rest keep the order they had.
+    private var ordered: [LiveSource] {
+        let all = store.subscription?.lives ?? []
+        let known = UserDefaults.standard.stringArray(forKey: Self.orderKey) ?? []
+        guard !known.isEmpty else { return all }
+        let fresh = all.filter { !known.contains($0.id) }
+        let rest = known.compactMap { id in all.first { $0.id == id } }
+        return fresh + rest
+    }
+    private var shown: [LiveSource] { ordered.filter { editing || showsHidden || !hiddenIDs.contains($0.id) } }
+
+    private func setHidden(_ ids: Set<String>) {
+        hiddenIDs = ids
+        UserDefaults.standard.set(Array(ids), forKey: Self.hiddenKey)
+    }
+    private func remember() { UserDefaults.standard.set(ordered.map(\.id), forKey: Self.orderKey) }
+
+    @ViewBuilder private var topRow: some View {
+        HStack(spacing: 20) {
+            Button { adding = true } label: { Label(L10n.text("Add Live Playlist"), systemImage: "plus") }
+                .livePill()
+                .disabled(store.importing)
+                .accessibilityIdentifier("live.add")
+            Button { editing.toggle() } label: { Label(L10n.text(editing ? "Done" : "Edit"), systemImage: editing ? "checkmark" : "pencil") }
+                .livePill()
+            if editing {
+                Button { setHidden(Set(playlists.map(\.id))) } label: { Text(L10n.text("Hide All")) }.livePill()
+                Button { setHidden([]) } label: { Text(L10n.text("Show All")) }.livePill()
+            }
+            Button { showsHidden.toggle() } label: { Image(systemName: showsHidden ? "eye" : "eye.slash") }
+                .livePill()
+                .accessibilityLabel(L10n.text(showsHidden ? "Hide Hidden Playlists" : "Show Hidden Playlists"))
+            if store.importing { ProgressView() }
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Layout.sectionSpacing) {
-                HStack(spacing: 24) {
-                    Button { adding = true } label: { Label(L10n.text("Add Live Playlist"), systemImage: "plus") }
-                        .disabled(store.importing)
-                        .accessibilityIdentifier("live.add")
-                    if store.importing { ProgressView() }
-                }.tvFocusSection()
+                #if !os(tvOS)
+                topRow
+                #endif
                 if let error = store.importError {
                     Text(error).foregroundStyle(Brand.amber).accessibilityIdentifier("live.error")
                 } else if let notice = store.notice {
@@ -47,17 +113,8 @@ struct LiveTVView: View {
                     VStack(alignment: .leading, spacing: Layout.headerSpacing) {
                         SectionHeader(title: L10n.text("Live Playlists"))
                         LazyVGrid(columns: Layout.cardColumns, spacing: Layout.cardSpacing) {
-                            ForEach(playlists) { source in
-                                RouteLink { LiveChannelsView(source: source) } label: { LivePlaylistTile(source: source) }
-                                    .tileButton()
-                                    .accessibilityIdentifier("live.playlist")
-                                    .contextMenu {
-                                        if let entry = ownSubscription(source) {
-                                            Button(role: .destructive) { removing = entry } label: {
-                                                Label(L10n.text("Remove Playlist"), systemImage: "trash")
-                                            }
-                                        }
-                                    }
+                            ForEach(shown) { source in
+                                playlistTile(source)
                             }
                         }.tvFocusSection()
                     }
@@ -65,6 +122,10 @@ struct LiveTVView: View {
             }.pageContainer()
         }
         .screenBackdrop()
+        #if os(tvOS)
+        .tvTopRow(title: L10n.text("Live TV")) { topRow }
+        #endif
+        .task(id: (store.subscription?.lives ?? []).map(\.id)) { remember() }
         .tabTitle(L10n.text("Live TV"))
         .alert(L10n.text("Add Live Playlist"), isPresented: $adding) {
             TextField("https://…", text: $address).autocorrectionDisabled()
@@ -91,6 +152,8 @@ struct LiveTVView: View {
 struct LivePlaylistTile: View {
     @Environment(\.isFocused) private var isFocused
     let source: LiveSource
+    /// While editing: whether the playlist is shown (green) or hidden (grey, the tile dimmed).
+    var switchState: Bool? = nil
     var body: some View {
         HStack(spacing: 20) {
             Image(systemName: "tv").font(.system(size: 40)).frame(width: 72, height: 72)
@@ -100,8 +163,14 @@ struct LivePlaylistTile: View {
                     .foregroundStyle(isFocused ? Color.black.opacity(0.6) : Color.secondary)
             }
             Spacer(minLength: 0)
+            if let switchState {
+                Capsule().fill(switchState ? Color.green : Color.gray.opacity(0.5)).frame(width: 84, height: 48)
+                    .overlay(alignment: switchState ? .trailing : .leading) { Circle().fill(.white).frame(width: 40, height: 40).padding(4) }
+                    .accessibilityHidden(true)
+            }
         }
         .foregroundStyle(isFocused ? Color.black : Color.primary)
+        .opacity(switchState == false ? 0.55 : 1)
         .padding(20).frame(maxWidth: .infinity, alignment: .leading)
         .background { TileSurface(focused: isFocused, radius: 28) }
         .accessibilityElement(children: .combine)
@@ -143,9 +212,29 @@ struct LiveChannelsView: View {
         visible.filter { (group == nil || $0.group == group) && (query.isEmpty || $0.name.localizedCaseInsensitiveContains(query)) }
     }
 
+    /// The group chips: on Apple TV they sit in the top row, level with the tab's own title.
+    @ViewBuilder private var groupChips: some View {
+        if !channels.isEmpty, groups.count > 1 {
+            ChipRow {
+                HStack(spacing: 12) {
+                    Chip(title: L10n.text("All"), selected: group == nil) { group = nil }
+                    ForEach(groups, id: \.self) { value in
+                        Chip(title: value.isEmpty ? L10n.text("Ungrouped") : value, selected: group == value) { group = value }
+                            .contextMenu {
+                                Button(role: .destructive) { deleting = .group(value) } label: { Label(L10n.text("Delete Group"), systemImage: "trash") }
+                            }
+                    }
+                }
+            }
+        }
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Layout.headerSpacing) {
+                #if !os(tvOS)
+                groupChips.tvFocusSection()
+                #endif
                 if loading && channels.isEmpty { ProgressView(L10n.text("Loading channels…")) }
                 if let error {
                     EmptyResults(symbol: "exclamationmark.triangle", title: L10n.text("Unable to Load Channels"), message: error) {
@@ -163,19 +252,6 @@ struct LiveChannelsView: View {
                     }
                 }
                 if !channels.isEmpty {
-                    if groups.count > 1 {
-                        ChipRow {
-                            HStack(spacing: 12) {
-                                Chip(title: L10n.text("All"), selected: group == nil) { group = nil }
-                                ForEach(groups, id: \.self) { value in
-                                    Chip(title: value.isEmpty ? L10n.text("Ungrouped") : value, selected: group == value) { group = value }
-                                        .contextMenu {
-                                            Button(role: .destructive) { deleting = .group(value) } label: { Label(L10n.text("Delete Group"), systemImage: "trash") }
-                                        }
-                                }
-                            }
-                        }.tvFocusSection()
-                    }
                     Text(L10n.text("Channels: %lld", filtered.count)).font(.callout).foregroundStyle(.secondary)
                         .accessibilityIdentifier("live.count")
                     if !store.liveHidden.isEmpty {
@@ -196,7 +272,9 @@ struct LiveChannelsView: View {
             }.pageContainer()
         }
         .screenBackdrop()
-        #if !os(tvOS)
+        #if os(tvOS)
+        .tvTopRow(title: L10n.text("Live TV")) { groupChips }
+        #else
         .tvSearchEntry(text: $query, prompt: L10n.text("Search channels"), lift: 92)
         #endif
         .task(id: source.id) { store.loadLiveHidden(source: source.id); if !loaded { await load() } }
@@ -483,6 +561,39 @@ struct LiveRail: View {
             case .left: if focus?.hasPrefix("c:") != true, let target = channelTarget { focusChannel(target) }
             default: break
             }
+        }
+    }
+}
+#endif
+
+extension View {
+    @ViewBuilder func livePill() -> some View {
+        #if os(tvOS)
+        glassPill()
+        #else
+        buttonStyle(.bordered)
+        #endif
+    }
+}
+
+#if os(tvOS)
+extension View {
+    /// A row pinned at the top, level with the tab's own title at the left (the title is the system's, so its width is estimated
+    /// from the text) and never over it; it does not move the page's content.
+    func tvTopRow<Bar: View>(title: String, @ViewBuilder _ bar: () -> Bar) -> some View {
+        let clearance = max(230, CGFloat(title.count) * 28 + 150)
+        let row = bar()
+        return safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 0) {
+                Color.clear.frame(width: clearance, height: 1)
+                row
+                Spacer(minLength: 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .focusSection()
+            .padding(.leading, Layout.gutter).padding(.trailing, Layout.gutter).padding(.top, 8).padding(.bottom, 8)
+            .offset(y: -TVSearchEntry.topRowLift)
+            .frame(height: 0, alignment: .top)
         }
     }
 }

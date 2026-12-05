@@ -2429,3 +2429,6 @@
 "Press and hold a source to add it to your own group." = "長按一個來源，可將它加入你自己的分組。";
 "New Group" = "新增分組";
 "Group Name" = "分組名稱";
+"Hide Hidden Playlists" = "不顯示已隱藏的清單";
+"Show Hidden Playlists" = "顯示已隱藏的清單";
+"Shown" = "顯示";

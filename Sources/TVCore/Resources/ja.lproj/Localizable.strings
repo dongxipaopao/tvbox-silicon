@@ -2541,3 +2541,6 @@
 "Press and hold a source to add it to your own group." = "ソースを長押しすると、自分のグループに追加できます。";
 "New Group" = "新規グループ";
 "Group Name" = "グループ名";
+"Hide Hidden Playlists" = "非表示のリストを隠す";
+"Show Hidden Playlists" = "非表示のリストを表示";
+"Shown" = "表示中";

@@ -2433,3 +2433,6 @@
 "Key accepted." = "密钥有效。";
 "Paste from Clipboard" = "从剪贴板粘贴";
 "Assrt did not accept the key (%@)." = "射手网不接受这个密钥（%@）。";
+"Hide Hidden Playlists" = "不显示已隐藏的列表";
+"Show Hidden Playlists" = "显示已隐藏的列表";
+"Shown" = "显示";
