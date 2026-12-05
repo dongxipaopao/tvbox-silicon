@@ -40,6 +40,8 @@ struct PlaybackView: View {
     @State private var showsChannels = false
     #if os(tvOS)
     @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
+    /// The controls' own info (the panel and the tags row, T429) has its own switch, Show Video Tags; Show Video Info is the start badge's.
+    @AppStorage(PlaybackTags.key) private var showsControlInfo = true
     @AppStorage(VideoEnhancement.hdrKey) private var convertsToHDR = false
     @State private var playbackSpeed: Float = 1
     @State private var fillsScreen = false
@@ -169,7 +171,7 @@ struct PlaybackView: View {
             // In the title-safe corner, over the picture and clear of the transport bar; with the transport bar, so
             // the picture is the viewer's again when it goes (#1446).
             Group {
-                if showsPlaybackInfo && session.error == nil && session.showsPicture && transportBar.visible {
+                if showsControlInfo && session.error == nil && session.showsPicture && transportBar.visible {
                     PlaybackInfoPanel(session: session)
                         #if os(tvOS)
                         .padding(.leading, 28).padding(.top, 12)
@@ -2756,8 +2758,8 @@ struct TVPlayerTitleRow: View {
     let channel: Channel
     let session: PlaybackSession
     let transportBar: TransportBarVisibility
-    /// The Show Video Info switch rules the tags too (T415): off, no tags; on, they come and go with the bar.
-    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
+    /// Show Video Tags rules the tags (T415, T429): off, no tags; on, they come and go with the bar.
+    @AppStorage(PlaybackTags.key) private var showsPlaybackInfo = true
 
     var body: some View {
         let shows = transportBar.visible && session.showsPicture && session.error == nil
