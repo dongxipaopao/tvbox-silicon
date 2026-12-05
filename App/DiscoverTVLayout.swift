@@ -372,8 +372,25 @@ struct DiscoverTVNativeShelf: UIViewControllerRepresentable {
         private var baseDetail = ""
 
         /// The Douban/IMDb line, appended to the caption when the scores arrive after the card showed.
+        /// The rating sources' names in their colours (Douban green, IMDb yellow, TMDB blue), the rest as set.
+        private func paintSources() {
+            guard let text = detail.text, !text.isEmpty else { return }
+            let result = NSMutableAttributedString(string: text, attributes: [.foregroundColor: detail.textColor ?? UIColor(white: 1, alpha: 0.55), .font: detail.font as Any])
+            let sources: [(String, UIColor)] = [(L10n.text("Douban"), UIColor(red: 0.16, green: 0.69, blue: 0.42, alpha: 1)), ("豆瓣", UIColor(red: 0.16, green: 0.69, blue: 0.42, alpha: 1)),
+                                                ("IMDb", UIColor(red: 0.96, green: 0.77, blue: 0.19, alpha: 1)), ("TMDB", UIColor(red: 0.0, green: 0.71, blue: 0.89, alpha: 1))]
+            for (word, color) in sources where !word.isEmpty {
+                var from = text.startIndex
+                while let found = text.range(of: word, range: from..<text.endIndex) {
+                    result.addAttribute(.foregroundColor, value: color, range: NSRange(found, in: text))
+                    from = found.upperBound
+                }
+            }
+            detail.attributedText = result
+        }
+
         func applyBadges(_ line: String) {
             detail.text = baseDetail.isEmpty ? line : baseDetail + "  " + line
+            paintSources()
             accessibilityLabel = [title.text ?? "", detail.text ?? ""].filter { !$0.isEmpty }.joined(separator: "、")
         }
 
@@ -385,6 +402,7 @@ struct DiscoverTVNativeShelf: UIViewControllerRepresentable {
             title.text = entry.title
             detail.text = entry.detail
             detail.textColor = entry.highlight ? UIColor(Brand.accent) : UIColor(white: 1, alpha: 0.55)
+            paintSources()
             posterHeight.constant = size.height
             let url = entry.image
             guard url != self.url || size != self.size || poster.image == nil else { return }

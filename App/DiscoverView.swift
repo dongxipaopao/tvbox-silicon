@@ -1887,6 +1887,17 @@ private extension DoubanCatalog.Item {
         [year.map(String.init), rating.map { L10n.text("Douban") + " " + $0.formatted(.number.precision(.fractionLength(1))) }]
             .compactMap { $0 }.joined(separator: " · ")
     }
+
+    /// The caption with the source's name in its colour (Douban green) and the rest in `secondary`, as the tile ratings under other covers.
+    func captionText(secondary: Color) -> Text {
+        var text = Text(year.map(String.init) ?? "").foregroundStyle(secondary)
+        if let rating {
+            if year != nil { text = text + Text(" · ").foregroundStyle(secondary) }
+            text = text + Text(L10n.text("Douban")).foregroundStyle(Color(red: 0.16, green: 0.69, blue: 0.42))
+                + Text(" " + rating.formatted(.number.precision(.fractionLength(1)))).foregroundStyle(secondary)
+        }
+        return text
+    }
 }
 
 /// A Douban title as Discover draws its covers, with the year and Douban's score under it.
@@ -1898,7 +1909,7 @@ private struct DoubanTile: View {
             PosterImage(url: item.cover).frame(width: DiscoverLayout.posterWidth, height: DiscoverLayout.posterWidth * 1.5)
             VStack(spacing: 0) {
                 Text(item.title).font(.system(size: DiscoverLayout.caption))
-                Text(item.caption.isEmpty ? " " : item.caption).font(.system(size: DiscoverLayout.secondary, weight: .medium)).foregroundStyle(.white.opacity(0.5))
+                (item.caption.isEmpty ? Text(" ") : item.captionText(secondary: .white.opacity(0.5))).font(.system(size: DiscoverLayout.secondary, weight: .medium))
             }.lineLimit(1).cardCaption()
         }.frame(width: DiscoverLayout.posterWidth)
         #else
@@ -1909,8 +1920,8 @@ private struct DoubanTile: View {
                 .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.primary.opacity(0.1), lineWidth: 0.5) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).font(.system(size: DiscoverLayout.caption)).lineLimit(1)
-                Text(item.caption).lineLimit(1)
-                    .font(.system(size: DiscoverLayout.secondary, design: .rounded)).foregroundStyle(.primary.opacity(0.56))
+                item.captionText(secondary: .primary.opacity(0.56)).lineLimit(1)
+                    .font(.system(size: DiscoverLayout.secondary, design: .rounded))
             }.frame(maxWidth: .infinity, alignment: .leading).frame(height: DiscoverLayout.captionHeight)
         }
         .accessibilityElement(children: .combine)
