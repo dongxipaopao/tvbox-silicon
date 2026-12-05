@@ -50,20 +50,37 @@ struct MusicView: View {
         #endif
     }
 
+    #if os(tvOS)
+    private var musicTopLift: CGFloat { TVSearchEntry.topRowLift }
+    /// The top row's left side: clear of the sidebar's own "Music" label, the Now Playing pill follows it, never over it.
+    private var musicTopLeading: AnyView? {
+        let search = store.musicSearch
+        let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return AnyView(HStack(spacing: 0) {
+            Color.clear.frame(width: 230, height: 1)
+            if typed.isEmpty || typed == search.query { MusicNowPlayingButton().frame(maxWidth: 760, alignment: .leading) }
+        })
+    }
+    /// Music Settings as an icon, before the magnifier: at the bottom of the page it was hard to find.
+    private var musicTopTrailing: AnyView? {
+        AnyView(Button { showsSettings = true } label: { Image(systemName: "gearshape") }
+            .glassPill()
+            .accessibilityLabel(L10n.text("Music Settings")))
+    }
+    #else
+    private var musicTopLift: CGFloat { 0 }
+    private var musicTopLeading: AnyView? { nil }
+    private var musicTopTrailing: AnyView? { nil }
+    #endif
+
     var body: some View {
         let search = store.musicSearch
         ScrollView {
             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
                 #if os(tvOS)
                 let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                // Now Playing and the magnifier share the first row. It scrolls with the page, so it never sits over a shelf,
-                // and Up from the first shelf reaches it.
-                HStack(alignment: .top, spacing: 0) {
-                    if typed.isEmpty || typed == search.query { MusicNowPlayingButton() }
-                    Spacer(minLength: 0)
-                    // The magnifier is the fixed one at the page's top right (`tvSearchEntry`), not part of this row.
-                }
-                .focusSection()
+                // Now Playing, Music Settings and the magnifier sit in the fixed top row (`tvSearchEntry` below), level with
+                // the sidebar's "Music" label, so nothing here but the search results' own button.
                 if !typed.isEmpty, typed != search.query {
                     SearchQueryButton(query: typed) { if !openLinkedPlaylist(typed) { search.search(typed, immediately: true) } }
                         .padding(.bottom, 12)
@@ -84,7 +101,8 @@ struct MusicView: View {
         .defaultFocus($musicFocus, "music.firstCover")
         #endif
         .screenBackdrop()
-        .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), external: searchExternal) {
+        .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), leading: musicTopLeading, trailing: musicTopTrailing,
+                       lift: musicTopLift, external: searchExternal) {
             guard !openLinkedPlaylist(query) else { return }
             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()

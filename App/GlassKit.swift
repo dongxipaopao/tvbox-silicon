@@ -27,9 +27,9 @@ extension View {
     /// Apple TV opens the page on its content, with a magnifier at the top right: only pressing it opens the keyboard
     /// (the system search line sat over the keyboard row and pushed the page down). Elsewhere it is `catalogSearchable`.
     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
-    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, onSubmit: @escaping () -> Void = {}) -> some View {
+    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, onSubmit: @escaping () -> Void = {}) -> some View {
         #if os(tvOS)
-        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, lift: lift, external: external, onSubmit: onSubmit)) }
+        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, onSubmit: onSubmit)) }
         #else
         catalogSearchable(text: text, prompt: prompt)
         #endif
@@ -771,6 +771,8 @@ struct TVSearchEntry: ViewModifier {
     let prompt: String
     /// What sits at the top left, on the magnifier's row (a source page's name).
     var leading: AnyView? = nil
+    /// Buttons just before the magnifier, in the same row (Music's settings).
+    var trailing: AnyView? = nil
     /// Lifts the magnifier into the row of the back button (Music's page), so the content starts right under that row.
     var lift: CGFloat = 0
     /// How far up the back button's row is from the bar's usual place: the magnifier shares that row, so there is no empty band
@@ -796,6 +798,7 @@ struct TVSearchEntry: ViewModifier {
                 HStack(spacing: 0) {
                     if let leading { leading.padding(.leading, Layout.gutter) }
                     Spacer(minLength: 0)
+                    if let trailing { trailing.padding(.trailing, 20) }
                     Button { entering = true } label: { Image(systemName: "magnifyingglass") }
                         .glassPill()
                         .accessibilityLabel(prompt)
