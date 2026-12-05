@@ -1,0 +1,95 @@
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+index 74717ba3..eaa01216 100644
+--- a/App/LiveTVView.swift
++++ b/App/LiveTVView.swift
+@@ -7,6 +7,7 @@ struct LiveTVView: View {
+     @Environment(Store.self) private var store
+     @State private var adding = false
+     @State private var address = ""
++    @State private var listName = ""
+     @State private var removing: SubscriptionEntry?
+ 
+     private var playlists: [LiveSource] { store.subscription?.lives ?? [] }
+@@ -28,12 +29,12 @@ struct LiveTVView: View {
+                 if hidden { next.remove(source.id) } else { next.insert(source.id) }
+                 setHidden(next)
+             } label: {
+-                LivePlaylistTile(source: source, switchState: !hidden)
++                LivePlaylistTile(source: source, title: title(source), switchState: !hidden)
+             }
+             .tileButton()
+             .accessibilityValue(L10n.text(hidden ? "Hidden" : "Shown"))
+         } else {
+-            RouteLink { LiveChannelsView(source: source) } label: { LivePlaylistTile(source: source) }
++            RouteLink { LiveChannelsView(source: source) } label: { LivePlaylistTile(source: source, title: title(source)) }
+                 .tileButton()
+                 .accessibilityIdentifier("live.playlist")
+                 .contextMenu {
+@@ -46,10 +47,19 @@ struct LiveTVView: View {
+         }
+     }
+ 
+-    private func add(_ text: String) {
++    private func add(_ text: String, name: String = "") {
+         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+         guard !typed.isEmpty else { return }
+-        Task { await store.importSubscription(address: typed) }
++        Task { await store.importSubscription(address: typed, name: name) }
++    }
++
++    /// The name typed when the playlist was added, if it was added as a subscription of its own; otherwise the playlist's own.
++    private func title(_ source: LiveSource) -> String {
++        if let entry = ownSubscription(source) {
++            let typed = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
++            if !typed.isEmpty { return typed }
++        }
++        return source.name
+     }
+ 
+     /// Playlists the viewer hid (this device only: nothing is removed), by `LiveSource.id`.
+@@ -129,8 +139,9 @@ struct LiveTVView: View {
+         .tabTitle(L10n.text("Live TV"))
+         .alert(L10n.text("Add Live Playlist"), isPresented: $adding) {
+             TextField("https://…", text: $address).autocorrectionDisabled()
+-            Button(L10n.text("Cancel"), role: .cancel) { address = "" }
+-            Button(L10n.text("Add")) { add(address); address = "" }
++            TextField(L10n.text("Name (optional)"), text: $listName)
++            Button(L10n.text("Cancel"), role: .cancel) { address = ""; listName = "" }
++            Button(L10n.text("Add")) { add(address, name: listName); address = ""; listName = "" }
+         } message: {
+             Text(L10n.text("The address of an M3U or TXT live playlist, or of a TVBox subscription that lists live playlists."))
+         }
+@@ -152,13 +163,14 @@ struct LiveTVView: View {
+ struct LivePlaylistTile: View {
+     @Environment(\.isFocused) private var isFocused
+     let source: LiveSource
++    var title: String? = nil
+     /// While editing: whether the playlist is shown (green) or hidden (grey, the tile dimmed).
+     var switchState: Bool? = nil
+     var body: some View {
+         HStack(spacing: 20) {
+             Image(systemName: "tv").font(.system(size: 40)).frame(width: 72, height: 72)
+             VStack(alignment: .leading, spacing: 4) {
+-                Text(source.name).font(.headline).lineLimit(1)
++                Text(title ?? source.name).font(.headline).lineLimit(1)
+                 Text(source.url.host() ?? source.url.lastPathComponent).font(.subheadline).lineLimit(1)
+                     .foregroundStyle(isFocused ? Color.black.opacity(0.6) : Color.secondary)
+             }
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 930cbed0..6627709e 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2436,3 +2436,4 @@
+ "Hide Hidden Playlists" = "不显示已隐藏的列表";
+ "Show Hidden Playlists" = "显示已隐藏的列表";
+ "Shown" = "显示";
++"The address of an M3U or TXT live playlist, or of a TVBox subscription that lists live playlists." = "输入 M3U 或 TXT 直播列表的地址，或包含直播列表的 TVBox 订阅地址。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 2593f9d9..1c99f0aa 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2432,3 +2432,4 @@
+ "Hide Hidden Playlists" = "不顯示已隱藏的清單";
+ "Show Hidden Playlists" = "顯示已隱藏的清單";
+ "Shown" = "顯示";
++"The address of an M3U or TXT live playlist, or of a TVBox subscription that lists live playlists." = "輸入 M3U 或 TXT 直播清單的位址，或包含直播清單的 TVBox 訂閱位址。";
