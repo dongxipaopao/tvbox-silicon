@@ -2509,3 +2509,5 @@
 "Channel can't play, trying the next one" = "このチャンネルは再生できません。次を試しています";
 "No channel plays right now. Pick another from the list." = "いま再生できるチャンネルがありません。リストから選んでください。";
 "%@ can't play, trying the next channel" = "%@ は再生できません。次のチャンネルを試しています";
+"Hide Promotional Posts" = "宣伝の投稿を隠す";
+"Show Promotional Posts" = "宣伝の投稿を表示";

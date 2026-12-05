@@ -2397,3 +2397,5 @@
 "Channel can't play, trying the next one" = "这个频道播放不了，正在换下一个";
 "No channel plays right now. Pick another from the list." = "暂时没有能播放的频道，请从列表里选一个。";
 "%@ can't play, trying the next channel" = "%@ 播放不了，正在换下一个频道";
+"Hide Promotional Posts" = "隐藏推广帖";
+"Show Promotional Posts" = "显示推广帖";

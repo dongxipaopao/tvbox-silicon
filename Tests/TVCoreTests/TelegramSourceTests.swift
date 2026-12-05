@@ -85,3 +85,26 @@ private let telegramPreview = """
 <time datetime="2026-11-21T08:30:00+00:00" class="time">08:30</time>
 </div></div>
 """
+
+@Test func telegramWebMirrorAddressNamesItsChannelAndHost() {
+    let mirror = URL(string: "https://tg.gendago.cc/s/RMDJ33")!
+    #expect(TelegramSource.channel(mirror) == "RMDJ33")
+    #expect(TelegramSource.origin(of: mirror) == "tg.gendago.cc")
+    // Only the preview's own address shape counts for a host that is not Telegram's.
+    #expect(TelegramSource.channel(URL(string: "https://tg.gendago.cc/RMDJ33")!) == nil)
+    #expect(TelegramSource.channel(URL(string: "http://tg.gendago.cc/s/RMDJ33")!) == nil)
+    let site = TelegramSource.subscription("RMDJ33", origin: mirror).sites[0]
+    #expect(TelegramSource.host(of: site) == "tg.gendago.cc")
+    let official = TelegramSource.subscription("RMDJ33", origin: URL(string: "https://t.me/RMDJ33")!).sites[0]
+    #expect(TelegramSource.host(of: official) == "t.me")
+}
+
+@Test func telegramPromotionPostsAreRecognised() {
+    func post(_ text: String, video: String? = nil, links: [TelegramSource.Link] = []) -> TelegramSource.Post {
+        TelegramSource.Post(id: 1, title: text, text: text, poster: nil, date: "", video: video, links: links)
+    }
+    #expect(TelegramSource.isPromo(post("广告位招租 联系 @someone")))
+    #expect(TelegramSource.isPromo(post("加入我们 https://example.com/join")))
+    #expect(!TelegramSource.isPromo(post("第1集 https://example.com/x", video: "https://v.example/1.mp4")))
+    #expect(!TelegramSource.isPromo(post("某某剧 全集", links: [.init(name: "1-10", url: "https://t.me/RMDJ33/5?comment=1")])))
+}

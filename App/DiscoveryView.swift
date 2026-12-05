@@ -1248,6 +1248,7 @@ struct RecommendationsView: View {
                 .accessibilityIdentifier("recommendations.switch")
         }
         HideSourceButton(site: candidate, origin: config.origin)
+        if candidate.isTelegram { TelegramHidePromoButton() }
         Button {
             leave {
                 let route = Route { AnyView(SiteView(site: candidate, origin: config.origin, jarURL: config.spiderURL)) }
@@ -1618,5 +1619,17 @@ struct SourceLabel {
             .filter { !$0.isEmpty }
         self.parts = parts.isEmpty ? [name] : parts
         title = self.parts.joined(separator: " · ")
+    }
+}
+
+
+/// A Telegram source's menu entry that folds advertising and promotion posts out of its list (applies the next time the list loads).
+private struct TelegramHidePromoButton: View {
+    @AppStorage(TelegramSource.hidePromoKey) private var hidden = false
+    var body: some View {
+        Button { hidden.toggle() } label: {
+            Label(L10n.text(hidden ? "Show Promotional Posts" : "Hide Promotional Posts"), systemImage: hidden ? "eye" : "eye.slash")
+        }
+        .accessibilityIdentifier("telegram.hidePromo")
     }
 }
