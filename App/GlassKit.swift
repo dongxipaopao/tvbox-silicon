@@ -764,6 +764,30 @@ struct SearchQueryButton: View {
     }
 }
 
+/// Whether the page's top row has scrolled out of view, for a button that shares its row but sits outside the modifier.
+struct TVTopRowScrolledKey: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+/// Watches the page's vertical scroll. A row of chips scrolling sideways inside the page reports nothing.
+struct TVTopRowScroll: ViewModifier {
+    @Binding var scrolled: Bool
+    private enum Reading { case top, down, sideways }
+    @ViewBuilder func body(content: Content) -> some View {
+        if #available(tvOS 18, *) {
+            content.onScrollGeometryChange(for: Reading.self) { geometry in
+                if geometry.contentSize.height <= geometry.containerSize.height + 1 { return .sideways }
+                return geometry.contentOffset.y + geometry.contentInsets.top > 60 ? .down : .top
+            } action: { _, reading in
+                if reading != .sideways { scrolled = reading == .down }
+            }
+        } else {
+            content
+        }
+    }
+}
+
 /// A magnifier pinned at the page's top right, as a focus section so pressing up from anywhere on the page reaches it.
 /// It opens the system search keyboard full screen, over the page: Back closes it, and so does a submitted search.
 struct TVSearchEntry: ViewModifier {
@@ -783,6 +807,8 @@ struct TVSearchEntry: ViewModifier {
     var external: Binding<Bool>? = nil
     let onSubmit: () -> Void
     @State private var entering = false
+    /// The page has scrolled down: the top row has left the screen with its content and is out of reach (T418).
+    @State private var scrolled = false
 
     func body(content: Content) -> some View {
         if let external {
@@ -794,6 +820,8 @@ struct TVSearchEntry: ViewModifier {
 
     private func bar(_ content: Content) -> some View {
         content
+            .modifier(TVTopRowScroll(scrolled: $scrolled))
+            .preference(key: TVTopRowScrolledKey.self, value: scrolled)
             .safeAreaInset(edge: .top, spacing: 0) {
                 HStack(spacing: 0) {
                     if let leading { leading.padding(.leading, Layout.gutter) }
@@ -809,6 +837,9 @@ struct TVSearchEntry: ViewModifier {
                 .padding(.trailing, Layout.gutter).padding(.top, 8).padding(.bottom, 8)
                 .offset(y: -lift)
                 .frame(height: lift > 0 ? 0 : nil, alignment: .top)
+                // Locked to the first row: it goes up with the content, as the user asked of every magnifier.
+                .opacity(scrolled ? 0 : 1).disabled(scrolled)
+                .animation(.easeOut(duration: 0.2), value: scrolled)
             }
             .fullScreenCover(isPresented: $entering) { keyboard(dismiss: { entering = false }) }
     }

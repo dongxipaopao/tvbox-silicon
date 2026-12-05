@@ -58,7 +58,7 @@ struct MusicView: View {
         let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         return AnyView(HStack(spacing: 0) {
             Color.clear.frame(width: 230, height: 1)
-            if typed.isEmpty || typed == search.query { MusicNowPlayingButton().frame(maxWidth: 760, alignment: .leading) }
+            if typed.isEmpty || typed == search.query { MusicNowPlayingButton(inTopRow: true).frame(maxWidth: 760, alignment: .leading) }
         })
     }
     /// Music Settings as an icon, before the magnifier: at the bottom of the page it was hard to find.
@@ -94,6 +94,9 @@ struct MusicView: View {
             }
             .glassRowInsets()
             .pageContainer()
+            #if os(tvOS)
+            .padding(.top, 28) // clear of the lifted top row; the filter rows sat right under it
+            #endif
             .tvFocusSection()
         }
         #if os(tvOS)

@@ -6,6 +6,8 @@ import TVCore
 /// remote reaches it in a move from the results, and it opens the full-screen player.
 struct MusicNowPlayingButton: View {
     @Environment(Store.self) private var store
+    /// In the fixed top row, level with its neighbours: the room under the pill is for the other pages (T418).
+    var inTopRow = false
     var body: some View {
         let music = store.music
         if let track = music.track {
@@ -21,7 +23,7 @@ struct MusicNowPlayingButton: View {
             }
             .glassPill()
             .accessibilityLabel(Text(L10n.text("Now Playing") + ", " + track.title))
-            .padding(.bottom, 16)
+            .padding(.bottom, inTopRow ? 0 : 16)
         }
     }
 }

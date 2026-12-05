@@ -2133,6 +2133,7 @@ struct DiscoverView: View {
         }
     }
 
+    @State private var rowScrolled = false
     private var isSite: Bool { if case .site = content { return true } else { return false } }
 
     private var menuLabel: some View {
@@ -2145,6 +2146,7 @@ struct DiscoverView: View {
     var body: some View {
         page
             #if os(tvOS)
+            .onPreferenceChange(TVTopRowScrolledKey.self) { rowScrolled = $0 }
             .overlay(alignment: .topLeading) {
                 // TMDB's own page draws this button in its first row, beside the magnifier.
                 if content != .library {
@@ -2155,6 +2157,7 @@ struct DiscoverView: View {
                     .accessibilityValue(title)
                     .accessibilityIdentifier("discover.source")
                     // A source's page lifts its magnifier into the back pill's row (T416): this button takes the same row.
+                    .opacity(isSite && rowScrolled ? 0 : 1).disabled(isSite && rowScrolled)
                     .padding(.top, isSite ? 8 : 50).padding(.leading, 340)
                     // The section is only as wide as the button: a full-width one lay over the page's magnifier at the right
                     // end and Right from this button never reached it (T417).
