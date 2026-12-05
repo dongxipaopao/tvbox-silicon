@@ -1,0 +1,28 @@
+diff --git a/App/SettingsView.swift b/App/SettingsView.swift
+index a3383a13..6f71af4b 100644
+--- a/App/SettingsView.swift
++++ b/App/SettingsView.swift
+@@ -340,8 +340,6 @@ struct LXSourcePage: View {
+ private enum FormMetrics {
+     #if os(macOS)
+     static let icon: CGFloat = 22, symbol: CGFloat = 11, hero: CGFloat = 52
+-    #elseif os(tvOS)
+-    static let icon: CGFloat = 46, symbol: CGFloat = 24, hero: CGFloat = 64
+     #else
+     static let icon: CGFloat = 30, symbol: CGFloat = 14, hero: CGFloat = 64
+     #endif
+@@ -2624,7 +2622,13 @@ struct TVSettingsRowLabel<Accessory: View>: View {
+     @ViewBuilder var accessory: Accessory
+     var body: some View {
+         HStack(spacing: 18) {
+-            if let symbol { SettingsIcon(symbol: symbol, tint: tint) }
++            if let symbol {
++                Image(systemName: symbol)
++                    .font(.system(size: 24, weight: .semibold)).foregroundStyle(.white)
++                    .frame(width: 46, height: 46)
++                    .background(tint.gradient, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
++                    .accessibilityHidden(true)
++            }
+             VStack(alignment: .leading, spacing: 2) {
+                 Text(title).font(.system(size: 29, weight: .medium)).lineLimit(1)
+                 if let detail { Text(detail).font(.system(size: 22)).foregroundStyle(.secondary).lineLimit(1) }
