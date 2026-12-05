@@ -65,8 +65,9 @@ struct PlaybackStartBadge: View {
         }
         .lineLimit(1).fixedSize()
         .foregroundStyle(.white)
+        .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
         .padding(.horizontal, Metrics.padX).padding(.vertical, Metrics.padY)
-        .glassSurface(.regular, in: RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous))
+        .modifier(ClearGlass(shape: RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)))
         .overlay(RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous).strokeBorder(.white.opacity(0.3), lineWidth: 1))
         .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
         .padding(.leading, Metrics.outerX).padding(.top, Metrics.outerY)
@@ -92,6 +93,18 @@ struct PlaybackStartBadge: View {
         static let big: CGFloat = 15, chip: CGFloat = 9, small: CGFloat = 10, gap: CGFloat = 9, line: CGFloat = 1, chipGap: CGFloat = 5, chipPad: CGFloat = 5
         static let padX: CGFloat = 11, padY: CGFloat = 6, corner: CGFloat = 12, outerX: CGFloat = 12, outerY: CGFloat = 8
         #endif
+    }
+}
+
+/// The clear Liquid Glass variant where the system draws it; elsewhere a light material, thinner than before.
+private struct ClearGlass: ViewModifier {
+    let shape: RoundedRectangle
+    func body(content: Content) -> some View {
+        if #available(iOS 26, tvOS 26, *), LiquidGlassSupport.current {
+            content.glassEffect(.clear, in: shape)
+        } else {
+            content.background(.ultraThinMaterial.opacity(0.55), in: shape)
+        }
     }
 }
 #endif
