@@ -949,7 +949,6 @@ struct MusicExtensionsSection: View {
     @Environment(Store.self) private var store
     @State private var model = MusicExtensionsModel()
     @State private var address = ""
-    @State private var receiving = false
     @AppStorage(MusicImmersive.key) private var immersive = false
     @AppStorage(MusicMergeSections.key) private var mergesSimilar = false
     var body: some View {
@@ -960,8 +959,7 @@ struct MusicExtensionsSection: View {
                 TVSettingsToggle(title: item.name, detail: MusicExtensionsModel.detail(item), isOn: model.enabled(item))
                 TVSettingsAction(title: L10n.text("Remove “%@”", item.name), destructive: true) { model.remove(item) }
             }
-            // Apple TV has no files to pick: extensions come from an address or from a phone on the same network.
-            TVSettingsAction(title: L10n.text("Add from Phone")) { receiving = true }
+            // Apple TV has no files to pick: extensions come from an address.
             TVSettingsField(title: L10n.text("Add from Address"), text: $address)
                 .disabled(model.busy)
                 .onChange(of: address) { _, text in
@@ -971,7 +969,6 @@ struct MusicExtensionsSection: View {
                 }
         }
         .onAppear { model.changed = { [store] in Task { await store.musicBrowse.reload(.ext) } } }
-        .fullScreenCover(isPresented: $receiving) { MusicExtensionReceiveScreen(model: model) }
     }
 }
 #else
