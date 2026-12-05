@@ -388,38 +388,40 @@ private struct RailRowStyle: ButtonStyle {
     }
 }
 
-/// A name in the lists: it shows `width` points and, while focused and longer than that, scrolls to its end and back.
+/// A name in the lists: it shows `width` points from its start, and only while focused and longer than that it scrolls to
+/// its end and back. The position is worked out from the time since focus, never left to a repeating animation: one
+/// that was cancelled by moving focus away kept the name where it stopped (T423).
 private struct RailLabel: View {
     let text: String
     let width: CGFloat
     var playing = false
     @Environment(\.isFocused) private var focused
     @State private var full: CGFloat = 0
-    @State private var offset: CGFloat = 0
-    @State private var run = 0
+    @State private var since: Date?
     private var window: CGFloat { width - (playing ? 36 : 0) }
+    private var overflow: CGFloat { max(0, full - window) }
     var body: some View {
         HStack(spacing: 8) {
-            Text(text).lineLimit(1).fixedSize()
-                .background(GeometryReader { box in Color.clear.onAppear { full = box.size.width }.onChange(of: box.size.width) { _, new in full = new } })
-                .offset(x: offset).frame(width: window, alignment: .leading).clipped()
+            TimelineView(.animation(paused: !(focused && overflow > 0))) { context in
+                Text(text).lineLimit(1).fixedSize()
+                    .background(GeometryReader { box in Color.clear.onAppear { full = box.size.width }.onChange(of: box.size.width) { _, new in full = new } })
+                    .offset(x: focused && overflow > 0 ? -overflow * Self.progress(since.map { context.date.timeIntervalSince($0) } ?? 0, overflow: overflow) : 0)
+                    .frame(width: window, alignment: .leading).clipped()
+            }
             if playing { Image(systemName: "play.fill") }
         }
         .frame(width: width, alignment: .leading)
-        .onChange(of: focused) { _, now in restart(now) }
-        .onChange(of: full) { _, _ in restart(focused) }
+        .onChange(of: focused, initial: true) { _, now in since = now ? Date() : nil }
     }
-    private func restart(_ on: Bool) {
-        run += 1
-        let token = run, overflow = max(0, full - window)
-        var reset = Transaction(animation: nil)
-        reset.disablesAnimations = true
-        withTransaction(reset) { offset = 0 }
-        guard on, overflow > 0 else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            guard token == run else { return }
-            withAnimation(.linear(duration: Double(overflow) / 45).delay(0.8).repeatForever(autoreverses: true)) { offset = -overflow }
-        }
+    /// 0 to 1 and back: a pause at each end, 45 points a second between them.
+    private static func progress(_ seconds: Double, overflow: CGFloat) -> CGFloat {
+        let pause = 0.8, travel = Double(overflow) / 45
+        let period = 2 * (pause + travel)
+        let u = seconds.truncatingRemainder(dividingBy: period)
+        if u < pause { return 0 }
+        if u < pause + travel { return CGFloat((u - pause) / travel) }
+        if u < 2 * pause + travel { return 1 }
+        return CGFloat(1 - (u - 2 * pause - travel) / travel)
     }
 }
 
