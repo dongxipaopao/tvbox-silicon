@@ -1,0 +1,136 @@
+diff --git a/App/MusicMacBrowse.swift b/App/MusicMacBrowse.swift
+index 485d8734..4dd62934 100644
+--- a/App/MusicMacBrowse.swift
++++ b/App/MusicMacBrowse.swift
+@@ -62,6 +62,49 @@ struct MusicTopResults: View {
+ 
+ /// Immersive Display (Music Extensions settings): the extensions' playlists as one wall of covers, with no shelf titles.
+ enum MusicImmersive { static let key = "music.immersiveExtensions" }
++
++/// The Shuffle button's seed for the Immersive Display wall (T420): 0 keeps the extensions' own order; each press draws a
++/// new seed, so every press is a new order. Kept for the session only.
++@MainActor @Observable final class MusicWallShuffle {
++    static let shared = MusicWallShuffle()
++    private(set) var seed: UInt64 = 0
++    func reshuffle() {
++        var next = UInt64.random(in: 1...UInt64.max)
++        if next == seed { next &+= 1 }
++        seed = next
++    }
++    func ordered(_ items: [MusicCollection]) -> [MusicCollection] {
++        guard seed != 0 else { return items }
++        var generator = SplitMix(state: seed)
++        return items.shuffled(using: &generator)
++    }
++    private struct SplitMix: RandomNumberGenerator {
++        var state: UInt64
++        mutating func next() -> UInt64 {
++            state &+= 0x9E3779B97F4A7C15
++            var z = state
++            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
++            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
++            return z ^ (z >> 31)
++        }
++    }
++}
++
++/// Shuffle for the wall: shown only while Immersive Display is on and an extension has playlists to show.
++struct MusicWallShuffleButton: View {
++    @AppStorage(MusicImmersive.key) private var immersive = false
++    @Environment(Store.self) private var store
++    var body: some View {
++        if immersive, store.musicBrowse.sections.contains(where: { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) }) {
++            Button { MusicWallShuffle.shared.reshuffle() } label: { Image(systemName: "shuffle") }
++                #if os(tvOS)
++                .glassPill()
++                #endif
++                .accessibilityLabel(L10n.text("Shuffle Extension Playlists"))
++                .accessibilityIdentifier("music.wallShuffle")
++        }
++    }
++}
+ /// Merge Similar Sections (Music Extensions settings): the extensions' shelves of one kind (recommended, new songs, charts) as one.
+ enum MusicMergeSections { static let key = "music.mergeSimilarSections" }
+ 
+@@ -175,6 +218,7 @@ struct MusicBrowseShelves: View {
+     #endif
+     @AppStorage(MusicImmersive.key) private var immersive = false
+     @AppStorage(MusicMergeSections.key) private var mergesSimilar = false
++    private var shuffle: MusicWallShuffle { MusicWallShuffle.shared }
+ 
+     /// The sections as the two switches in Music Extensions settings shape them. With both on, Immersive Display wins on
+     /// titles (there are none) and takes the merged shelves' order and lists.
+@@ -187,7 +231,7 @@ struct MusicBrowseShelves: View {
+     /// its words, no shelf titles.
+     @ViewBuilder private var immersiveGrid: some View {
+         if immersiveOn {
+-            let items = MusicBrowse.flatten(sections.filter { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) })
++            let items = shuffle.ordered(MusicBrowse.flatten(sections.filter { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) }))
+             #if os(tvOS)
+             MusicImmersiveGrid(items: items, minimum: WatchNowTVCover.musicSide, spacing: DiscoverLayout.spacing, rowSpacing: 30, fixedColumns: 5) { index, collection, side in
+                 let first = index == 0 && shown.isEmpty && importedPlaylists.isEmpty
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index b23f34f6..a2c6772e 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -63,9 +63,13 @@ struct MusicView: View {
+     }
+     /// Music Settings as an icon, before the magnifier: at the bottom of the page it was hard to find.
+     private var musicTopTrailing: AnyView? {
+-        AnyView(Button { showsSettings = true } label: { Image(systemName: "gearshape") }
+-            .glassPill()
+-            .accessibilityLabel(L10n.text("Music Settings")))
++        AnyView(HStack(spacing: 20) {
++            // After Music Settings, the same size and row; only while Immersive Display is on (T420).
++            Button { showsSettings = true } label: { Image(systemName: "gearshape") }
++                .glassPill()
++                .accessibilityLabel(L10n.text("Music Settings"))
++            MusicWallShuffleButton()
++        })
+     }
+     #else
+     private var musicTopLift: CGFloat { 0 }
+@@ -184,6 +188,7 @@ struct MusicView: View {
+         .tabTitle(L10n.text("Music"))
+         #if !os(tvOS)
+         .toolbar {
++            MusicWallShuffleButton()
+             Button { showsSettings = true } label: { Image(systemName: "slider.horizontal.3") }
+                 .accessibilityLabel(L10n.text("Music Settings"))
+         }
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 5a0b59e6..ff6a45a5 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2439,3 +2439,4 @@
+ "Couldn't load the UP主 list. Try again." = "Couldn't load the UP主 list. Try again.";
+ "This video can't play. Press Up or Down for another." = "This video can't play. Press Up or Down for another.";
+ "%@ can't play, trying the next video" = "%@ can't play, trying the next video";
++"Shuffle Extension Playlists" = "Shuffle Extension Playlists";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 4b50d6e5..d873cbfc 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2547,3 +2547,4 @@
+ "Couldn't load the UP主 list. Try again." = "UP主の一覧を読み込めませんでした。もう一度お試しください。";
+ "This video can't play. Press Up or Down for another." = "この動画は再生できません。上下キーで別の動画へ。";
+ "%@ can't play, trying the next video" = "%@ は再生できません。次の動画を試します";
++"Shuffle Extension Playlists" = "拡張プレイリストをシャッフル";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index db866fc1..a087fa31 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2440,3 +2440,4 @@
+ "Couldn't load the UP主 list. Try again." = "UP主列表加载失败，点此重试。";
+ "This video can't play. Press Up or Down for another." = "这个视频暂时播放不了，按上下键换一个。";
+ "%@ can't play, trying the next video" = "%@ 播放不了，正在试下一个视频";
++"Shuffle Extension Playlists" = "扩展歌单随机打乱";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 589988b9..9d3cc8f7 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2436,3 +2436,4 @@
+ "Couldn't load the UP主 list. Try again." = "UP主清單載入失敗，點此重試。";
+ "This video can't play. Press Up or Down for another." = "這個影片暫時無法播放，按上下鍵換一個。";
+ "%@ can't play, trying the next video" = "%@ 無法播放，正在試下一個影片";
++"Shuffle Extension Playlists" = "擴充歌單隨機打亂";
