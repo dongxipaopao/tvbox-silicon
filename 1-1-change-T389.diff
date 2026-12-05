@@ -1,0 +1,34 @@
+diff --git a/App/PlaybackStartBadge.swift b/App/PlaybackStartBadge.swift
+index 22c8f9df..8edfa2fb 100644
+--- a/App/PlaybackStartBadge.swift
++++ b/App/PlaybackStartBadge.swift
+@@ -66,10 +66,9 @@ struct PlaybackStartBadge: View {
+         .lineLimit(1).fixedSize()
+         .foregroundStyle(.white)
+         .padding(.horizontal, Metrics.padX).padding(.vertical, Metrics.padY)
+-        .background(RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous).fill(Color(red: 0.62, green: 0.69, blue: 0.80).opacity(0.5)))
+-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous))
+-        .overlay(RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous).strokeBorder(.white.opacity(0.35), lineWidth: 1))
+-        .shadow(color: .black.opacity(0.25), radius: 10, y: 3)
++        .glassSurface(.regular, in: RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous))
++        .overlay(RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous).strokeBorder(.white.opacity(0.3), lineWidth: 1))
++        .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
+         .padding(.leading, Metrics.outerX).padding(.top, Metrics.outerY)
+         .accessibilityElement(children: .ignore)
+         .accessibilityLabel([badge.resolution, badge.range, badge.detail, badge.audio, badge.channels].compactMap { $0 }.joined(separator: " "))
+@@ -87,11 +86,11 @@ struct PlaybackStartBadge: View {
+ 
+     private enum Metrics {
+         #if os(tvOS)
+-        static let big: CGFloat = 38, chip: CGFloat = 20, small: CGFloat = 22, gap: CGFloat = 22, line: CGFloat = 2, chipGap: CGFloat = 10, chipPad: CGFloat = 12
+-        static let padX: CGFloat = 26, padY: CGFloat = 14, corner: CGFloat = 30, outerX: CGFloat = 80, outerY: CGFloat = 50
++        static let big: CGFloat = 28, chip: CGFloat = 15, small: CGFloat = 16, gap: CGFloat = 16, line: CGFloat = 2, chipGap: CGFloat = 8, chipPad: CGFloat = 9
++        static let padX: CGFloat = 20, padY: CGFloat = 10, corner: CGFloat = 22, outerX: CGFloat = 44, outerY: CGFloat = 26
+         #else
+-        static let big: CGFloat = 20, chip: CGFloat = 11, small: CGFloat = 12, gap: CGFloat = 12, line: CGFloat = 1, chipGap: CGFloat = 6, chipPad: CGFloat = 7
+-        static let padX: CGFloat = 14, padY: CGFloat = 8, corner: CGFloat = 16, outerX: CGFloat = 16, outerY: CGFloat = 10
++        static let big: CGFloat = 15, chip: CGFloat = 9, small: CGFloat = 10, gap: CGFloat = 9, line: CGFloat = 1, chipGap: CGFloat = 5, chipPad: CGFloat = 5
++        static let padX: CGFloat = 11, padY: CGFloat = 6, corner: CGFloat = 12, outerX: CGFloat = 12, outerY: CGFloat = 8
+         #endif
+     }
+ }
