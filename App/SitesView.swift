@@ -1404,6 +1404,7 @@ struct SiteBrowseView: View {
     /// Picks another source without leaving the page; nil for a folder's page.
     var switcher: ((Site) -> Void)? = nil
     @State private var switching = false
+    @Environment(\.inDiscover) private var inDiscover
     #if os(tvOS)
     /// Apple TV opens on the first cover (`.defaultFocus`), not the source's name above it.
     @FocusState private var tvFocus: String?
@@ -1411,7 +1412,7 @@ struct SiteBrowseView: View {
     #if os(tvOS)
     /// The source's name with its down arrow, on the magnifier's row at the top: the page opens focused on it.
     @ViewBuilder private var tvSourceTitle: some View {
-        if folder == nil, !isBilibiliSpace {
+        if folder == nil, !isBilibiliSpace, !inDiscover {
             HStack(spacing: 16) {
                 if switcher != nil, !showsBilibiliTVSpace {
                     Button { switching = true } label: {
@@ -1436,7 +1437,7 @@ struct SiteBrowseView: View {
             }
         }
     }
-    private var tvOpensOnSwitcher: Bool { folder == nil && !isBilibiliSpace && switcher != nil && !showsBilibiliTVSpace }
+    private var tvOpensOnSwitcher: Bool { !inDiscover && folder == nil && !isBilibiliSpace && switcher != nil && !showsBilibiliTVSpace }
     #endif
     let origin: URL
     let jarURL: URL?

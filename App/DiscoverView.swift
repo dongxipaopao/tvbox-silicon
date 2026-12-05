@@ -2085,6 +2085,12 @@ enum DiscoverContent: Equatable {
     }
 }
 
+extension EnvironmentValues {
+    /// True for a source page shown inside the Discover tab: the tab's own source menu replaces the page's name button and
+    /// covers-layout toggle.
+    @Entry var inDiscover: Bool = false
+}
+
 /// The Discover tab. A menu at the top left picks what the page shows: the library (TMDB, as before), any on-demand
 /// source, or a live playlist; the choice is saved. On Apple TV the menu button sits at the top left of the library page
 /// and at the top centre of a source's page, clear of that page's own source name and magnifier.
@@ -2118,6 +2124,7 @@ struct DiscoverView: View {
         case .site(let key):
             if let config = store.subscription, let site = sites.first(where: { $0.key == key }) {
                 SiteView(site: site, origin: config.origin, jarURL: config.spiderURL).id(key)
+                    .environment(\.inDiscover, true)
             }
         case .live(let url):
             if let source = lives.first(where: { $0.url.absoluteString == url }) {
@@ -2136,16 +2143,17 @@ struct DiscoverView: View {
     var body: some View {
         page
             #if os(tvOS)
-            .overlay(alignment: .top) {
+            .overlay(alignment: .topLeading) {
                 // TMDB's own page draws this button in its first row, beside the magnifier.
                 if content != .library {
+                // The same place as the TMDB page's source button: the name replaces the logo, the menu does not move.
                 Button { choosing = true } label: { menuLabel.font(.system(size: 30, weight: .semibold)) }
                     .glassPill()
                     .accessibilityLabel(L10n.text("Switch Source"))
                     .accessibilityValue(title)
                     .accessibilityIdentifier("discover.source")
-                    .padding(.top, 50)
-                    .frame(maxWidth: nil, alignment: .leading).focusSection()
+                    .padding(.top, 50).padding(.leading, 340)
+                    .frame(maxWidth: .infinity, alignment: .leading).focusSection()
                 }
             }
             #else
