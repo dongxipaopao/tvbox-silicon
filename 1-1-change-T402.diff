@@ -1,0 +1,129 @@
+diff --git a/App/PlaybackView.swift b/App/PlaybackView.swift
+index ad66c4c1..b3d51ba3 100644
+--- a/App/PlaybackView.swift
++++ b/App/PlaybackView.swift
+@@ -993,12 +993,18 @@ import IOKit.pwr_mgt
+                 self.error = L10n.text("This video is an MKV file, which Apple devices can't play."); self.loading = false; return
+             }
+             let address = prepared.url
+-            // A stream known to carry HEVC in MPEG-TS (AVPlayer plays its sound and drops the picture) opens repackaged at once,
+-            // instead of after the six seconds of sound alone it took to find that out; a stream that no longer needs it plays as is.
+-            if HEVCTransportMemory.knows(address), !Remux.isRemuxed(address), ["http", "https"].contains(address.scheme) {
+-                self.note(L10n.text("Repackaging the video for this device"))
+-                if let remuxed = try? await HLSRemux.open(address, headers: channel.headers), self.generation == activeGeneration, !Task.isCancelled {
+-                    Diagnostics.shared.record(.info, "player", "hls known hevc ts; repackaged at start host=\(address.host() ?? "-")")
++            // HLS whose MPEG-TS segments carry HEVC: AVPlayer plays the sound and drops the picture, and finding that out by
++            // listening took six seconds and then a restart. A stream not yet looked at is looked at before it plays (its
++            // playlist and first segment, as the repackaging does anyway); the answer is kept, so the next play of it
++            // starts straight away, repackaged or as it is.
++            if Self.mayBeSegmentedHLS(address), HEVCTransportMemory.verdict(address) != false, !Remux.isRemuxed(address) {
++                if HEVCTransportMemory.verdict(address) == nil { self.note(L10n.text("Connecting to %@", Self.server(address.host()))) }
++                let remuxed = try? await HLSRemux.open(address, headers: channel.headers, hevcOnly: true)
++                guard self.generation == activeGeneration, !Task.isCancelled else { if let remuxed { Remux.stop(remuxed) }; return }
++                HEVCTransportMemory.remember(address, hevc: remuxed != nil)
++                if let remuxed {
++                    Diagnostics.shared.record(.info, "player", "hls hevc in ts; repackaged at start host=\(address.host() ?? "-")")
++                    self.note(L10n.text("Repackaging the video for this device"))
+                     self.configure(channel, url: remuxed, generation: activeGeneration)
+                     self.playing = channel; self.automatic = remuxed
+                     self.externalSubtitles.begin(channel, playing: remuxed)
+@@ -1007,7 +1013,6 @@ import IOKit.pwr_mgt
+                     self.quality = nil
+                     return
+                 }
+-                guard self.generation == activeGeneration, !Task.isCancelled else { return }
+             }
+             self.configure(channel, url: address, generation: activeGeneration)
+             self.playing = channel; self.automatic = address
+@@ -1017,6 +1022,13 @@ import IOKit.pwr_mgt
+             self.quality = nil
+         }
+     }
++    /// Whether an address may be HLS with MPEG-TS segments: a playlist, or an address with no file extension (a redirect to one).
++    private static func mayBeSegmentedHLS(_ url: URL) -> Bool {
++        guard ["http", "https"].contains(url.scheme), !url.isFileURL else { return false }
++        let ext = url.pathExtension.lowercased()
++        return ext == "m3u8" || ext.isEmpty || ext.allSatisfy(\.isNumber)
++    }
++
+     private func configure(_ channel: Channel, url: URL, generation activeGeneration: UUID) {
+         clockMark = nil
+         #if !os(macOS)
+@@ -1300,7 +1312,7 @@ import IOKit.pwr_mgt
+             var remuxed: URL?
+             do { remuxed = try await HLSRemux.open(url, headers: channel.headers) }
+             catch { if !Task.isCancelled { Diagnostics.shared.record(.info, "player", "hls not repackaged \(Self.describe(error))") } }
+-            if remuxed != nil { HEVCTransportMemory.remember(url) }
++            if remuxed != nil { HEVCTransportMemory.remember(url, hevc: true) }
+             guard let self, self.generation == active, !Task.isCancelled, self.item === item, let remuxed else {
+                 if let remuxed { Remux.stop(remuxed) }
+                 // Sound with no picture and no way to repackage it: sound alone for ever was the old end of this. Wait a
+@@ -2384,14 +2396,16 @@ final class DisplayAwake {
+ #endif
+ 
+ 
+-/// Streams found to carry HEVC in MPEG-TS, by address: the next play of one opens repackaged straight away.
++/// What was found out about a stream's picture in MPEG-TS HLS, by address: true when it carries HEVC (opens repackaged),
++/// false when it plays as it is. Nothing kept for an address not looked at.
+ enum HEVCTransportMemory {
+-    private static let key = "hevcTransportStreams"
+-    static func knows(_ url: URL) -> Bool { (UserDefaults.standard.stringArray(forKey: key) ?? []).contains(url.absoluteString) }
+-    static func remember(_ url: URL) {
+-        var list = UserDefaults.standard.stringArray(forKey: key) ?? []
+-        guard !list.contains(url.absoluteString) else { return }
+-        list.append(url.absoluteString)
+-        UserDefaults.standard.set(Array(list.suffix(200)), forKey: key)
++    private static let key = "hevcTransportVerdicts"
++    private static var all: [String: Bool] { UserDefaults.standard.dictionary(forKey: key) as? [String: Bool] ?? [:] }
++    static func verdict(_ url: URL) -> Bool? { all[url.absoluteString] }
++    static func remember(_ url: URL, hevc: Bool) {
++        var list = all
++        list[url.absoluteString] = hevc
++        if list.count > 300 { list = Dictionary(uniqueKeysWithValues: list.suffix(200).map { ($0.key, $0.value) }) }
++        UserDefaults.standard.set(list, forKey: key)
+     }
+ }
+diff --git a/Sources/TVCore/HLSRemux.swift b/Sources/TVCore/HLSRemux.swift
+index 415b5807..3ae8ab22 100644
+--- a/Sources/TVCore/HLSRemux.swift
++++ b/Sources/TVCore/HLSRemux.swift
+@@ -15,15 +15,17 @@ public enum HLSRemux {
+     /// Opens the stream behind `url` (a master or media playlist) and returns the address of its repackaged master
+     /// playlist. Throws when its first segment isn't MPEG-TS carrying HEVC or sound to convert, or the playlist is one
+     /// this doesn't handle.
+-    public static func open(_ url: URL, headers: [String: String]) async throws -> URL {
+-        try await open(url, headers: headers, network: HLSRemuxSession.network, device: RemuxSession.device())
++    /// `hevcOnly` opens only a stream whose picture is HEVC (a look before play: sound to convert or interlacing alone are
++    /// left to AVPlayer, as they were, until it shows no picture).
++    public static func open(_ url: URL, headers: [String: String], hevcOnly: Bool = false) async throws -> URL {
++        try await open(url, headers: headers, network: HLSRemuxSession.network, device: RemuxSession.device(), hevcOnly: hevcOnly)
+     }
+ 
+-    static func open(_ url: URL, headers: [String: String], network: URLSession, device: RemuxPlan.Device = .init()) async throws -> URL {
++    static func open(_ url: URL, headers: [String: String], network: URLSession, device: RemuxPlan.Device = .init(), hevcOnly: Bool = false) async throws -> URL {
+         // A subscription `hosts` redirect names where the stream really comes from; the playlist's
+         // segments resolve against the alias, so one rewrite at the door covers every fetch.
+         let url = HostRedirects.shared.rewrite(url)
+-        let session = try await HLSRemuxSession.make(url, headers: headers, network: network, device: device)
++        let session = try await HLSRemuxSession.make(url, headers: headers, network: network, device: device, hevcOnly: hevcOnly)
+         RemuxStore.shared.add(session)
+         do {
+             let base = try await RemuxServer.shared.base()
+@@ -291,7 +293,7 @@ final class HLSRemuxSession: SegmentedStream, @unchecked Sendable {
+ 
+     /// Reads the playlist (the variant with the highest bandwidth of a master one) and repackages one segment, which
+     /// must be MPEG-TS carrying HEVC or sound to convert: a VOD stream's first, a live one's newest.
+-    static func make(_ url: URL, headers: [String: String], network: URLSession, device: RemuxPlan.Device) async throws -> HLSRemuxSession {
++    static func make(_ url: URL, headers: [String: String], network: URLSession, device: RemuxPlan.Device, hevcOnly: Bool = false) async throws -> HLSRemuxSession {
+         let began = Date()
+         var source = url
+         var (text, address) = try await playlist(url, headers: headers, network: network)
+@@ -314,7 +316,7 @@ final class HLSRemuxSession: SegmentedStream, @unchecked Sendable {
+         }
+         let first: HLSRemux.Output
+         do { first = try await session.output(probe) } catch { session.close(); throw error }
+-        guard first.format == "mpegts", first.video == "hevc" || first.audioConverted || first.deinterlaced else {
++        guard first.format == "mpegts", first.video == "hevc" || (!hevcOnly && (first.audioConverted || first.deinterlaced)) else {
+             session.close()
+             throw TVError.unsupported("nothing to repackage in \(first.format): \(first.video) \(first.audio ?? "-")")
+         }
