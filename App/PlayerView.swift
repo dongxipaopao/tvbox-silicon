@@ -133,7 +133,7 @@ struct PlaybackView: View {
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
                     .onAppear { playbackSpeed = session.player.defaultRate }
                 if bilibiliList { BilibiliPlaylistPanel(close: { closeListSoon() }).environment(store) }
-                if liveRail, liveListed { LiveRail(close: { closeRailSoon() }).environment(store) }
+                if liveRail, liveListed { LiveRail(close: { closeRailSoon() }, exit: { dismissPlayer() }).environment(store) }
                 if let liveToast = store.liveToast, !liveRail {
                     // The title in the top left corner and the picture's size in the top right, both bare text (no
                     // backdrop); a soft shadow keeps them readable over a bright picture.

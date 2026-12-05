@@ -409,6 +409,8 @@ private struct RailLabel: View {
 struct LiveRail: View {
     @Environment(Store.self) private var store
     let close: () -> Void
+    /// Left with the focus already on the channels, the rail's left edge: playback leaves for the sections sidebar (T404).
+    let exit: () -> Void
     @FocusState private var focus: String?
     @State private var channelProxy: ScrollViewProxy?
     /// A channel id a focusChannel call is still trying to land: the nil-focus recovery must not pre-empt it.
@@ -570,7 +572,9 @@ struct LiveRail: View {
             switch direction {
             // Right drops focus off the buttons (focus reads nil): set it by name whatever it was, unless already on a category.
             case .right: if focus?.hasPrefix("g:") != true { focus = "g:" + (store.liveGroup ?? "") }
-            case .left: if focus?.hasPrefix("c:") != true, let target = channelTarget { focusChannel(target) }
+            case .left:
+                if focus?.hasPrefix("c:") == true { exit() }
+                else if let target = channelTarget { focusChannel(target) }
             default: break
             }
         }
