@@ -2481,6 +2481,8 @@ struct BilibiliCreatorStrip: View {
     @State private var next: String?
     @State private var loading = false
     @State private var started = false
+    /// Every attempt failed or the feed named no one: shown as a line to retry, never as an empty gap (T406).
+    @State private var failed = false
 
     #if os(tvOS)
     private let face: CGFloat = 96
@@ -2494,6 +2496,15 @@ struct BilibiliCreatorStrip: View {
 
     var body: some View {
         Group {
+            if creators.isEmpty && failed {
+                Button { Task { await retry() } } label: {
+                    Label(loading ? L10n.text("Loading…") : L10n.text("Couldn't load the UP主 list. Try again."), systemImage: "arrow.clockwise")
+                        .font(nameFont).padding(.vertical, 6)
+                }
+                .cardButton()
+                .disabled(loading)
+                .accessibilityIdentifier("bilibili.creators.retry")
+            }
             if !creators.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 14) {
@@ -2528,8 +2539,17 @@ struct BilibiliCreatorStrip: View {
         .task {
             guard !started else { return }
             started = true
+            // The page's own feed asks for the same thing as it opens, and Bilibili can refuse one of two alike requests: wait it out.
+            try? await Task.sleep(for: .seconds(2))
             await more()
         }
+    }
+
+    private func retry() async {
+        failed = false
+        next = nil
+        loadedOnce = false
+        await more()
     }
 
     /// The next page of the feed. A page of videos by creators already shown adds nothing, so it fetches on, a few
@@ -2551,7 +2571,7 @@ struct BilibiliCreatorStrip: View {
                     if attempt < 3 { try? await Task.sleep(for: .seconds(1.5 * Double(attempt))) }
                 }
             }
-            guard let page = fetched else { return }
+            guard let page = fetched else { if creators.isEmpty { failed = true }; return }
             if page.creators.isEmpty { Diagnostics.shared.record(.info, "bilibili", "creator strip: page had no creators (next=\(page.next ?? "-"))") }
             var seen = Set(creators.map(\.mid))
             let fresh = page.creators.filter { seen.insert($0.mid).inserted }
@@ -2559,8 +2579,9 @@ struct BilibiliCreatorStrip: View {
             loadedOnce = true
             next = page.next
             cursor = page.next
-            if !fresh.isEmpty || page.next == nil { return }
+            if !fresh.isEmpty || page.next == nil { if creators.isEmpty { failed = true }; return }
         }
+        if creators.isEmpty { failed = true }
     }
     @State private var loadedOnce = false
 }

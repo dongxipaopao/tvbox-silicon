@@ -2433,3 +2433,4 @@
 "Show Hidden Playlists" = "顯示已隱藏的清單";
 "Shown" = "顯示";
 "The address of an M3U or TXT live playlist, or of a TVBox subscription that lists live playlists." = "輸入 M3U 或 TXT 直播清單的位址，或包含直播清單的 TVBox 訂閱位址。";
+"Couldn't load the UP主 list. Try again." = "UP主清單載入失敗，點此重試。";
