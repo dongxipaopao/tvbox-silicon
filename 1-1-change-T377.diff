@@ -1,0 +1,90 @@
+diff --git a/App/MobilePlayer.swift b/App/MobilePlayer.swift
+index a2ef24ac..ddc4f35a 100644
+--- a/App/MobilePlayer.swift
++++ b/App/MobilePlayer.swift
+@@ -1094,7 +1094,7 @@ struct MobilePlayerView: View {
+         } else if session.hasTimeline {
+             // Dragging holds the controls up itself (`hold`); a tap gesture here would compete with the scrubber's drag.
+             SeekBar(clock: clock, moving: chromeVisible && !session.paused, hold: { scrubbingBar = $0; hold($0) }, sought: sought,
+-                    marks: session.chapters.map(\.start)) { stepButtons }
++                    marks: session.chapters.map(\.start) + session.skipMarks, skipMarks: session.skipMarks) { stepButtons }
+                 // Gone mid-drag (the next episode began): what made way for the frame comes back.
+                 .onDisappear { scrubbingBar = false }
+         } else {
+@@ -1253,6 +1253,8 @@ private struct SeekBar<Accessory: View>: View {
+     let sought: () -> Void
+     /// Where the chapters start, in seconds: the handle ticks as it crosses one (#1600).
+     var marks: [Double] = []
++    /// Where the saved intro ends and outro starts: a mark on the bar for each.
++    var skipMarks: [Double] = []
+     /// At the right of the time: the episode buttons.
+     @ViewBuilder let accessory: () -> Accessory
+     /// Where a drag began: the position then and the finger's start. The handle moves by as much as the finger does
+@@ -1314,6 +1316,13 @@ private struct SeekBar<Accessory: View>: View {
+                 Capsule().fill(.white.opacity(0.25)).frame(height: held ? 6 : 4)
+                     .overlay(alignment: .leading) { Capsule().fill(.white.opacity(0.5)).frame(width: max(0, loaded)) }
+                     .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: max(0, x)) }
++                ForEach(Array(skipMarks.enumerated()), id: \.offset) { _, mark in
++                    if duration > 0, mark < duration {
++                        Capsule().fill(.yellow).frame(width: 3, height: held ? 12 : 10)
++                            .offset(x: width * mark / duration - 1.5)
++                    }
++                }
++                .allowsHitTesting(false)
+                 Circle().fill(.white)
+                     .frame(width: held ? 24 : 14, height: held ? 24 : 14)
+                     .shadow(color: .black.opacity(0.35), radius: 3)
+diff --git a/App/PlaybackView.swift b/App/PlaybackView.swift
+index 7370d24e..093f0095 100644
+--- a/App/PlaybackView.swift
++++ b/App/PlaybackView.swift
+@@ -177,6 +177,39 @@ import IOKit.pwr_mgt
+ 
+     /// The intro ends, or the outro starts, where the picture is now (#808): Apple TV has no keyboard for a time.
+     /// A place the rules refuse (an intro past five minutes, say) changes nothing.
++    /// Where the saved skip times fall on the video, in seconds: the intro's end and the outro's start. The scrubber
++    /// shows them as marks, so the times set for a title can be seen on the bar.
++    var skipMarks: [Double] {
++        guard canSkip, skipSettings.enabled, duration > 0 else { return [] }
++        var marks: [Double] = []
++        if skipSettings.introEnd > 0, skipSettings.introEnd < duration { marks.append(skipSettings.introEnd) }
++        if skipSettings.outroLength > 0, duration - skipSettings.outroLength > 0 { marks.append(duration - skipSettings.outroLength) }
++        return marks
++    }
++
++    #if os(tvOS)
++    /// The Apple TV's scrubber shows AVKit's own markers, so the skip times become two markers on it. Not used when the
++    /// video has chapters of its own, which are markers already.
++    @ObservationIgnored private var skipMarkKey = ""
++    private func refreshSkipMarkers(_ item: AVPlayerItem) {
++        guard chapters.isEmpty else { return }
++        let marks = skipMarks
++        let key = marks.map { String(Int($0)) }.joined(separator: ",")
++        guard key != skipMarkKey else { return }
++        skipMarkKey = key
++        let titles = [L10n.text("Intro Ends Here"), L10n.text("Outro Starts Here")]
++        let groups: [AVTimedMetadataGroup] = marks.enumerated().map { index, time in
++            let title = AVMutableMetadataItem()
++            title.identifier = .commonIdentifierTitle
++            title.value = (marks.count == 2 || skipSettings.introEnd > 0 ? titles[index] : titles[1]) as NSString
++            title.extendedLanguageTag = "und"
++            let start = CMTime(seconds: time, preferredTimescale: 600)
++            return AVTimedMetadataGroup(items: [title], timeRange: CMTimeRange(start: start, duration: CMTime(seconds: 1, preferredTimescale: 600)))
++        }
++        item.navigationMarkerGroups = groups.isEmpty ? [] : [AVNavigationMarkersGroup(title: nil, timedNavigationMarkers: groups)]
++    }
++    #endif
++
+     func markSkip(intro: Bool) {
+         guard let item = player.currentItem,
+               let settings = skipSettings.marking(intro: intro, at: player.currentTime().seconds, duration: item.duration.seconds) else { return }
+@@ -188,6 +221,9 @@ import IOKit.pwr_mgt
+         position = time.isFinite ? max(0, time) : 0
+         let length = item.duration.seconds
+         duration = length.isFinite ? max(0, length) : 0
++        #if os(tvOS)
++        refreshSkipMarkers(item)
++        #endif
+         guard skipScope != nil, !editingSkip, !seekingSegment, pendingResume == nil, !restoringPosition,
+               item.status == .readyToPlay else { return }
+         updateSourceSkip(time: time)
