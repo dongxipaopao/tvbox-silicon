@@ -177,6 +177,39 @@ import IOKit.pwr_mgt
 
     /// The intro ends, or the outro starts, where the picture is now (#808): Apple TV has no keyboard for a time.
     /// A place the rules refuse (an intro past five minutes, say) changes nothing.
+    /// Where the saved skip times fall on the video, in seconds: the intro's end and the outro's start. The scrubber
+    /// shows them as marks, so the times set for a title can be seen on the bar.
+    var skipMarks: [Double] {
+        guard canSkip, skipSettings.enabled, duration > 0 else { return [] }
+        var marks: [Double] = []
+        if skipSettings.introEnd > 0, skipSettings.introEnd < duration { marks.append(skipSettings.introEnd) }
+        if skipSettings.outroLength > 0, duration - skipSettings.outroLength > 0 { marks.append(duration - skipSettings.outroLength) }
+        return marks
+    }
+
+    #if os(tvOS)
+    /// The Apple TV's scrubber shows AVKit's own markers, so the skip times become two markers on it. Not used when the
+    /// video has chapters of its own, which are markers already.
+    @ObservationIgnored private var skipMarkKey = ""
+    private func refreshSkipMarkers(_ item: AVPlayerItem) {
+        guard chapters.isEmpty else { return }
+        let marks = skipMarks
+        let key = marks.map { String(Int($0)) }.joined(separator: ",")
+        guard key != skipMarkKey else { return }
+        skipMarkKey = key
+        let titles = [L10n.text("Intro Ends Here"), L10n.text("Outro Starts Here")]
+        let groups: [AVTimedMetadataGroup] = marks.enumerated().map { index, time in
+            let title = AVMutableMetadataItem()
+            title.identifier = .commonIdentifierTitle
+            title.value = (marks.count == 2 || skipSettings.introEnd > 0 ? titles[index] : titles[1]) as NSString
+            title.extendedLanguageTag = "und"
+            let start = CMTime(seconds: time, preferredTimescale: 600)
+            return AVTimedMetadataGroup(items: [title], timeRange: CMTimeRange(start: start, duration: CMTime(seconds: 1, preferredTimescale: 600)))
+        }
+        item.navigationMarkerGroups = groups.isEmpty ? [] : [AVNavigationMarkersGroup(title: nil, timedNavigationMarkers: groups)]
+    }
+    #endif
+
     func markSkip(intro: Bool) {
         guard let item = player.currentItem,
               let settings = skipSettings.marking(intro: intro, at: player.currentTime().seconds, duration: item.duration.seconds) else { return }
@@ -188,6 +221,9 @@ import IOKit.pwr_mgt
         position = time.isFinite ? max(0, time) : 0
         let length = item.duration.seconds
         duration = length.isFinite ? max(0, length) : 0
+        #if os(tvOS)
+        refreshSkipMarkers(item)
+        #endif
         guard skipScope != nil, !editingSkip, !seekingSegment, pendingResume == nil, !restoringPosition,
               item.status == .readyToPlay else { return }
         updateSourceSkip(time: time)

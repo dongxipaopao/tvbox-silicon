@@ -1094,7 +1094,7 @@ struct MobilePlayerView: View {
         } else if session.hasTimeline {
             // Dragging holds the controls up itself (`hold`); a tap gesture here would compete with the scrubber's drag.
             SeekBar(clock: clock, moving: chromeVisible && !session.paused, hold: { scrubbingBar = $0; hold($0) }, sought: sought,
-                    marks: session.chapters.map(\.start)) { stepButtons }
+                    marks: session.chapters.map(\.start) + session.skipMarks, skipMarks: session.skipMarks) { stepButtons }
                 // Gone mid-drag (the next episode began): what made way for the frame comes back.
                 .onDisappear { scrubbingBar = false }
         } else {
@@ -1253,6 +1253,8 @@ private struct SeekBar<Accessory: View>: View {
     let sought: () -> Void
     /// Where the chapters start, in seconds: the handle ticks as it crosses one (#1600).
     var marks: [Double] = []
+    /// Where the saved intro ends and outro starts: a mark on the bar for each.
+    var skipMarks: [Double] = []
     /// At the right of the time: the episode buttons.
     @ViewBuilder let accessory: () -> Accessory
     /// Where a drag began: the position then and the finger's start. The handle moves by as much as the finger does
@@ -1314,6 +1316,13 @@ private struct SeekBar<Accessory: View>: View {
                 Capsule().fill(.white.opacity(0.25)).frame(height: held ? 6 : 4)
                     .overlay(alignment: .leading) { Capsule().fill(.white.opacity(0.5)).frame(width: max(0, loaded)) }
                     .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: max(0, x)) }
+                ForEach(Array(skipMarks.enumerated()), id: \.offset) { _, mark in
+                    if duration > 0, mark < duration {
+                        Capsule().fill(.yellow).frame(width: 3, height: held ? 12 : 10)
+                            .offset(x: width * mark / duration - 1.5)
+                    }
+                }
+                .allowsHitTesting(false)
                 Circle().fill(.white)
                     .frame(width: held ? 24 : 14, height: held ? 24 : 14)
                     .shadow(color: .black.opacity(0.35), radius: 3)
