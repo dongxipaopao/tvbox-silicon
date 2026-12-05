@@ -336,6 +336,14 @@ struct DiscoverLibraryView: View {
         #if DEBUG
         .task { await qaFollowing() }
         #endif
+        #if os(tvOS)
+        .fullScreenCover(isPresented: $editing) {
+            DiscoverTVEditLayout(sections: orderedSections, title: { $0.title }, isShown: { visible($0) },
+                                 toggle: { section in shown(section).wrappedValue.toggle() },
+                                 move: { index, delta in moveSections(from: IndexSet(integer: index), to: delta < 0 ? index - 1 : index + 2) },
+                                 done: { editing = false })
+        }
+        #else
         .sheet(isPresented: $editing) {
             NavigationStack {
                 Form {
@@ -355,6 +363,7 @@ struct DiscoverLibraryView: View {
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.text("Done")) { editing = false } } }
             }.preferredColorScheme(.dark).discoverSheetSize(width: 420, height: 560)
         }
+        #endif
     }
 
     /// The sections in the viewer's saved order: Featured Titles first, then the saved ids, then any the order doesn't know yet.
@@ -2291,3 +2300,96 @@ private struct ContentSourceMenu: View {
         }
     }
 }
+
+#if os(tvOS)
+/// The tvOS Edit Layout: a dark panel with a row per section. The name and its switch toggle the section; the two
+/// square buttons at the right move it one place up or down (the same saved order as drag on iOS and Mac).
+private struct DiscoverTVEditLayout: View {
+    let sections: [DiscoverSection]
+    let title: (DiscoverSection) -> String
+    let isShown: (DiscoverSection) -> Bool
+    let toggle: (DiscoverSection) -> Void
+    let move: (Int, Int) -> Void
+    let done: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(L10n.text("Edit Layout")).font(.system(size: 44, weight: .bold))
+                Spacer()
+                Button(L10n.text("Done"), action: done).glassPill()
+            }
+            .padding(.horizontal, 36).padding(.top, 30).padding(.bottom, 18)
+            ScrollView {
+                VStack(spacing: 12) {
+                    ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
+                        HStack(spacing: 12) {
+                            Button { toggle(section) } label: { EditLayoutRow(name: title(section), on: isShown(section)) }
+                                .buttonStyle(EditLayoutRowStyle())
+                            if section == .hero {
+                                Text(L10n.text("Pinned")).font(.system(size: 24)).foregroundStyle(.secondary).frame(width: 150)
+                            } else {
+                                moveButton("chevron.up", enabled: index > 1) { move(index, -1) }
+                                moveButton("chevron.down", enabled: index < sections.count - 1) { move(index, 1) }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 36).padding(.vertical, 12)
+            }
+            .scrollClipDisabled()
+        }
+        .frame(maxWidth: 1000)
+        .background(RoundedRectangle(cornerRadius: 36).fill(Color(white: 0.09)))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .padding(.vertical, 50)
+        .background(Color.black.opacity(0.6).ignoresSafeArea())
+        .onExitCommand(perform: done)
+    }
+
+    private func moveButton(_ symbol: String, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 28, weight: .semibold)).frame(width: 70, height: 76)
+        }
+        .buttonStyle(EditLayoutMoveStyle())
+        .disabled(!enabled)
+    }
+}
+
+private struct EditLayoutRow: View {
+    let name: String
+    let on: Bool
+    @Environment(\.isFocused) private var focused
+
+    var body: some View {
+        HStack(spacing: 16) {
+            Text(name).font(.system(size: 30, weight: .medium)).lineLimit(1)
+            Spacer(minLength: 8)
+            Text(L10n.text(on ? "On" : "Off")).font(.system(size: 24)).opacity(0.7)
+            Capsule().fill(on ? Color.green : Color.gray.opacity(0.6)).frame(width: 78, height: 44)
+                .overlay(alignment: on ? .trailing : .leading) { Circle().fill(.white).frame(width: 36, height: 36).padding(4) }
+        }
+        .padding(.horizontal, 28)
+        .frame(maxWidth: .infinity, minHeight: 76, maxHeight: 76)
+        .foregroundStyle(focused ? Color.black : Color.white)
+        .background(RoundedRectangle(cornerRadius: 24).fill(focused ? Color(white: 0.94) : Color(white: 0.17)))
+        .scaleEffect(focused ? 1.03 : 1)
+    }
+}
+
+private struct EditLayoutRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { configuration.label }
+}
+
+private struct EditLayoutMoveStyle: ButtonStyle {
+    @Environment(\.isFocused) private var focused
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(focused ? Color.black : Color.white)
+            .background(RoundedRectangle(cornerRadius: 20).fill(focused ? Color(white: 0.94) : Color(white: 0.17)))
+            .opacity(enabled ? 1 : 0.3)
+            .scaleEffect(focused ? 1.06 : 1)
+    }
+}
+#endif
