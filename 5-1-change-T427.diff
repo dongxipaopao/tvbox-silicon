@@ -1,0 +1,45 @@
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+index f20e490f..730bd277 100644
+--- a/App/LiveTVView.swift
++++ b/App/LiveTVView.swift
+@@ -462,6 +507,13 @@ struct LiveRail: View {
+         if let id = store.playing?.id, store.liveIDs.contains(id), store.liveList.contains(where: { $0.id == id }) { return "c:" + id }
+         return store.liveList.first.map { "c:" + $0.id }
+     }
++    /// A focus name that still names a row of the shown lists.
++    private func focusExists(_ name: String) -> Bool {
++        if name == "g:" { return true }
++        if name.hasPrefix("g:") { return groups.contains(String(name.dropFirst(2))) }
++        if name.hasPrefix("c:") { return store.liveList.contains { "c:" + $0.id == name } }
++        return false
++    }
+     /// Picks a group, then puts the focus on a channel name of its list (the playing channel when it is in that group).
+     private func pick(_ name: String?) {
+         touch()
+@@ -556,11 +608,25 @@ struct LiveRail: View {
+             case .group(let name): store.hideLiveGroup(name)
+             }
+         }
+-        .onAppear { touch(); if let id = store.playing?.id { focus = "c:" + id } }
++        .onAppear {
++            touch()
++            // Reopening always lands on the channel playing and its group (T427): a group picked last time without a
++            // channel chosen used to stay, and the focused name was in a list that was not shown, so nothing was lit.
++            if let id = store.playing?.id, let current = store.liveAll.first(where: { $0.id == id }) {
++                if store.liveGroup != current.group { store.liveGroup = current.group }
++                focusChannel("c:" + id)
++            }
++        }
+         .task {
+             while !Task.isCancelled {
+                 try? await Task.sleep(for: .seconds(1))
+                 if deleting == nil, Date().timeIntervalSince(lastTouch) >= Self.idleSeconds { close(); break }
++                // A redraw (a channel change, a refresh) can leave nothing focused, and the remote then does nothing
++                // (T427): put the focus back on a name, the one it was on when its row is still shown.
++                if focus == nil, pendingChannelFocus == nil, deleting == nil {
++                    if let last = lastFocus, focusExists(last) { focus = last }
++                    else if let target = channelTarget { focusChannel(target) }
++                }
+             }
+         }
+         .onExitCommand(perform: close)
