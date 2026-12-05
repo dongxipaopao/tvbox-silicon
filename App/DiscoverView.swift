@@ -249,7 +249,7 @@ struct DiscoverLibraryView: View {
                 if let onSwitchSource {
                     Button(action: onSwitchSource) {
                         HStack(spacing: 6) {
-                            Text(sourceTitle).lineLimit(1)
+                            if sourceTitle == "TMDB" { TMDBLogo(height: 26) } else { Text(sourceTitle).lineLimit(1) }
                             Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
                         }.font(.system(size: 30, weight: .semibold))
                     }
@@ -2128,7 +2128,7 @@ struct DiscoverView: View {
 
     private var menuLabel: some View {
         HStack(spacing: 6) {
-            Text(title).lineLimit(1)
+            if case .library = content { TMDBLogo(height: 15) } else { Text(title).lineLimit(1) }
             Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
         }
     }
