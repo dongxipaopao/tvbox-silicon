@@ -116,7 +116,7 @@ struct MusicCollectionTile: View {
         // Watch Now's and Discover's card: the cover lifts and the captions move down from under it.
         let card = RouteLink { MusicCollectionView(collection: collection) } label: {
             WatchNowTVCover(title: collection.title, detail: collection.subtitle ?? collection.platform.name, poster: collection.artwork,
-                            square: true, side: WatchNowTVCover.musicSide, symbol: collection.kind == .album ? "square.stack" : "music.note.list")
+                            square: true, side: size ?? WatchNowTVCover.musicSide, symbol: collection.kind == .album ? "square.stack" : "music.note.list")
         }
         .cardButton()
         .contextMenu { MusicCollectionLikeButton(collection: collection) }
@@ -189,9 +189,9 @@ struct MusicBrowseShelves: View {
         if immersiveOn {
             let items = MusicBrowse.flatten(sections.filter { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) })
             #if os(tvOS)
-            MusicImmersiveGrid(items: items, minimum: WatchNowTVCover.musicSide, spacing: DiscoverLayout.spacing, rowSpacing: 30, fixedColumns: nil) { index, collection, _ in
+            MusicImmersiveGrid(items: items, minimum: WatchNowTVCover.musicSide, spacing: DiscoverLayout.spacing, rowSpacing: 30, fixedColumns: 5) { index, collection, side in
                 let first = index == 0 && shown.isEmpty && importedPlaylists.isEmpty
-                MusicCollectionTile(collection: collection, firstFocusIn: first ? focusScope : nil, pageFocus: first ? pageFocus : nil)
+                MusicCollectionTile(collection: collection, size: side, firstFocusIn: first ? focusScope : nil, pageFocus: first ? pageFocus : nil)
             }
             .padding(.horizontal, MusicBrowseMetrics.inset)
             .focusSection()
