@@ -167,3 +167,19 @@ private func historyContext(video: String = "series", episode: String = "1", sou
     let twice = [Episode(id: "2-1", name: "Episode 2", address: "d1", flag: "third"), Episode(id: "2-2", name: "Episode 2", address: "d2", flag: "third")]
     #expect(entry.resumePosition(for: twice[0], among: line + twice) == nil)
 }
+
+@Test @MainActor func markingATitlePlayedFinishesItAndAnUnknownLengthRemovesIt() {
+    let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".json")
+    defer { try? FileManager.default.removeItem(at: file) }
+    let history = PlaybackHistory(file: file)
+    let context = { (video: String) in
+        PlaybackHistoryContext(origin: URL(string: "https://example.com/sub.json")!, sourceKey: "s", sourceName: "S",
+                               videoID: video, videoName: video, episodeID: "1", episodeName: "1", episodeFlag: "line")
+    }
+    history.record(context("a"), position: 300, duration: 1800)
+    history.record(context("b"), position: 300, duration: 0)
+    history.markPlayed(context("a").id)
+    history.markPlayed(context("b").id)
+    #expect(history.entries.first { $0.id == context("a").id }?.completed == true)
+    #expect(history.entries.contains { $0.id == context("b").id } == false)
+}

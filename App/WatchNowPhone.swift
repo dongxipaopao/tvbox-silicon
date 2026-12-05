@@ -269,8 +269,7 @@ private struct WatchNowPhoneHero: View {
                 .font(.system(size: 14)).lineLimit(1).padding(.top, 14)
             if entry.duration > 0 {
                 HStack(spacing: 8) {
-                    Capsule().fill(.primary.opacity(0.25)).frame(width: 90, height: 4)
-                        .overlay(alignment: .leading) { Capsule().fill(.primary).frame(width: 90 * entry.progress) }
+                    WatchNowProgressRing(progress: entry.progress, size: 18, line: 3)
                     Text(HistoryFormat.status(entry)).font(.system(size: 12).monospacedDigit()).opacity(0.75)
                 }
                 .padding(.top, 8)
@@ -293,6 +292,10 @@ private struct WatchNowPhoneHero: View {
         .contentShape(Rectangle())
         // The cover itself opens the title too, as Discover's hero does.
         .onTapGesture { resume(entry) }
+        .contextMenu {
+            Button { store.playbackHistory.markPlayed(entry.id) } label: { Label(L10n.text("Mark as Played"), systemImage: "checkmark.circle") }
+            Button(role: .destructive) { store.playbackHistory.remove(entry.id) } label: { Label(L10n.text("Remove from Continue Watching"), systemImage: "trash") }
+        }
     }
 
     /// On an iPhone the title's watch page opens and resumes it at the top, as a Continue Watching card does.

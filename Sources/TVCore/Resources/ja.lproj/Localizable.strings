@@ -2527,3 +2527,6 @@
 "Address code" = "アドレスのコード";
 "Received %@. Add it?" = "%@ を受信しました。追加しますか？";
 "Add from Phone" = "スマートフォンから追加";
+"Mark as Played" = "再生済みにする";
+"Remove from Continue Watching" = "続きを見るから削除";
+"Progress" = "進捗";

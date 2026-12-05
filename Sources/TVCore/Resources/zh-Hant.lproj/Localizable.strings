@@ -2415,3 +2415,6 @@
 "Address code" = "位址 QR 碼";
 "Received %@. Add it?" = "已收到 %@，要加入嗎？";
 "Add from Phone" = "從手機加入";
+"Mark as Played" = "標記為已播放";
+"Remove from Continue Watching" = "從繼續觀看中移除";
+"Progress" = "進度";

@@ -193,6 +193,14 @@ extension PlaybackHistoryEntry {
         prioritizeCaches(); persist(); onChange?()
     }
 
+    /// Marks a title played: its saved position goes to the end, so it leaves Continue Watching but stays in the history.
+    /// Without a known length there is no end to move to, so the entry is removed instead.
+    public func markPlayed(_ id: String, now: Date = Date()) {
+        guard let entry = entries.first(where: { $0.id == id }) else { return }
+        guard entry.duration > 0 else { remove(id); return }
+        record(entry.context, position: entry.duration, duration: entry.duration, now: now)
+    }
+
     public func remove(_ id: String) { remove(Set([id])) }
     public func remove(_ ids: Set<String>) {
         for entry in entries where ids.contains(entry.id) { clean(entry) }

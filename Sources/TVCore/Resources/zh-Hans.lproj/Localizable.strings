@@ -2415,3 +2415,6 @@
 "Address code" = "地址二维码";
 "Received %@. Add it?" = "已收到 %@，要添加吗？";
 "Add from Phone" = "从手机添加";
+"Mark as Played" = "标记为已播放";
+"Remove from Continue Watching" = "从继续观看中移除";
+"Progress" = "进度";

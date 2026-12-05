@@ -117,7 +117,7 @@ private struct WatchNowTVHero: View {
     let state: WatchNowHeroState
     @FocusState private var focus: Focus?
     @AppStorage(HistoryFileDetails.key) private var showsFileDetails = false
-    private enum Focus: Hashable { case resume, details, page(Int) }
+    private enum Focus: Hashable { case resume, details, played, page(Int) }
 
     private var entry: PlaybackHistoryEntry { entries.first { $0.id == state.selected } ?? entries[0] }
 
@@ -144,10 +144,9 @@ private struct WatchNowTVHero: View {
                     .frame(width: 760, alignment: .leading).foregroundStyle(.white.opacity(0.85))
             }
             if entry.duration > 0, !entry.completed {
-                Capsule().fill(.white.opacity(0.25)).frame(width: 420, height: 6)
-                    .overlay(alignment: .leading) { Capsule().fill(.white).frame(width: 420 * entry.progress) }
+                WatchNowProgressRing(progress: entry.progress, size: 44, line: 6)
+                    .foregroundStyle(.white)
                     .padding(.top, 4)
-                    .accessibilityHidden(true)
             }
             HStack(spacing: 20) {
                 GlassGroup(spacing: 20) {
@@ -162,6 +161,9 @@ private struct WatchNowTVHero: View {
                                 .focused($focus, equals: .details)
                                 .accessibilityIdentifier("home.upNext.details")
                         }
+                        Button { store.playbackHistory.markPlayed(entry.id) } label: { Label(L10n.text("Mark as Played"), systemImage: "checkmark.circle") }
+                            .focused($focus, equals: .played)
+                            .accessibilityIdentifier("home.upNext.played")
                     }
                     .controlButton()
                 }
