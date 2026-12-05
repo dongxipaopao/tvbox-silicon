@@ -2533,3 +2533,10 @@
 "Checking Sources… %lld/%lld" = "ソースを確認中… %1$lld/%2$lld";
 "Check Source Speed" = "ソースの速度を確認";
 "Hide Duplicate Sources (%lld)" = "重複するソースを隠す（%lld）";
+"Remove from Group" = "グループから外す";
+"Add to Group" = "グループに追加";
+"New Group…" = "新規グループ…";
+"Hide All Sources" = "すべてのソースを隠す";
+"Press and hold a source to add it to your own group." = "ソースを長押しすると、自分のグループに追加できます。";
+"New Group" = "新規グループ";
+"Group Name" = "グループ名";

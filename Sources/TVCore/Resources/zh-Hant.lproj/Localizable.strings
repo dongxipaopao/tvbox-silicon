@@ -2421,3 +2421,10 @@
 "Checking Sources… %lld/%lld" = "正在檢測來源… %1$lld/%2$lld";
 "Check Source Speed" = "檢測來源速度";
 "Hide Duplicate Sources (%lld)" = "隱藏重複來源（%lld）";
+"Remove from Group" = "移出分組";
+"Add to Group" = "加入分組";
+"New Group…" = "新增分組…";
+"Hide All Sources" = "隱藏全部來源";
+"Press and hold a source to add it to your own group." = "長按一個來源，可將它加入你自己的分組。";
+"New Group" = "新增分組";
+"Group Name" = "分組名稱";

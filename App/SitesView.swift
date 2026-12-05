@@ -1056,6 +1056,40 @@ struct HiddenSourcesEditor: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var check = SourceSpeedCheck()
+    @State private var customs = CustomSourceGroups.shared
+    #if !os(tvOS)
+    @State private var namingWith: String?
+    @State private var newName = ""
+    #endif
+
+    private func siteKey(_ site: Site) -> String? {
+        store.subscription.map { CustomSourceGroups.key(site, origin: $0.origin) }
+    }
+    private func customMembers(_ group: CustomSourceGroups.Group, _ groups: [SourceGroup]) -> [Site] {
+        guard let config = store.subscription else { return [] }
+        return customs.sites(in: group, among: groups.flatMap(\.sites), origin: config.origin)
+    }
+    private func startGroup(with key: String) {
+        #if os(tvOS)
+        customs.create(name: L10n.text("Group") + " \(customs.groups.count + 1)", keys: [key])
+        #else
+        newName = ""
+        namingWith = key
+        #endif
+    }
+    /// Press and hold a source: add it to a group of the viewer's own, take it out, or start a new group.
+    @ViewBuilder private func groupMenu(_ site: Site) -> some View {
+        if let key = siteKey(site) {
+            ForEach(customs.groups) { group in
+                if group.keys.contains(key) {
+                    Button(L10n.text("Remove from Group") + " · " + group.name) { customs.remove(key, from: group.id) }
+                } else {
+                    Button(L10n.text("Add to Group") + " · " + group.name) { customs.add(key, to: group.id) }
+                }
+            }
+            Button(L10n.text("New Group…")) { startGroup(with: key) }
+        }
+    }
 
     /// The shown sources that another subscription also lists under the same name, the slower of each pair.
     private func duplicates(_ groups: [SourceGroup]) -> [Site] {
@@ -1112,7 +1146,24 @@ struct HiddenSourcesEditor: View {
                     if !extras.isEmpty {
                         TVSettingsAction(title: L10n.text("Hide Duplicate Sources (%lld)", extras.count)) { setHidden(extras, true) }
                     }
+                    TVSettingsAction(title: L10n.text("Hide All Sources")) { setHidden(groups.flatMap(\.sites), true) }
+                        .disabled(hiddenCount == groups.flatMap(\.sites).count)
+                    Text(L10n.text("Press and hold a source to add it to your own group."))
+                        .font(.system(size: 22)).foregroundStyle(.secondary).padding(.top, 8)
                     Color.clear.frame(height: 16)
+                    ForEach(customs.groups) { custom in
+                        let members = customMembers(custom, groups)
+                        let hiddenMembers = members.filter(isHidden)
+                        Text(custom.name + " · \(members.count)").font(.system(size: 31, weight: .semibold)).lineLimit(1)
+                            .padding(.top, 20).padding(.bottom, 6)
+                            .accessibilityAddTraits(.isHeader)
+                        HStack(spacing: 16) {
+                            TVSettingsAction(title: L10n.text("Show All")) { setHidden(members, false) }.disabled(hiddenMembers.isEmpty)
+                            TVSettingsAction(title: L10n.text("Hide All")) { setHidden(members, true) }.disabled(hiddenMembers.count == members.count)
+                            TVSettingsAction(title: L10n.text("Delete Group")) { customs.delete(custom.id) }
+                        }
+                        .focusSection()
+                    }
                     ForEach(groups) { group in
                         let hidden = group.sites.filter(isHidden)
                         Text(L10n.text(group.title)).font(.system(size: 31, weight: .semibold)).lineLimit(1)
@@ -1132,6 +1183,7 @@ struct HiddenSourcesEditor: View {
                                 }
                             }
                             .glassRow()
+                            .contextMenu { groupMenu(site) }
                             .accessibilityAddTraits(shown ? [.isSelected] : [])
                             .accessibilityIdentifier("sources.hidden.row." + site.key)
                         }
@@ -1153,6 +1205,19 @@ struct HiddenSourcesEditor: View {
                         #if os(iOS)
                         .listRowBackground(Surface())
                         #endif
+                    Text(L10n.text("Press and hold a source to add it to your own group."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                        #if os(iOS)
+                        .listRowBackground(Surface())
+                        #endif
+                    Button { withAnimation(.smooth) { setHidden(groups.flatMap(\.sites), true) } } label: {
+                        Label(L10n.text("Hide All Sources"), systemImage: "eye.slash")
+                    }
+                    .disabled(hiddenCount == groups.flatMap(\.sites).count)
+                    .accessibilityIdentifier("sources.hidden.hideAll")
+                    #if os(iOS)
+                    .listRowBackground(Surface())
+                    #endif
                     Button { runCheck(groups) } label: {
                         Label(checkTitle(), systemImage: "speedometer")
                     }
@@ -1181,6 +1246,26 @@ struct HiddenSourcesEditor: View {
                 } footer: {
                     Text(L10n.text("Sources come from your subscriptions, so a source is hidden rather than deleted. To delete a whole subscription, open it in Settings."))
                 }
+                ForEach(customs.groups) { custom in
+                    let members = customMembers(custom, groups)
+                    let hiddenMembers = members.filter(isHidden)
+                    Section {
+                        Text(custom.name + " · \(members.count)").font(.body.weight(.medium))
+                            #if os(iOS)
+                            .listRowBackground(Surface())
+                            #endif
+                    } header: {
+                        HStack(spacing: 12) {
+                            Text(custom.name).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Button(L10n.text("Show All")) { setHidden(members, false) }.disabled(hiddenMembers.isEmpty)
+                            Button(L10n.text("Hide All")) { setHidden(members, true) }.disabled(hiddenMembers.count == members.count)
+                            Button(L10n.text("Delete Group"), role: .destructive) { customs.delete(custom.id) }
+                        }
+                        .buttonStyle(.borderless)
+                        .textCase(nil)
+                    }
+                }
                 ForEach(groups) { group in
                     let hidden = group.sites.filter(isHidden)
                     Section {
@@ -1188,6 +1273,7 @@ struct HiddenSourcesEditor: View {
                             let shown = !isHidden(site)
                             Button { setHidden([site], shown) } label: { HiddenSourceRow(site: site, shown: shown) }
                                 .buttonStyle(.plain)
+                                .contextMenu { groupMenu(site) }
                                 .accessibilityAddTraits(shown ? [.isSelected] : [])
                                 .accessibilityIdentifier("sources.hidden.row." + site.key)
                                 #if os(iOS)
@@ -1227,6 +1313,14 @@ struct HiddenSourcesEditor: View {
                 }
                 #endif
             }
+        }
+        .alert(L10n.text("New Group"), isPresented: Binding(get: { namingWith != nil }, set: { if !$0 { namingWith = nil } })) {
+            TextField(L10n.text("Group Name"), text: $newName)
+            Button(L10n.text("Create")) {
+                if let key = namingWith { customs.create(name: newName, keys: [key]) }
+                namingWith = nil
+            }
+            Button(L10n.text("Cancel"), role: .cancel) { namingWith = nil }
         }
         #if os(macOS)
         .frame(width: 480, height: 600)

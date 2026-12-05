@@ -2421,3 +2421,10 @@
 "Checking Sources… %lld/%lld" = "Checking Sources… %lld/%lld";
 "Check Source Speed" = "Check Source Speed";
 "Hide Duplicate Sources (%lld)" = "Hide Duplicate Sources (%lld)";
+"Remove from Group" = "Remove from Group";
+"Add to Group" = "Add to Group";
+"New Group…" = "New Group…";
+"Hide All Sources" = "Hide All Sources";
+"Press and hold a source to add it to your own group." = "Press and hold a source to add it to your own group.";
+"New Group" = "New Group";
+"Group Name" = "Group Name";
