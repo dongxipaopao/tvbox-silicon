@@ -1361,6 +1361,12 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         // The video's own subtitles are in AVKit's Subtitles menu, not here: looking here, people took them for missing (#1524).
         var children: [UIMenuElement] = [UIMenu(title: ownSubtitles ? L10n.text(Self.ownSubtitlesNote) : "", options: .displayInline, children: files)]
         if !ownSubtitles { children.append(UIAction(title: L10n.text(Self.noOwnSubtitlesNote), attributes: [.disabled]) { _ in }) }
+        children.append(UIAction(title: L10n.text("Search Online…"), image: UIImage(systemName: "magnifyingglass")) { [weak presenter] _ in
+            guard let presenter else { return }
+            let host = UIHostingController(rootView: TVSubtitleSearchView(subtitles: external))
+            host.modalPresentationStyle = .fullScreen
+            present(host, over: presenter)
+        })
         children.append(UIAction(title: L10n.text("Add Subtitles from Address…"), image: UIImage(systemName: "link")) { [weak presenter] _ in
             if let presenter { askAddress(external, from: presenter) }
         })

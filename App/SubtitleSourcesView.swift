@@ -1,5 +1,8 @@
 import SwiftUI
 import TVCore
+#if os(iOS)
+import UIKit
+#endif
 
 /// Settings › Subtitle Sources (#576 M2): the services subtitle search asks, each switched on or off, with the key
 /// it needs; and scripts added by address. Keys go to the Keychain, never to the app's files or its logs.
@@ -142,6 +145,8 @@ struct SubtitleSourcePage: View {
     @State private var enabled = false
     @State private var values: [String: String] = [:]
     @State private var loaded = false
+    @State private var checking = false
+    @State private var checkResult: String?
 
     var body: some View {
         page
@@ -178,6 +183,9 @@ struct SubtitleSourcePage: View {
                 TVSettingsSection(title: L10n.text("Account"), footer: item.credentials.compactMap(\.note).joined(separator: "\n")) {
                     ForEach(item.credentials) { field in
                         TVSettingsField(title: Self.title(field), text: binding(field.key), secret: field.secret)
+                    }
+                    if item.id == "assrt" {
+                        TVSettingsAction(title: L10n.text("Check Key"), value: checkResult ?? "") { checkKey() }
                     }
                 }
             }
@@ -216,6 +224,22 @@ struct SubtitleSourcePage: View {
                             .multilineTextAlignment(.trailing)
                         }
                     }
+                    if item.id == "assrt" {
+                        #if os(iOS)
+                        Button(L10n.text("Paste from Clipboard")) {
+                            if let text = UIPasteboard.general.string { values["token"] = text.trimmingCharacters(in: .whitespacesAndNewlines) }
+                        }
+                        #endif
+                        Button { checkKey() } label: {
+                            HStack {
+                                Text(L10n.text("Check Key"))
+                                Spacer()
+                                if checking { ProgressView().appControlSize(.small) }
+                                else if let checkResult { Text(checkResult).foregroundStyle(.secondary).multilineTextAlignment(.trailing) }
+                            }
+                        }
+                        .disabled(checking)
+                    }
                 } header: {
                     Text(L10n.text("Account"))
                 } footer: {
@@ -240,6 +264,17 @@ struct SubtitleSourcePage: View {
 
     /// The field's name as the source gives it, in the viewer's language when it is one the app knows.
     static func title(_ field: SubtitleProviderManifest.Credential) -> String { L10n.text(field.title) }
+
+    /// One call to Assrt's quota endpoint with the viewer's own key, to say at once whether it is accepted.
+    private func checkKey() {
+        guard !checking else { return }
+        checking = true; checkResult = nil
+        let token = values["token"] ?? ""
+        Task {
+            checkResult = await AssrtKeyCheck.run(token)
+            checking = false
+        }
+    }
 
     private func remove() {
         Task {
@@ -395,5 +430,25 @@ extension SubtitleCandidate {
     /// Why it ranks where it does, then what kind of subtitles they are.
     var tags: [String] {
         reasons.map(\.title) + (forced ? [L10n.text("Forced")] : []) + (hearingImpaired ? [L10n.text("SDH")] : [])
+    }
+}
+
+enum AssrtKeyCheck {
+    static func run(_ token: String) async -> String {
+        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return L10n.text("Required") }
+        var parts = URLComponents(string: "https://api.assrt.net/v1/user/quota")
+        parts?.queryItems = [URLQueryItem(name: "token", value: trimmed)]
+        guard let url = parts?.url else { return L10n.text("Required") }
+        do {
+            var request = URLRequest(url: url, timeoutInterval: 15)
+            request.httpMethod = "GET"
+            let (data, _) = try await URLSession.shared.data(for: request)
+            let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+            let status = (answer?["status"] as? NSNumber)?.intValue ?? -1
+            return status == 0 ? L10n.text("Key accepted.") : L10n.text("Assrt did not accept the key (%@).", String(status))
+        } catch {
+            return error.localizedDescription
+        }
     }
 }

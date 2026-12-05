@@ -93,6 +93,16 @@ import UniformTypeIdentifiers
         }
         headers = channel.headers
         scope = channel.historyContext?.id ?? channel.skipScope
+        if let remembered = SubtitleChoiceStore.load(scope: scope) {
+            // The subtitle picked for this video before comes back by itself: only its own download, no new search.
+            Task { [weak self] in
+                let sources = await SubtitleSourceLibrary.shared.searchSources()
+                guard let self, self.generation == current, !sources.isEmpty else { return }
+                self.sources = sources
+                self.automatic = false
+                self.download(remembered)
+            }
+        }
         timing = SubtitleTimingStore.load(scope: scope)
         cues?.timing = timing
         let included = Remux.subtitleSources(url)
@@ -361,6 +371,8 @@ import UniformTypeIdentifiers
             guard let document = documents.first else { return }
             entries[index].state = .ready(document)
             if chosen { select(id) }
+            // A subtitle the viewer picked from a search is remembered for this video (an episode of its series).
+            if chosen, let candidate = entries[index].candidate { SubtitleChoiceStore.save(candidate, scope: scope) }
             if selected == id { show() }
         case .failure(let error):
             if error is CancellationError || (error as? URLError)?.code == .cancelled { return }
@@ -532,3 +544,29 @@ extension View {
     }
 }
 #endif
+
+/// The subtitle picked from a search, per video (the same scope as its timing), so the next time the video plays it
+/// comes back without searching again. The newest 200 videos are kept.
+enum SubtitleChoiceStore {
+    static let key = "subtitleChoices", limit = 200
+    private struct Saved: Codable { var candidate: SubtitleCandidate; var at: Double }
+
+    private static func all(_ defaults: UserDefaults) -> [String: Saved] {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([String: Saved].self, from: $0) } ?? [:]
+    }
+
+    static func load(scope: String?, _ defaults: UserDefaults = .standard) -> SubtitleCandidate? {
+        guard let scope else { return nil }
+        return all(defaults)[scope]?.candidate
+    }
+
+    static func save(_ candidate: SubtitleCandidate, scope: String?, _ defaults: UserDefaults = .standard) {
+        guard let scope else { return }
+        var saved = all(defaults)
+        saved[scope] = Saved(candidate: candidate, at: Date().timeIntervalSince1970)
+        if saved.count > limit {
+            for old in saved.sorted(by: { $0.value.at < $1.value.at }).prefix(saved.count - limit) { saved[old.key] = nil }
+        }
+        defaults.set(try? JSONEncoder().encode(saved), forKey: key)
+    }
+}

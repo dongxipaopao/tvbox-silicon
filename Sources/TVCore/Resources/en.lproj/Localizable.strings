@@ -2428,3 +2428,7 @@
 "Press and hold a source to add it to your own group." = "Press and hold a source to add it to your own group.";
 "New Group" = "New Group";
 "Group Name" = "Group Name";
+"Check Key" = "Check Key";
+"Key accepted." = "Key accepted.";
+"Paste from Clipboard" = "Paste from Clipboard";
+"Assrt did not accept the key (%@)." = "Assrt did not accept the key (%@).";

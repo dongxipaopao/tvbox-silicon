@@ -2428,3 +2428,7 @@
 "Press and hold a source to add it to your own group." = "长按一个源，可把它加入你自己的分组。";
 "New Group" = "新建分组";
 "Group Name" = "分组名称";
+"Check Key" = "检查密钥";
+"Key accepted." = "密钥有效。";
+"Paste from Clipboard" = "从剪贴板粘贴";
+"Assrt did not accept the key (%@)." = "射手网不接受这个密钥（%@）。";

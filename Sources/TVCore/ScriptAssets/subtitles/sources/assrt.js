@@ -58,7 +58,7 @@ const subtitleSource = {
         domains: ['assrt.net'],
         languages: ['zh-Hans', 'zh-Hant', 'en'],
         homepage: 'https://assrt.net/usercp.php',
-        credentials: [{ key: 'token', title: 'API Token', secret: true, required: true, note: 'assrt.net › 用户中心' }],
+        credentials: [{ key: 'token', title: 'API Token', secret: true, required: true, note: 'assrt.net › 用户中心（免费注册后在个人资料页复制 Token）。字幕服务由 assrt.net 提供' }],
     },
 
     async search(hint, context) {
