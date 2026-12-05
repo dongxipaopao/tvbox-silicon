@@ -2436,3 +2436,4 @@
 "Hide Hidden Playlists" = "不显示已隐藏的列表";
 "Show Hidden Playlists" = "显示已隐藏的列表";
 "Shown" = "显示";
+"The address of an M3U or TXT live playlist, or of a TVBox subscription that lists live playlists." = "输入 M3U 或 TXT 直播列表的地址，或包含直播列表的 TVBox 订阅地址。";
