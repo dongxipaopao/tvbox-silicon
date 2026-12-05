@@ -25,6 +25,8 @@ public enum BilibiliAPI {
         public let aid: Int, cid: Int
         /// The PGC episode (ep_id); nil for an ordinary video's part.
         public let episode: Int?
+        /// `aid_cid` (with `_ep` for a PGC episode): the key the part is saved under.
+        public var address: String { episode.map { "\(aid)_\(cid)_\($0)" } ?? "\(aid)_\(cid)" }
         public init?(address: String) {
             let fields = address.split(separator: "_").map { Int($0) }
             guard (2...3).contains(fields.count), let aid = fields[0], let cid = fields[1], aid > 0, cid > 0 else { return nil }

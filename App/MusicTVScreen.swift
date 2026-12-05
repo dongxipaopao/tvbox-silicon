@@ -105,6 +105,8 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         var openQueue: (() -> Void)?
         let up = UITapGestureRecognizer(), down = UITapGestureRecognizer()
         let left = UITapGestureRecognizer()
+        /// Play/Pause on the bare screen: AVKit ignores it while its controls are off, so the song never stopped (T411).
+        let playPause = UITapGestureRecognizer()
         /// Fires the moment the centre button goes down, to switch AVKit's controls on for that very press.
         let select = UILongPressGestureRecognizer()
         override init() {
@@ -119,11 +121,19 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
             left.cancelsTouchesInView = false
             left.delegate = self
             left.addTarget(self, action: #selector(pressedLeft))
+            playPause.allowedPressTypes = [NSNumber(value: UIPress.PressType.playPause.rawValue)]
+            playPause.cancelsTouchesInView = false
+            playPause.delegate = self
+            playPause.addTarget(self, action: #selector(pressedPlayPause))
             select.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
             select.minimumPressDuration = 0
             select.cancelsTouchesInView = false
             select.delegate = self
             select.addTarget(self, action: #selector(pressedSelect))
+        }
+        @objc private func pressedPlayPause() {
+            guard !barVisible, let music = store?.music else { return }
+            music.toggle()
         }
         @objc private func pressedSelect() {
             guard select.state == .began, !controlsOn else { return }
@@ -185,6 +195,7 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         context.coordinator.openQueue = openQueue
         controller.view.addGestureRecognizer(context.coordinator.left)
         controller.view.addGestureRecognizer(context.coordinator.select)
+        controller.view.addGestureRecognizer(context.coordinator.playPause)
         context.coordinator.store = store
         controller.barVisible = { [weak coordinator = context.coordinator] in coordinator?.barVisible ?? true }
         if MusicUpDownSongChange.enabled {
