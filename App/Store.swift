@@ -192,14 +192,41 @@ import TVCore
     /// Plays the previous (-1) or next (+1) video of the Bilibili list; the list grows by a page at its end.
     func stepBilibili(_ delta: Int) {
         guard let feed = bilibiliFeed else { return }
+        // A video is still being resolved: the press is kept and applied when it is done, not dropped (T407).
+        if feed.busy { bilibiliPendingStep += delta; return }
         playBilibili(at: feed.index + delta)
+    }
+    /// Up or Down presses that came while a video was resolving, added up.
+    @ObservationIgnored var bilibiliPendingStep = 0
+    /// Videos of the Bilibili list that failed one after another; a video that plays sets it back to 0.
+    @ObservationIgnored var bilibiliFailures = 0
+    /// The Bilibili video on screen cannot play: the next one starts after a short pause, never the failure page. After
+    /// five failures in a row it stops with a light line, and Up and Down still move on.
+    func bilibiliPlaybackFailed(_ channel: Channel) {
+        guard playing?.id == channel.id, let feed = bilibiliFeed, channel.bilibiliPart != nil, channel.bilibiliPart == feed.playingPart else { return }
+        bilibiliFailures += 1
+        if bilibiliFailures > 5 {
+            showToast(L10n.text("This video can't play. Press Up or Down for another."))
+            return
+        }
+        showToast(L10n.text("%@ can't play, trying the next video", channel.name))
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let self, self.playing?.id == channel.id else { return }
+            self.stepBilibili(1)
+        }
     }
     /// Plays the video at `target` in the Bilibili list (the full-screen list panel's choice, or a step).
     func playBilibili(at target: Int) {
         guard let feed = bilibiliFeed, !feed.busy else { return }
         feed.busy = true
         Task { @MainActor in
-            defer { feed.busy = false }
+            defer {
+                feed.busy = false
+                let pending = bilibiliPendingStep
+                bilibiliPendingStep = 0
+                if pending != 0 { playBilibili(at: feed.index + pending) }
+            }
             let toast: @MainActor (String) -> Void = { [weak self] in self?.showToast($0) }
             if target < 0 { toast(L10n.text("This is the first video")); return }
             if target >= feed.videos.count { await feed.extend() }

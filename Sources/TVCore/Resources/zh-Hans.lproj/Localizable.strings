@@ -2438,3 +2438,5 @@
 "Shown" = "显示";
 "The address of an M3U or TXT live playlist, or of a TVBox subscription that lists live playlists." = "输入 M3U 或 TXT 直播列表的地址，或包含直播列表的 TVBox 订阅地址。";
 "Couldn't load the UP主 list. Try again." = "UP主列表加载失败，点此重试。";
+"This video can't play. Press Up or Down for another." = "这个视频暂时播放不了，按上下键换一个。";
+"%@ can't play, trying the next video" = "%@ 播放不了，正在试下一个视频";

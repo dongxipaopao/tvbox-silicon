@@ -76,6 +76,15 @@ struct PlaybackView: View {
     #endif
     /// A channel picked from the live list: when it fails, the next channel plays by itself instead of an error page.
     private var liveListed: Bool { channel.historyContext == nil && store.liveIDs.contains(channel.id) }
+    /// The player stays on screen, with no failure page, when the stream cannot play: a live channel and a video of the
+    /// Bilibili list both move on to the next one by themselves (T407).
+    private var keepsPlayer: Bool {
+        #if os(tvOS)
+        liveListed || bilibiliSteps
+        #else
+        liveListed
+        #endif
+    }
     #if os(macOS)
     @State private var importsSubtitleFile = false
     @State private var asksSubtitleAddress = false
@@ -105,7 +114,7 @@ struct PlaybackView: View {
             #endif
             #if os(tvOS)
             // Remove the native focus environment while recovery controls are shown.
-            if session.error == nil || liveListed {
+            if session.error == nil || keepsPlayer {
                 NativePlayerView(player: session.player,
                                  subtitles: session.subtitles, qualities: session.qualities, quality: session.quality, choose: { session.choose(quality: $0) },
                                  audio: session.audioChoices, audioChoice: session.audioChoice, chooseAudio: { session.chooseAudio($0) },
@@ -140,7 +149,7 @@ struct PlaybackView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 24) {
                         Text(liveToast).font(.callout).lineLimit(1)
                         Spacer(minLength: 0)
-                        LiveResolutionLine(session: session)
+                        if liveListed { LiveResolutionLine(session: session) }
                     }
                         .padding(.horizontal, 60).padding(.top, 24)
                         .shadow(color: .black.opacity(0.75), radius: 4, y: 1)
@@ -152,7 +161,7 @@ struct PlaybackView: View {
             }
             // Until the picture starts, AVKit's player keeps the Back press to itself, so a stream that never
             // loads (a dead live channel) left no way out but quitting the app. This takes focus and closes instead.
-            if (session.error == nil || liveListed) && !session.showsPicture {
+            if (session.error == nil || keepsPlayer) && !session.showsPicture {
                 Color.clear.loadingFocus(takeFocus: true) { dismiss() }
                     .accessibilityIdentifier("player.waiting")
             }
@@ -161,6 +170,9 @@ struct PlaybackView: View {
             Group {
                 if showsPlaybackInfo && session.error == nil && session.showsPicture && transportBar.visible {
                     PlaybackInfoPanel(session: session)
+                        #if os(tvOS)
+                        .padding(.leading, 28).padding(.top, 12)
+                        #endif
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .transition(.opacity)
                 }
@@ -263,8 +275,13 @@ struct PlaybackView: View {
         .onChange(of: channel) { _, channel in startCatalogPlayback(session, channel: channel, store: store); showOnStart(opening: false) }
         #if !os(macOS)
         // A live channel that cannot play moves on to the next one (a few in a row at most); a channel that plays resets the count.
-        .onChange(of: session.error != nil, initial: true) { _, failed in if failed && liveListed { store.liveChannelFailed(channel) } }
-        .onChange(of: session.showsPicture) { _, shown in if shown { store.liveFailures = 0 } }
+        .onChange(of: session.error != nil, initial: true) { _, failed in
+            if failed && liveListed { store.liveChannelFailed(channel) }
+            #if os(tvOS)
+            if failed && bilibiliSteps { store.bilibiliPlaybackFailed(channel) }
+            #endif
+        }
+        .onChange(of: session.showsPicture) { _, shown in if shown { store.liveFailures = 0; store.bilibiliFailures = 0 } }
         #endif
         #if os(iOS)
         .onChange(of: session.showsPicture || session.error != nil, initial: true) { _, started in watch?.started(started) }
@@ -504,7 +521,7 @@ struct PlaybackView: View {
     }
 
     @ViewBuilder private var status: some View {
-        if session.error != nil, liveListed {
+        if session.error != nil, keepsPlayer {
             // Live TV never shows the failure page: the next channel is already starting (or, when none plays, a light line).
             #if os(iOS)
             Text(L10n.text("Channel can't play, trying the next one")).font(.callout).foregroundStyle(.white.opacity(0.85))
@@ -2456,9 +2473,14 @@ struct PlaybackInfoPanel: View {
         .font(.system(size: Metrics.font, weight: .medium)).monospacedDigit()
         .foregroundStyle(.white.opacity(0.92))
         .padding(.horizontal, Metrics.padding * 1.3).padding(.vertical, Metrics.padding)
-        // A plain tint, not a material: it sits over moving video, where a blur would redraw every frame.
+        // The same clear glass card as the start badge (T407), tucked toward the corner.
+        #if os(macOS)
         .background(.black.opacity(0.5), in: RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous).strokeBorder(.white.opacity(0.12), lineWidth: 1) }
+        #else
+        .modifier(ClearGlass(shape: RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)))
+        #endif
+        .overlay { RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous).strokeBorder(.white.opacity(0.3), lineWidth: 1) }
+        .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
         .opacity(rows.isEmpty ? 0 : 1)
         .animation(.smooth(duration: 0.25), value: rows.map(\.id))
         .environment(\.colorScheme, .dark)
@@ -2480,7 +2502,7 @@ struct PlaybackInfoPanel: View {
 
     private enum Metrics {
         #if os(tvOS)
-        static let font: CGFloat = 21, spacing: CGFloat = 6, padding: CGFloat = 14, corner: CGFloat = 18, icon: CGFloat = 28
+        static let font: CGFloat = 16, spacing: CGFloat = 4, padding: CGFloat = 9, corner: CGFloat = 14, icon: CGFloat = 20
         #else
         static let font: CGFloat = 11.5, spacing: CGFloat = 3, padding: CGFloat = 8, corner: CGFloat = 10, icon: CGFloat = 15
         #endif

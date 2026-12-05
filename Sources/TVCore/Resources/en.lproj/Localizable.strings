@@ -2437,3 +2437,5 @@
 "Show Hidden Playlists" = "Show Hidden Playlists";
 "Shown" = "Shown";
 "Couldn't load the UP主 list. Try again." = "Couldn't load the UP主 list. Try again.";
+"This video can't play. Press Up or Down for another." = "This video can't play. Press Up or Down for another.";
+"%@ can't play, trying the next video" = "%@ can't play, trying the next video";

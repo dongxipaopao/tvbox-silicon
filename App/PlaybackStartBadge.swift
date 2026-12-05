@@ -97,7 +97,7 @@ struct PlaybackStartBadge: View {
 }
 
 /// The clear Liquid Glass variant where the system draws it; elsewhere a light material, thinner than before.
-private struct ClearGlass: ViewModifier {
+struct ClearGlass: ViewModifier {
     let shape: RoundedRectangle
     func body(content: Content) -> some View {
         if #available(iOS 26, tvOS 26, *), LiquidGlassSupport.current {
