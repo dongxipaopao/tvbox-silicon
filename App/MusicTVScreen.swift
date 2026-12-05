@@ -179,6 +179,8 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         controller.delegate = context.coordinator
         controller.showsPlaybackControls = false
         if #available(tvOS 15.0, *) { controller.transportBarIncludesTitleView = false }
+        // The system Info tab (简介 in Chinese) shows under the bar for any item with metadata; the music screen has no use for it (T410).
+        controller.playbackControlsIncludeInfoViews = false
         context.coordinator.controller = controller
         context.coordinator.openQueue = openQueue
         controller.view.addGestureRecognizer(context.coordinator.left)
