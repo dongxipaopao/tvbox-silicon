@@ -133,6 +133,15 @@ struct DiscoverDetailView: View {
     @ViewBuilder private var page: some View {
         #if os(tvOS)
         tvPage
+            // The magnifier is fixed at the top right, on the top row; it never sits among the page's buttons.
+            .overlay(alignment: .topTrailing) {
+                Button { searchShown = true } label: { Image(systemName: "magnifyingglass") }
+                    .glassPill()
+                    .accessibilityLabel(L10n.text("Search Catalog"))
+                    .accessibilityIdentifier("discover.detail.search")
+                    .focusSection()
+                    .padding(.top, 50).padding(.trailing, 50)
+            }
         #else
         GeometryReader { geometry in
             let width = geometry.size.width
@@ -1390,7 +1399,6 @@ extension DiscoverDetailView {
                         if airing != nil {
                             tvIconButton("calendar", "Air Calendar", "discover.detail.airCalendar") { airCalendarShown = true }
                         }
-                        tvIconButton("text.magnifyingglass", "Search Catalog", "discover.detail.search") { searchShown = true }
                     }
                 }.frame(width: 368).focusSection()
                 VStack(alignment: .leading, spacing: 14) {

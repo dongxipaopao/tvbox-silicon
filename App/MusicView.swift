@@ -41,6 +41,15 @@ struct MusicView: View {
     @State private var qaDownloads = UserDefaults.standard.bool(forKey: "qaMusicDownloads")
     #endif
 
+    /// The Apple TV's keyboard opens from the magnifier fixed at the top right; elsewhere the page's own control opens it.
+    private var searchExternal: Binding<Bool>? {
+        #if os(tvOS)
+        nil
+        #else
+        $searching
+        #endif
+    }
+
     var body: some View {
         let search = store.musicSearch
         ScrollView {
@@ -52,11 +61,7 @@ struct MusicView: View {
                 HStack(alignment: .top, spacing: 0) {
                     if typed.isEmpty || typed == search.query { MusicNowPlayingButton() }
                     Spacer(minLength: 0)
-                    Button { searching = true } label: { Image(systemName: "magnifyingglass") }
-                        .glassPill()
-                        .accessibilityLabel(L10n.text("Song, artist, album or playlist"))
-                        .accessibilityIdentifier("search.entry")
-                        .padding(.bottom, 16)
+                    // The magnifier is the fixed one at the page's top right (`tvSearchEntry`), not part of this row.
                 }
                 .focusSection()
                 if !typed.isEmpty, typed != search.query {
@@ -79,7 +84,7 @@ struct MusicView: View {
         .defaultFocus($musicFocus, "music.firstCover")
         #endif
         .screenBackdrop()
-        .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), external: $searching) {
+        .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), external: searchExternal) {
             guard !openLinkedPlaylist(query) else { return }
             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
