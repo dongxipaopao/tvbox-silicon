@@ -2760,6 +2760,31 @@ struct TVSettingsSubpage<Hero: View, Content: View>: View {
     }
 }
 
+/// Music Settings' page: the title as one small line along the top and the rows across the whole width, so a source's
+/// name and version are not cut short (T421). The other settings pages keep `TVSettingsSubpage`.
+struct TVSettingsWideSubpage<Content: View>: View {
+    let title: String
+    @ViewBuilder var content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title).font(.system(size: 28, weight: .semibold)).foregroundStyle(.secondary)
+                .padding(.top, 36).padding(.bottom, 8).padding(.leading, 28)
+                .accessibilityAddTraits(.isHeader)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 48) { content }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .glassRowInsets()
+                    .padding(.vertical, 30)
+            }
+            .scrollClipDisabled()
+            .tvFocusSection()
+        }
+        .padding(.horizontal, Layout.gutter)
+        .screenBackdrop()
+        .screenTitle("")
+    }
+}
+
 extension TVSettingsSubpage where Hero == TVSettingsSymbol {
     init(symbol: String, title: String, subtitle: String? = nil, @ViewBuilder content: () -> Content) {
         self.init(title: title, subtitle: subtitle, hero: { TVSettingsSymbol(name: symbol) }, content: content)

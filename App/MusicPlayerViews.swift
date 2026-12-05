@@ -467,7 +467,7 @@ struct MusicSettingsView: View {
         #if os(tvOS)
         // A page like Settings' own, over the whole screen: a tvOS sheet is a small card that cut the
         // channels off. Quality steps through its choices; Menu closes the page.
-        TVSettingsSubpage(symbol: "slider.horizontal.3", title: L10n.text("Music Settings")) {
+        TVSettingsWideSubpage(title: L10n.text("Music Settings")) {
             TVSettingsSection(footer: Self.qualityNote) {
                 TVSettingsAction(title: L10n.text("Audio Quality"), value: music.preferences.quality.name) {
                     let choices = MusicQualityPreference.allCases
@@ -761,19 +761,25 @@ struct MusicScrubber: View {
 struct MusicLXSourcesSection: View {
     @State private var model = MusicLXSourcesModel()
     @State private var address = ""
+    /// The list starts folded, behind an arrow after the title; the choice is kept (T421).
+    @AppStorage("music.lxSourcesFolded") private var folded = true
     var body: some View {
-        TVSettingsSection(title: L10n.text("LX Music Sources"), footer: [model.message, MusicLXSourcesModel.note].compactMap { $0 }.joined(separator: "\n\n")) {
-            ForEach(model.sources) { source in
-                TVLXSourceRow(model: model, source: source)
-            }
-            // Apple TV has no files to pick: sources come from an address.
-            TVSettingsField(title: L10n.text("Add from Address"), text: $address)
-                .disabled(model.busy)
-                .onChange(of: address) { _, text in
-                    guard !text.isEmpty else { return }
-                    model.add(address: text)
-                    address = ""
+        TVSettingsSection(title: L10n.text("LX Music Sources"),
+                          footer: folded ? nil : [model.message, MusicLXSourcesModel.note].compactMap { $0 }.joined(separator: "\n\n"),
+                          folded: $folded) {
+            if !folded {
+                ForEach(model.sources) { source in
+                    TVLXSourceRow(model: model, source: source)
                 }
+                // Apple TV has no files to pick: sources come from an address.
+                TVSettingsField(title: L10n.text("Add from Address"), text: $address)
+                    .disabled(model.busy)
+                    .onChange(of: address) { _, text in
+                        guard !text.isEmpty else { return }
+                        model.add(address: text)
+                        address = ""
+                    }
+            }
         }
     }
 }
