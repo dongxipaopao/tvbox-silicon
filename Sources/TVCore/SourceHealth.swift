@@ -47,6 +47,11 @@ import Observation
     public nonisolated static func key(origin: URL, sourceKey: String) -> String { origin.absoluteString + "|" + sourceKey }
     nonisolated static func key(_ site: Site, origin: URL) -> String { key(origin: site.origin(or: origin), sourceKey: site.sourceKey) }
 
+    /// How many seconds the source takes to answer, smoothed; nil before it has answered.
+    public func latency(_ site: Site, origin: URL) -> Double? {
+        records[Self.key(site, origin: origin)].flatMap { $0.lastSuccess == nil ? nil : $0.latency }
+    }
+
     public func status(_ site: Site, origin: URL, now: Date = Date()) -> Status {
         guard let record = records[Self.key(site, origin: origin)] else { return .unknown }
         if let until = record.cooldownUntil, until > now { return .failing }

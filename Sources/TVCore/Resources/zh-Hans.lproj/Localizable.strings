@@ -2418,3 +2418,6 @@
 "Mark as Played" = "标记为已播放";
 "Remove from Continue Watching" = "从继续观看中移除";
 "Progress" = "进度";
+"Checking Sources… %lld/%lld" = "正在检测来源… %1$lld/%2$lld";
+"Check Source Speed" = "检测来源速度";
+"Hide Duplicate Sources (%lld)" = "隐藏重复来源（%lld）";

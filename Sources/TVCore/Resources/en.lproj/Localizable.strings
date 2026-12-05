@@ -2418,3 +2418,6 @@
 "Mark as Played" = "Mark as Played";
 "Remove from Continue Watching" = "Remove from Continue Watching";
 "Progress" = "Progress";
+"Checking Sources… %lld/%lld" = "Checking Sources… %lld/%lld";
+"Check Source Speed" = "Check Source Speed";
+"Hide Duplicate Sources (%lld)" = "Hide Duplicate Sources (%lld)";

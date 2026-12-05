@@ -1055,6 +1055,22 @@ struct HideSourcesCard: View {
 struct HiddenSourcesEditor: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @State private var check = SourceSpeedCheck()
+
+    /// The shown sources that another subscription also lists under the same name, the slower of each pair.
+    private func duplicates(_ groups: [SourceGroup]) -> [Site] {
+        guard let config = store.subscription else { return [] }
+        let shown = groups.flatMap(\.sites).filter { !isHidden($0) }
+        return SourceDuplicates.extras(shown) { SourceHealth.shared.latency($0, origin: config.origin) }
+    }
+    private func checkTitle() -> String {
+        check.running ? L10n.text("Checking Sources… %lld/%lld", check.done, check.total) : L10n.text("Check Source Speed")
+    }
+    private func runCheck(_ groups: [SourceGroup]) {
+        guard let config = store.subscription else { return }
+        if check.running { check.cancel(); return }
+        check.start(groups.flatMap(\.sites).filter { !isHidden($0) }, config: config)
+    }
 
     private func isHidden(_ site: Site) -> Bool {
         store.subscription.map { store.hiddenSources.contains(site, origin: $0.origin) } ?? false
@@ -1078,6 +1094,7 @@ struct HiddenSourcesEditor: View {
         let groups = store.sourceGroups(includeHidden: true)
         let hiddenCount = groups.flatMap(\.sites).filter(isHidden).count
         let failing = notWorking(groups)
+        let extras = duplicates(groups)
         #if os(tvOS)
         NavigationStack {
             ScrollView {
@@ -1088,10 +1105,14 @@ struct HiddenSourcesEditor: View {
                         TVSettingsAction(title: L10n.text("Show All Sources")) { setHidden(groups.flatMap(\.sites), false) }
                             .padding(.bottom, failing.isEmpty ? 16 : 0)
                     }
+                    TVSettingsAction(title: checkTitle(), busy: check.running) { runCheck(groups) }
                     if !failing.isEmpty {
                         TVSettingsAction(title: L10n.text("Hide Sources That Aren't Working (%lld)", failing.count)) { setHidden(failing, true) }
-                            .padding(.bottom, 16)
                     }
+                    if !extras.isEmpty {
+                        TVSettingsAction(title: L10n.text("Hide Duplicate Sources (%lld)", extras.count)) { setHidden(extras, true) }
+                    }
+                    Color.clear.frame(height: 16)
                     ForEach(groups) { group in
                         let hidden = group.sites.filter(isHidden)
                         Text(L10n.text(group.title)).font(.system(size: 31, weight: .semibold)).lineLimit(1)
@@ -1132,6 +1153,22 @@ struct HiddenSourcesEditor: View {
                         #if os(iOS)
                         .listRowBackground(Surface())
                         #endif
+                    Button { runCheck(groups) } label: {
+                        Label(checkTitle(), systemImage: "speedometer")
+                    }
+                    .accessibilityIdentifier("sources.hidden.check")
+                    #if os(iOS)
+                    .listRowBackground(Surface())
+                    #endif
+                    if !extras.isEmpty {
+                        Button { withAnimation(.smooth) { setHidden(extras, true) } } label: {
+                            Label(L10n.text("Hide Duplicate Sources (%lld)", extras.count), systemImage: "eye.slash")
+                        }
+                        .accessibilityIdentifier("sources.hidden.duplicates")
+                        #if os(iOS)
+                        .listRowBackground(Surface())
+                        #endif
+                    }
                     if !failing.isEmpty {
                         Button { withAnimation(.smooth) { setHidden(failing, true) } } label: {
                             Label(L10n.text("Hide Sources That Aren't Working (%lld)", failing.count), systemImage: "eye.slash")

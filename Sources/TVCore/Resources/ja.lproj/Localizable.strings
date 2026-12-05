@@ -2530,3 +2530,6 @@
 "Mark as Played" = "再生済みにする";
 "Remove from Continue Watching" = "続きを見るから削除";
 "Progress" = "進捗";
+"Checking Sources… %lld/%lld" = "ソースを確認中… %1$lld/%2$lld";
+"Check Source Speed" = "ソースの速度を確認";
+"Hide Duplicate Sources (%lld)" = "重複するソースを隠す（%lld）";
