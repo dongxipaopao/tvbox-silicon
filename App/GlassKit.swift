@@ -764,6 +764,36 @@ struct SearchQueryButton: View {
     }
 }
 
+/// Where every tvOS page's top row sits (T424): its top edge `top` points from the screen's top, which puts the row on the line of
+/// the back button; the page's own content starts no higher than `contentTop`, so the row never covers a heading.
+enum TVTopRowMetrics {
+    static let top: CGFloat = 50
+    static let contentTop: CGFloat = 130
+}
+
+/// Puts `row` in the top row's place. The page's own top inset is read first (it is 135 points on one page and 110 on
+/// another), so the row is placed from the screen's top whatever the page's safe area is.
+struct TVTopRowSlot<Row: View>: ViewModifier {
+    let row: Row
+    var hidden = false
+    @State private var safeTop: CGFloat = 0
+    func body(content: Content) -> some View {
+        content
+            .background(GeometryReader { proxy in
+                Color.clear
+                    .onAppear { safeTop = proxy.safeAreaInsets.top }
+                    .onChange(of: proxy.safeAreaInsets.top) { _, new in safeTop = new }
+            })
+            .safeAreaInset(edge: .top, spacing: 0) {
+                row
+                    .offset(y: TVTopRowMetrics.top - safeTop)
+                    .frame(height: max(0, TVTopRowMetrics.contentTop - safeTop), alignment: .top)
+                    .opacity(hidden ? 0 : 1).disabled(hidden)
+                    .animation(.easeOut(duration: 0.2), value: hidden)
+            }
+    }
+}
+
 /// Whether the page's top row has scrolled out of view, for a button that shares its row but sits outside the modifier.
 struct TVTopRowScrolledKey: PreferenceKey {
     static let defaultValue = false
@@ -818,30 +848,41 @@ struct TVSearchEntry: ViewModifier {
         }
     }
 
-    private func bar(_ content: Content) -> some View {
-        content
-            .modifier(TVTopRowScroll(scrolled: $scrolled))
-            .preference(key: TVTopRowScrolledKey.self, value: scrolled)
-            .safeAreaInset(edge: .top, spacing: 0) {
-                HStack(spacing: 0) {
-                    if let leading { leading.padding(.leading, Layout.gutter) }
-                    Spacer(minLength: 0)
-                    if let trailing { trailing.padding(.trailing, 20) }
-                    Button { entering = true } label: { Image(systemName: "magnifyingglass") }
-                        .glassPill()
-                        .accessibilityLabel(prompt)
-                        .accessibilityIdentifier("search.entry")
+    private var row: some View {
+        HStack(spacing: 0) {
+            if let leading { leading.padding(.leading, Layout.gutter) }
+            Spacer(minLength: 0)
+            if let trailing { trailing.padding(.trailing, 20) }
+            Button { entering = true } label: { Image(systemName: "magnifyingglass") }
+                .glassPill()
+                .accessibilityLabel(prompt)
+                .accessibilityIdentifier("search.entry")
+        }
+        .frame(maxWidth: .infinity)
+        .focusSection()
+        .padding(.trailing, Layout.gutter)
+    }
+
+    @ViewBuilder private func bar(_ content: Content) -> some View {
+        if lift > 0 {
+            // The page's top row, on the line of the back button: placed from the screen's top, not from the page's
+            // safe area, which differs from page to page (T424).
+            content
+                .modifier(TVTopRowScroll(scrolled: $scrolled))
+                .preference(key: TVTopRowScrolledKey.self, value: scrolled)
+                .modifier(TVTopRowSlot(row: row, hidden: scrolled))
+                .fullScreenCover(isPresented: $entering) { keyboard(dismiss: { entering = false }) }
+        } else {
+            content
+                .modifier(TVTopRowScroll(scrolled: $scrolled))
+                .preference(key: TVTopRowScrolledKey.self, value: scrolled)
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    row.padding(.top, 8).padding(.bottom, 8)
+                        .opacity(scrolled ? 0 : 1).disabled(scrolled)
+                        .animation(.easeOut(duration: 0.2), value: scrolled)
                 }
-                .frame(maxWidth: .infinity)
-                .focusSection()
-                .padding(.trailing, Layout.gutter).padding(.top, 8).padding(.bottom, 8)
-                .offset(y: -lift)
-                .frame(height: lift > 0 ? 0 : nil, alignment: .top)
-                // Locked to the first row: it goes up with the content, as the user asked of every magnifier.
-                .opacity(scrolled ? 0 : 1).disabled(scrolled)
-                .animation(.easeOut(duration: 0.2), value: scrolled)
-            }
-            .fullScreenCover(isPresented: $entering) { keyboard(dismiss: { entering = false }) }
+                .fullScreenCover(isPresented: $entering) { keyboard(dismiss: { entering = false }) }
+        }
     }
 
     private func keyboard(dismiss: @escaping () -> Void) -> some View {

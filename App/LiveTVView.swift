@@ -641,20 +641,14 @@ struct TVTopRowBar<Row: View>: ViewModifier {
         let clearance = max(230, CGFloat(title.count) * 28 + 150)
         content
             .modifier(TVTopRowScroll(scrolled: $scrolled))
-            .safeAreaInset(edge: .top, spacing: 0) {
-                HStack(spacing: 0) {
-                    Color.clear.frame(width: clearance, height: 1)
-                    row
-                    Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .focusSection()
-                .padding(.leading, Layout.gutter).padding(.trailing, Layout.gutter).padding(.top, 8).padding(.bottom, 8)
-                .offset(y: -TVSearchEntry.topRowLift)
-                .frame(height: 0, alignment: .top)
-                .opacity(scrolled ? 0 : 1).disabled(scrolled)
-                .animation(.easeOut(duration: 0.2), value: scrolled)
+            .modifier(TVTopRowSlot(row: HStack(spacing: 0) {
+                Color.clear.frame(width: clearance, height: 1)
+                row
+                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .focusSection()
+            .padding(.leading, Layout.gutter).padding(.trailing, Layout.gutter), hidden: scrolled))
     }
 }
 #endif

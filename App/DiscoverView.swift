@@ -2134,6 +2134,7 @@ struct DiscoverView: View {
     }
 
     @State private var rowScrolled = false
+    @State private var rowInset: CGFloat = 0
     private var isSite: Bool { if case .site = content { return true } else { return false } }
 
     private var menuLabel: some View {
@@ -2147,6 +2148,11 @@ struct DiscoverView: View {
         page
             #if os(tvOS)
             .onPreferenceChange(TVTopRowScrolledKey.self) { rowScrolled = $0 }
+            .background(GeometryReader { proxy in
+                Color.clear
+                    .onAppear { rowInset = proxy.safeAreaInsets.top }
+                    .onChange(of: proxy.safeAreaInsets.top) { _, new in rowInset = new }
+            })
             .overlay(alignment: .topLeading) {
                 // TMDB's own page draws this button in its first row, beside the magnifier.
                 if content != .library {
@@ -2158,11 +2164,12 @@ struct DiscoverView: View {
                     .accessibilityIdentifier("discover.source")
                     // A source's page lifts its magnifier into the back pill's row (T416): this button takes the same row.
                     .opacity(isSite && rowScrolled ? 0 : 1).disabled(isSite && rowScrolled)
-                    .padding(.top, isSite ? 8 : 50).padding(.leading, 340)
+                    .padding(.top, isSite ? 0 : 50).padding(.leading, 340)
                     // The section is only as wide as the button: a full-width one lay over the page's magnifier at the right
                     // end and Right from this button never reached it (T417).
                     .focusSection()
-                    .offset(y: isSite ? -TVSearchEntry.topRowLift : 0)
+                    // From the screen's top, as the page's own top row is placed (T424): the page's inset is read below.
+                    .offset(y: isSite ? TVTopRowMetrics.top - rowInset : 0)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
