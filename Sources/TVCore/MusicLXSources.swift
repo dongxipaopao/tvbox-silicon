@@ -282,6 +282,14 @@ public final class LXSourceLibrary: @unchecked Sendable {
         }
     }
 
+    /// Asked last: the source stays on but every other one is tried before it.
+    public func moveToBottom(_ id: String) {
+        update { list in
+            guard let index = list.firstIndex(where: { $0.id == id }), index < list.count - 1 else { return }
+            list.append(list.remove(at: index))
+        }
+    }
+
     /// The list's order is the playback priority: the first source is asked first, a source that fails hands
     /// the song to the next. (move(fromOffsets:toOffset:) by hand: the collection one is not on every toolchain.)
     public func move(fromOffsets: IndexSet, toOffset: Int) {

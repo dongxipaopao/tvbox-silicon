@@ -699,6 +699,11 @@ struct MusicScrubber: View {
         withAnimation(.smooth) { sources = LXSourceLibrary.shared.sources }
     }
 
+    func moveToBottom(_ source: LXSource) {
+        LXSourceLibrary.shared.moveToBottom(source.id)
+        withAnimation(.smooth) { sources = LXSourceLibrary.shared.sources }
+    }
+
     /// The list's order is the playback priority: drag a source to where it should be asked.
     func move(fromOffsets: IndexSet, toOffset: Int) {
         LXSourceLibrary.shared.move(fromOffsets: fromOffsets, toOffset: toOffset)
@@ -759,18 +764,7 @@ struct MusicLXSourcesSection: View {
     var body: some View {
         TVSettingsSection(title: L10n.text("LX Music Sources"), footer: [model.message, MusicLXSourcesModel.note].compactMap { $0 }.joined(separator: "\n\n")) {
             ForEach(model.sources) { source in
-                TVSettingsToggle(title: source.info.name, detail: MusicLXSourcesModel.detail(source), isOn: model.enabled(source))
-                if !model.isFirst(source) {
-                    TVSettingsAction(title: L10n.text("Move Up")) { model.move(source, by: -1) }
-                    TVSettingsAction(title: L10n.text("Move “%@” to Top", source.info.name)) { model.moveToTop(source) }
-                }
-                if source.origin != nil {
-                    TVSettingsAction(title: L10n.text("Refresh “%@”", source.info.name)) { model.refresh(source) }
-                }
-                if !model.isLast(source) {
-                    TVSettingsAction(title: L10n.text("Move Down")) { model.move(source, by: 1) }
-                }
-                TVSettingsAction(title: L10n.text("Remove “%@”", source.info.name), destructive: true) { model.remove(source) }
+                TVLXSourceRow(model: model, source: source)
             }
             // Apple TV has no files to pick: sources come from an address.
             TVSettingsField(title: L10n.text("Add from Address"), text: $address)
@@ -783,28 +777,89 @@ struct MusicLXSourcesSection: View {
         }
     }
 }
+
+/// One source on Apple TV: the name first, then, to the right, the switch, refresh, delete, top and bottom as icon buttons.
+private struct TVLXSourceRow: View {
+    let model: MusicLXSourcesModel
+    let source: LXSource
+    @State private var confirmingRemove = false
+    private var isOn: Bool { model.enabled(source).wrappedValue }
+    var body: some View {
+        HStack(spacing: 14) {
+            Button {} label: {
+                TVSettingsRowLabel(title: source.info.name, detail: MusicLXSourcesModel.detail(source))
+            }
+            .glassRow()
+            .accessibilityValue(L10n.text(isOn ? "On" : "Off"))
+            Button { model.enabled(source).wrappedValue.toggle() } label: {
+                Capsule().fill(isOn ? Color.green : Color.gray.opacity(0.45))
+                    .frame(width: 84, height: 48)
+                    .overlay(alignment: isOn ? .trailing : .leading) { Circle().fill(.white).frame(width: 40, height: 40).padding(4) }
+                    .animation(.smooth, value: isOn)
+                    .padding(.horizontal, 12).padding(.vertical, 14)
+            }
+            .glassRow()
+            .accessibilityLabel(source.info.name).accessibilityValue(L10n.text(isOn ? "On" : "Off"))
+            icon("arrow.triangle.2.circlepath", label: L10n.text("Refresh “%@”", source.info.name), spinning: model.busy) { model.refresh(source) }
+                .disabled(source.origin == nil || model.busy)
+            icon("trash", label: L10n.text("Remove “%@”", source.info.name), tint: Brand.rose) { confirmingRemove = true }
+            icon("arrow.up.to.line", label: L10n.text("Move “%@” to Top", source.info.name)) { model.moveToTop(source) }
+                .disabled(model.isFirst(source))
+            icon("arrow.down.to.line", label: L10n.text("Move to Bottom")) { model.moveToBottom(source) }
+                .disabled(model.isLast(source))
+        }
+        .confirmationDialog(L10n.text("Remove “%@”", source.info.name), isPresented: $confirmingRemove, titleVisibility: .visible) {
+            Button(L10n.text("Remove"), role: .destructive) { model.remove(source) }
+            Button(L10n.text("Cancel"), role: .cancel) {}
+        }
+    }
+
+    private func icon(_ symbol: String, label: String, tint: Color = .primary, spinning: Bool = false, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 30, weight: .semibold)).foregroundStyle(tint)
+                .symbolEffect(.pulse, isActive: spinning)
+                .frame(width: 58, height: 58)
+                .padding(.horizontal, 6).padding(.vertical, 8)
+        }
+        .glassRow()
+        .accessibilityLabel(label)
+    }
+}
 #else
 struct MusicLXSourcesSection: View {
     @State private var model = MusicLXSourcesModel()
     @State private var address = ""
     @State private var importing = false
+    @State private var removing: LXSource?
     var body: some View {
         Section {
             ForEach(model.sources) { source in
-                // The trash inside the switch's label: after the switch, it pushed the switch out of line with the channels'.
-                Toggle(isOn: model.enabled(source)) {
+                VStack(alignment: .leading, spacing: 10) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(source.info.name)
                             Text(MusicLXSourcesModel.detail(source)).font(.caption).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 8)
-                        Button(role: .destructive) { model.remove(source) } label: { Image(systemName: "trash") }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel(L10n.text("Remove “%@”", source.info.name))
+                        Toggle("", isOn: model.enabled(source)).labelsHidden().tint(.green)
+                            .accessibilityLabel(source.info.name)
                     }
+                    HStack(spacing: 26) {
+                        Button { model.refresh(source) } label: { Image(systemName: "arrow.triangle.2.circlepath") }
+                            .disabled(source.origin == nil || model.busy)
+                            .accessibilityLabel(L10n.text("Refresh"))
+                        Button(role: .destructive) { removing = source } label: { Image(systemName: "trash") }
+                            .accessibilityLabel(L10n.text("Remove “%@”", source.info.name))
+                        Button { model.moveToTop(source) } label: { Image(systemName: "arrow.up.to.line") }
+                            .disabled(model.isFirst(source))
+                            .accessibilityLabel(L10n.text("Move to Top"))
+                        Button { model.moveToBottom(source) } label: { Image(systemName: "arrow.down.to.line") }
+                            .disabled(model.isLast(source))
+                            .accessibilityLabel(L10n.text("Move to Bottom"))
+                    }
+                    .buttonStyle(.borderless).font(.system(size: 19))
                 }
-                .settingsSwitch()
+                .padding(.vertical, 4)
                 .contextMenu {
                     if !model.isFirst(source) {
                         Button { model.moveToTop(source) } label: { Label(L10n.text("Move to Top"), systemImage: "pin") }
@@ -813,7 +868,10 @@ struct MusicLXSourcesSection: View {
                         Button { model.refresh(source) } label: { Label(L10n.text("Refresh"), systemImage: "arrow.clockwise") }
                             .disabled(model.busy)
                     }
-                    Button(role: .destructive) { model.remove(source) } label: { Label(L10n.text("Remove"), systemImage: "trash") }
+                    if !model.isLast(source) {
+                        Button { model.moveToBottom(source) } label: { Label(L10n.text("Move to Bottom"), systemImage: "arrow.down.to.line") }
+                    }
+                    Button(role: .destructive) { removing = source } label: { Label(L10n.text("Remove"), systemImage: "trash") }
                 }
                 .accessibilityAction(named: L10n.text("Remove “%@”", source.info.name)) { model.remove(source) }
                 .accessibilityAction(named: L10n.text("Move to Top")) { model.moveToTop(source) }
@@ -852,6 +910,10 @@ struct MusicLXSourcesSection: View {
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.javaScript, .plainText, .data]) { result in
             if case .success(let file) = result { model.add(file: file) }
+        }
+        .confirmationDialog(removing.map { L10n.text("Remove “%@”", $0.info.name) } ?? "", isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }), titleVisibility: .visible) {
+            Button(L10n.text("Remove"), role: .destructive) { if let source = removing { model.remove(source) }; removing = nil }
+            Button(L10n.text("Cancel"), role: .cancel) { removing = nil }
         }
         #if os(iOS)
         // Drag to reorder needs edit mode; the section is always in it, so the handles stay visible.
