@@ -208,7 +208,7 @@ struct PlaybackView: View {
         #endif
         #if !os(macOS)
         // The few seconds after playback starts: the picture's size, range, codec, bitrate and sound at the top left.
-        .overlay(alignment: .topLeading) { PlaybackStartBadge(session: session, channel: channel) }
+        .overlay(alignment: .topLeading) { if !liveListed { PlaybackStartBadge(session: session, channel: channel) } }
         #endif
         // Translated subtitles are translated here, where Translation can ask to download a language.
         .subtitleTranslation()
