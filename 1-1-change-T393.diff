@@ -1,0 +1,76 @@
+diff --git a/App/MusicMacBrowse.swift b/App/MusicMacBrowse.swift
+index 476a4aba..ebb56937 100644
+--- a/App/MusicMacBrowse.swift
++++ b/App/MusicMacBrowse.swift
+@@ -167,6 +167,12 @@ struct MusicBrowseShelves: View {
+     #endif
+     /// Apple TV: the page's explicit focus (`.defaultFocus` on the page); the first cover carries "music.firstCover".
+     var pageFocus: FocusState<String?>.Binding? = nil
++    #if os(iOS)
++    @Environment(\.horizontalSizeClass) private var sizeClass
++    private var compact: Bool { sizeClass == .compact }
++    #else
++    private var compact: Bool { false }
++    #endif
+     @AppStorage(MusicImmersive.key) private var immersive = false
+     @AppStorage(MusicMergeSections.key) private var mergesSimilar = false
+ 
+@@ -183,19 +189,16 @@ struct MusicBrowseShelves: View {
+         if immersiveOn {
+             let items = MusicBrowse.flatten(sections.filter { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) })
+             #if os(tvOS)
+-            LazyVGrid(columns: [GridItem(.adaptive(minimum: WatchNowTVCover.musicSide), spacing: DiscoverLayout.spacing, alignment: .top)],
+-                      alignment: .leading, spacing: 30) {
+-                ForEach(Array(items.enumerated()), id: \.element.id) { index, collection in
+-                    let first = index == 0 && shown.isEmpty && importedPlaylists.isEmpty
+-                    MusicCollectionTile(collection: collection, firstFocusIn: first ? focusScope : nil, pageFocus: first ? pageFocus : nil)
+-                }
++            MusicImmersiveGrid(items: items, minimum: WatchNowTVCover.musicSide, spacing: DiscoverLayout.spacing, rowSpacing: 30, fixedColumns: nil) { index, collection, _ in
++                let first = index == 0 && shown.isEmpty && importedPlaylists.isEmpty
++                MusicCollectionTile(collection: collection, firstFocusIn: first ? focusScope : nil, pageFocus: first ? pageFocus : nil)
+             }
+             .padding(.horizontal, MusicBrowseMetrics.inset)
+             .focusSection()
+             #else
+-            LazyVGrid(columns: [GridItem(.adaptive(minimum: MusicBrowseMetrics.cover, maximum: MusicBrowseMetrics.cover * 1.35), spacing: 16, alignment: .top)],
+-                      alignment: .leading, spacing: 20) {
+-                ForEach(items) { MusicCollectionTile(collection: $0) }
++            // Three covers to a line on a phone, spread evenly across the width; wider windows fit as many as they can.
++            MusicImmersiveGrid(items: items, minimum: MusicBrowseMetrics.cover, spacing: 14, rowSpacing: 20, fixedColumns: compact ? 3 : nil) { _, collection, side in
++                MusicCollectionTile(collection: collection, size: side)
+             }
+             #endif
+         }
+@@ -669,3 +672,32 @@ private struct MusicHeaderButtonStyle: ButtonStyle {
+ }
+ #endif
+ #endif
++
++/// Immersive Display's wall of covers: the columns share the width evenly and each cover is centred in its column, so
++/// no gap is left on the right. `fixedColumns` pins the count (three on a phone); otherwise as many as `minimum` allows.
++private struct MusicImmersiveGrid<Tile: View>: View {
++    let items: [MusicCollection]
++    let minimum: CGFloat
++    let spacing: CGFloat
++    let rowSpacing: CGFloat
++    let fixedColumns: Int?
++    @ViewBuilder let tile: (Int, MusicCollection, CGFloat) -> Tile
++    @State private var width: CGFloat = 0
++
++    private var count: Int { fixedColumns ?? max(1, Int((width + spacing) / (minimum + spacing))) }
++    private var side: CGFloat { max(40, floor((width - spacing * CGFloat(count - 1)) / CGFloat(count))) }
++
++    var body: some View {
++        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: count), alignment: .center, spacing: rowSpacing) {
++            ForEach(Array(items.enumerated()), id: \.element.id) { index, collection in
++                tile(index, collection, side).frame(maxWidth: .infinity, alignment: .top)
++            }
++        }
++        .frame(maxWidth: .infinity)
++        .background(GeometryReader { proxy in
++            Color.clear
++                .onAppear { width = proxy.size.width }
++                .onChange(of: proxy.size.width) { _, new in width = new }
++        })
++    }
++}
