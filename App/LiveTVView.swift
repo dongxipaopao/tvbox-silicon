@@ -380,6 +380,41 @@ struct LiveChannelTile: View {
 }
 
 #if os(tvOS)
+/// The channel list as a tab of the player's info panel (T426): a live-list on-demand video gives the centre press
+/// and the swipes to the bar and its seeking, so the tab is the way to the channels that is always in reach.
+struct TVLiveChannelsPanel: View {
+    @Environment(Store.self) private var store
+    var body: some View {
+        HStack(alignment: .top, spacing: 24) {
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    Button { store.liveGroup = nil } label: { RailLabel(text: L10n.text("All"), width: 200) }
+                        .font(.callout).buttonStyle(RailRowStyle())
+                        .accessibilityIdentifier("live.panel.group")
+                    ForEach(store.liveGroups, id: \.self) { name in
+                        Button { store.liveGroup = name } label: { RailLabel(text: name.isEmpty ? L10n.text("Ungrouped") : name, width: 200) }
+                            .font(.callout).buttonStyle(RailRowStyle())
+                            .accessibilityIdentifier("live.panel.group")
+                    }
+                }
+            }.frame(width: 240)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(store.liveList) { channel in
+                        Button { store.playing = channel } label: {
+                            RailLabel(text: channel.name, width: 400, playing: channel.id == store.playing?.id)
+                        }
+                        .font(.callout).buttonStyle(RailRowStyle())
+                        .accessibilityIdentifier("live.panel.channel")
+                    }
+                }
+            }.frame(width: 440)
+        }
+        .frame(width: 728, height: 560)
+        .padding(24)
+    }
+}
+
 /// A row of the channel and category lists (T405): flat, no rounded corners, a thin line under it; focus turns it into a
 /// plain light block with dark text. The same look as the music lists.
 private struct RailRowStyle: ButtonStyle {

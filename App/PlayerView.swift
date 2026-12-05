@@ -330,7 +330,13 @@ struct PlaybackView: View {
             panel: { AnyView(TVPlayerEpisodesPanel(channel: channel).environment(store)) })
     }
 
-    private var channelChoices: ChannelChoices? { nil }
+    /// A live-list on-demand video keeps AVKit's bar and its seeking (T403): its channel list is a tab of the
+    /// player's info panel, always in reach of the remote, beside the held centre press (T426).
+    private var channelChoices: ChannelChoices? {
+        guard liveListed, liveVOD else { return nil }
+        let store = store
+        return ChannelChoices(key: "live:\(store.liveSourceID):\(store.liveAll.count)") { AnyView(TVLiveChannelsPanel().environment(store)) }
+    }
     #endif
 
     #if !os(tvOS)
@@ -927,12 +933,14 @@ private final class TitleSafePlayerController: AVPlayerViewController {
             wake()
         }
         if onLiveLongSelect != nil, presses.contains(where: { $0.type == .select }) {
-            // Only while the bar is hidden does a held centre mean the channel list: with it showing, the press
-            // (however long) belongs to the bar's own focused control.
+            // Only from a hidden bar does a held centre mean the channel list: with it showing, the press (however
+            // long) belongs to the bar's own focused control. The press itself wakes AVKit's bar, so whether the
+            // bar was hidden is read now, not when the timer fires (T426: the woken bar failed the old check).
+            let wasHidden = !barVisible()
             heldSelectAt = Date(); heldSelectOpened = false
             let held = heldSelectAt
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
-                guard let self, self.heldSelectAt == held, !self.heldSelectOpened, !self.barVisible() else { return }
+                guard let self, self.heldSelectAt == held, !self.heldSelectOpened, wasHidden else { return }
                 self.heldSelectOpened = true
                 self.onLiveLongSelect?()
             }
