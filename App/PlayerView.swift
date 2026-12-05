@@ -67,6 +67,8 @@ struct PlaybackView: View {
         #endif
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { liveRail = false } }
     /// A video opened from the Bilibili page: Up and Down play the one before or after it in that list.
+    /// On-demand video starts with the controls and progress bar hidden; the centre press brings them (a listed live channel keeps its own rules).
+    private var quietVOD: Bool { bilibiliSteps || !liveListed }
     private var bilibiliSteps: Bool { channel.bilibiliPart != nil && channel.bilibiliPart == store.bilibiliFeed?.playingPart }
     #endif
     /// A channel picked from the live list: when it fails, the next channel plays by itself instead of an error page.
@@ -121,8 +123,8 @@ struct PlaybackView: View {
                                  liveStep: liveListed && !liveRail ? { store.stepLive($0) }
                                     : bilibiliSteps && !bilibiliList ? { [transportBar] delta in if !transportBar.visible { store.stepBilibili(delta) } } : nil,
                                  liveSelect: liveListed && !liveRail ? { liveRail = true } : nil,
-                                 hidesControls: liveListed || bilibiliList || (bilibiliSteps && !bilibiliWake),
-                                 quietSelect: bilibiliSteps && !bilibiliWake && !bilibiliList ? { bilibiliWake = true } : nil,
+                                 hidesControls: liveListed || bilibiliList || (quietVOD && !bilibiliWake),
+                                 quietSelect: quietVOD && !bilibiliWake && !bilibiliList ? { bilibiliWake = true } : nil,
                                  transportBar: transportBar,
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
                     .onAppear { playbackSpeed = session.player.defaultRate }
