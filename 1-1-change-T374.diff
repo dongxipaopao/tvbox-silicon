@@ -1,0 +1,270 @@
+diff --git a/App/DiscoveryView.swift b/App/DiscoveryView.swift
+index 86ba3cbc..95b78c8a 100644
+--- a/App/DiscoveryView.swift
++++ b/App/DiscoveryView.swift
+@@ -1248,6 +1248,7 @@ struct RecommendationsView: View {
+                 .accessibilityIdentifier("recommendations.switch")
+         }
+         HideSourceButton(site: candidate, origin: config.origin)
++        if candidate.isTelegram { TelegramHidePromoButton() }
+         Button {
+             leave {
+                 let route = Route { AnyView(SiteView(site: candidate, origin: config.origin, jarURL: config.spiderURL)) }
+@@ -1620,3 +1621,15 @@ struct SourceLabel {
+         title = self.parts.joined(separator: " · ")
+     }
+ }
++
++
++/// A Telegram source's menu entry that folds advertising and promotion posts out of its list (applies the next time the list loads).
++private struct TelegramHidePromoButton: View {
++    @AppStorage(TelegramSource.hidePromoKey) private var hidden = false
++    var body: some View {
++        Button { hidden.toggle() } label: {
++            Label(L10n.text(hidden ? "Show Promotional Posts" : "Hide Promotional Posts"), systemImage: hidden ? "eye" : "eye.slash")
++        }
++        .accessibilityIdentifier("telegram.hidePromo")
++    }
++}
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 8c591d05..3e8a237d 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2397,3 +2397,5 @@
+ "Channel can't play, trying the next one" = "Channel can't play, trying the next one";
+ "No channel plays right now. Pick another from the list." = "No channel plays right now. Pick another from the list.";
+ "%@ can't play, trying the next channel" = "%@ can't play, trying the next channel";
++"Hide Promotional Posts" = "Hide Promotional Posts";
++"Show Promotional Posts" = "Show Promotional Posts";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 3da798f5..21a9ad39 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2509,3 +2509,5 @@
+ "Channel can't play, trying the next one" = "このチャンネルは再生できません。次を試しています";
+ "No channel plays right now. Pick another from the list." = "いま再生できるチャンネルがありません。リストから選んでください。";
+ "%@ can't play, trying the next channel" = "%@ は再生できません。次のチャンネルを試しています";
++"Hide Promotional Posts" = "宣伝の投稿を隠す";
++"Show Promotional Posts" = "宣伝の投稿を表示";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 398797d8..1801bc77 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2397,3 +2397,5 @@
+ "Channel can't play, trying the next one" = "这个频道播放不了，正在换下一个";
+ "No channel plays right now. Pick another from the list." = "暂时没有能播放的频道，请从列表里选一个。";
+ "%@ can't play, trying the next channel" = "%@ 播放不了，正在换下一个频道";
++"Hide Promotional Posts" = "隐藏推广帖";
++"Show Promotional Posts" = "显示推广帖";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 53ba9446..02fb8152 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2397,3 +2397,5 @@
+ "Channel can't play, trying the next one" = "這個頻道播放不了，正在換下一個";
+ "No channel plays right now. Pick another from the list." = "暫時沒有能播放的頻道，請從列表中選一個。";
+ "%@ can't play, trying the next channel" = "%@ 播放不了，正在換下一個頻道";
++"Hide Promotional Posts" = "隱藏推廣帖";
++"Show Promotional Posts" = "顯示推廣帖";
+diff --git a/Sources/TVCore/TelegramSource.swift b/Sources/TVCore/TelegramSource.swift
+index 3e8a9dc9..0bb3970c 100644
+--- a/Sources/TVCore/TelegramSource.swift
++++ b/Sources/TVCore/TelegramSource.swift
+@@ -11,13 +11,24 @@ import Foundation
+ public enum TelegramSource {
+     static let keyPrefix = "builtin.telegram."
+     static let api = "csp_YingxiaTelegram"
++    static let officialHosts: Set<String> = ["t.me", "telegram.me", "telegram.dog", "www.t.me"]
++    /// Where the channel's preview is read: Telegram's own site, or the web mirror the viewer gave (reachable without a VPN).
++    static func origin(of url: URL) -> String {
++        guard let host = url.host()?.lowercased(), !officialHosts.contains(host) else { return "t.me" }
++        return host
++    }
+ 
+     /// The public channel a Telegram address names: `t.me/<channel>`, its preview
+     /// `t.me/s/<channel>`, or a post in it. Invite links (`t.me/+…`, `t.me/joinchat/…`)
+     /// and private channels (`t.me/c/…`) name none.
+     public static func channel(_ url: URL) -> String? {
+-        guard let host = url.host()?.lowercased(), ["t.me", "telegram.me", "telegram.dog", "www.t.me"].contains(host) else { return nil }
++        guard let host = url.host()?.lowercased() else { return nil }
+         let parts = url.pathComponents.filter { $0 != "/" }
++        if !officialHosts.contains(host) {
++            // A web mirror of the public preview (`https://tg.example.com/s/<channel>`): only the preview's own address shape.
++            guard url.scheme?.lowercased() == "https", parts.count == 2, parts[0] == "s", isUsername(parts[1]) else { return nil }
++            return parts[1]
++        }
+         guard let first = parts.first else { return nil }
+         let candidate: String
+         if first == "s" {
+@@ -31,14 +42,16 @@ public enum TelegramSource {
+ 
+     /// A subscription holding just this channel's source.
+     public static func subscription(_ channel: String, origin: URL) -> Subscription {
+-        Subscription(origin: origin, importedAt: Date(), sites: [site(channel)], lives: [], raw: [:])
++        Subscription(origin: origin, importedAt: Date(), sites: [site(channel, host: Self.origin(of: origin))], lives: [], raw: [:])
+     }
+ 
+-    static func site(_ channel: String) -> Site {
++    static func site(_ channel: String, host: String = "t.me") -> Site {
+         let key = keyPrefix + channel.lowercased(), name = "Telegram @\(channel)"
++        var ext: [String: JSONValue] = ["channel": .string(channel)]
++        if host != "t.me" { ext["host"] = .string(host) }
+         let raw: [String: JSONValue] = ["key": .string(key), "name": .string(name), "type": .number(3), "api": .string(api),
+                                         "searchable": .number(1), "quickSearch": .number(1),
+-                                        "ext": .object(["channel": .string(channel)])]
++                                        "ext": .object(ext)]
+         return Site(key: key, name: name, type: 3, api: api, raw: raw)
+     }
+ 
+@@ -50,14 +63,33 @@ public enum TelegramSource {
+         return isUsername(channel) ? channel : nil
+     }
+ 
++    /// The host a Telegram source reads its preview from.
++    static func host(of site: Site) -> String {
++        if let host = site.raw["ext"]?.object?["host"]?.string, !host.isEmpty, !host.contains("/") { return host }
++        return "t.me"
++    }
++
++    /// The setting behind the source menu's "Hide Promotional Posts".
++    public static let hidePromoKey = "telegram.hidePromo"
++
++    /// Advertising and promotion posts: ad and sponsorship wording, or a post with nothing to play whose text only points elsewhere.
++    static func isPromo(_ post: Post) -> Bool {
++        let text = post.text.lowercased()
++        let words = ["广告", "推广", "赞助", "招商", "代理", "开户", "博彩", "彩票", "棋牌", "返水", "充值", "加盟", "合作联系", "商务合作", "广告位", "sponsored", "advertisement"]
++        if words.contains(where: { text.contains($0) }) { return true }
++        return post.video == nil && post.links.isEmpty && (text.contains("http://") || text.contains("https://"))
++    }
++
+     /// Answers a spider request (`play`, `ids`, `wd`, or the home page) in TVBox's JSON.
+     static func request(_ site: Site, params: [String: String], http: HTTPClient) async throws -> [String: JSONValue] {
+         guard let channel = channel(of: site) else { throw TVError.invalidURL }
+-        if let address = params["play"] { return try await play(address, http: http) }
++        let mirror = host(of: site)
++        if let address = params["play"] { return try await play(address, host: mirror, http: http) }
+         if let ids = params["ids"], let id = Int(ids) {
+-            return ["list": .array([.object(try details(try await post(channel: channel, id: id, http: http), channel: channel))])]
++            return ["list": .array([.object(try details(try await post(channel: channel, id: id, host: mirror, http: http), channel: channel, host: mirror))])]
+         }
+-        let posts = try await latest(channel: channel, http: http)
++        var posts = try await latest(channel: channel, host: mirror, http: http)
++        if UserDefaults.standard.bool(forKey: hidePromoKey) { posts = posts.filter { !isPromo($0) } }
+         if let query = params["wd"]?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty {
+             let found = posts.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.text.localizedCaseInsensitiveContains(query) }
+             return ["list": .array(found.map { .object(videoFields($0)) }), "pagecount": .number(1)]
+@@ -69,34 +101,34 @@ public enum TelegramSource {
+     /// A direct media address plays as-is. A Telegram embed or comment page is read for the
+     /// video address it carries, so playback stays in the app; a page without one (an
+     /// external line, or a video too large for the public widget) goes to web detection.
+-    private static func play(_ address: String, http: HTTPClient) async throws -> [String: JSONValue] {
+-        let header: JSONValue = .object(["Referer": .string("https://t.me/"), "User-Agent": .string(HTTPClient.userAgent)])
++    private static func play(_ address: String, host: String = "t.me", http: HTTPClient) async throws -> [String: JSONValue] {
++        let header: JSONValue = .object(["Referer": .string("https://\(host)/"), "User-Agent": .string(HTTPClient.userAgent)])
+         if CatalogClient.isDirectMedia(address) { return ["parse": .number(0), "url": .string(address), "header": header] }
+-        if let url = try? WebAddress.resolve(address), let html = try? await fetch(url, http: http), let video = video(in: html) {
++        if let url = try? WebAddress.resolve(address), let html = try? await fetch(url, host: host, http: http), let video = video(in: html) {
+             return ["parse": .number(0), "url": .string(video), "header": header]
+         }
+         return ["parse": .number(1), "url": .string(address), "header": header]
+     }
+ 
+     /// The preview page's posts, newest first.
+-    private static func latest(channel: String, http: HTTPClient) async throws -> [Post] {
+-        let html = try await fetch(URL(string: "https://t.me/s/\(channel)")!, http: http)
++    private static func latest(channel: String, host: String = "t.me", http: HTTPClient) async throws -> [Post] {
++        let html = try await fetch(URL(string: "https://\(host)/s/\(channel)")!, host: host, http: http)
+         return Array(posts(in: html, channel: channel).reversed())
+     }
+ 
+     /// One post, from its embed page; the preview page is the fallback when the embed
+     /// page carries no post of its own.
+-    private static func post(channel: String, id: Int, http: HTTPClient) async throws -> Post {
+-        if let html = try? await fetch(URL(string: "https://t.me/\(channel)/\(id)?embed=1")!, http: http),
++    private static func post(channel: String, id: Int, host: String = "t.me", http: HTTPClient) async throws -> Post {
++        if let html = try? await fetch(URL(string: "https://\(host)/\(channel)/\(id)?embed=1")!, host: host, http: http),
+            let post = posts(in: html, channel: channel).first(where: { $0.id == id }) { return post }
+-        guard let post = try await latest(channel: channel, http: http).first(where: { $0.id == id }) else {
++        guard let post = try await latest(channel: channel, host: host, http: http).first(where: { $0.id == id }) else {
+             throw TVError.unsupported(L10n.text("This Telegram post is no longer in the channel's public preview."))
+         }
+         return post
+     }
+ 
+-    private static func fetch(_ url: URL, http: HTTPClient) async throws -> String {
+-        let (data, _) = try await http.get(url, headers: ["User-Agent": HTTPClient.userAgent, "Referer": "https://t.me/"])
++    private static func fetch(_ url: URL, host: String = "t.me", http: HTTPClient) async throws -> String {
++        let (data, _) = try await http.get(url, headers: ["User-Agent": HTTPClient.userAgent, "Referer": "https://\(host)/"])
+         guard let text = String(data: data, encoding: .utf8) else {
+             throw TVError.unsupported(L10n.text("Telegram returned a page Yingxia can't read."))
+         }
+@@ -112,7 +144,7 @@ public enum TelegramSource {
+ 
+     /// A post's details: its own video first, then its comment-thread episode ranges and
+     /// external lines, in the order the post writes them.
+-    static func details(_ post: Post, channel: String) throws -> [String: JSONValue] {
++    static func details(_ post: Post, channel: String, host: String = "t.me") throws -> [String: JSONValue] {
+         var episodes: [(name: String, address: String)] = []
+         var seen = Set<String>()
+         func add(_ name: String, _ address: String) {
+@@ -120,7 +152,7 @@ public enum TelegramSource {
+             episodes.append((lineName(name.isEmpty ? L10n.text("Play") : name), address))
+         }
+         if let video = post.video { add(L10n.text("Play"), video) }
+-        for link in post.links { add(link.name, embedAddress(link.url)) }
++        for link in post.links { add(link.name, embedAddress(link.url, host: host)) }
+         guard !episodes.isEmpty else {
+             throw TVError.unsupported(L10n.text("This Telegram post has no playable video."))
+         }
+@@ -137,9 +169,9 @@ public enum TelegramSource {
+     }
+ 
+     /// A Telegram post or comment address as its embed page, which carries the video.
+-    static func embedAddress(_ address: String) -> String {
++    static func embedAddress(_ address: String, host mirror: String = "t.me") -> String {
+         guard var components = URLComponents(string: address), let host = components.host?.lowercased(),
+-              host == "t.me" || host == "telegram.me" else { return address }
++              host == "t.me" || host == "telegram.me" || host == mirror else { return address }
+         var items = components.queryItems ?? []
+         if !items.contains(where: { $0.name == "embed" }) { items.append(URLQueryItem(name: "embed", value: "1")) }
+         components.queryItems = items
+@@ -207,7 +239,7 @@ public enum TelegramSource {
+             let href = HTMLText.name(match[1])
+             let name = HTMLText.name(match[2].replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))
+             guard let url = URL(string: href), let host = url.host()?.lowercased() else { return nil }
+-            if host == "t.me" || host == "telegram.me" || host == "telegram.dog" {
++            if officialHosts.contains(host) || url.pathComponents.filter({ $0 != "/" }).first?.lowercased() == channel.lowercased() {
+                 let parts = url.pathComponents.filter { $0 != "/" }
+                 guard parts.count == 2, parts[0].lowercased() == channel.lowercased(), let id = Int(parts[1]) else { return nil }
+                 // The post's own address is its date link, not an episode; its comment thread is.
+diff --git a/Tests/TVCoreTests/TelegramSourceTests.swift b/Tests/TVCoreTests/TelegramSourceTests.swift
+index b86aad22..543c74ef 100644
+--- a/Tests/TVCoreTests/TelegramSourceTests.swift
++++ b/Tests/TVCoreTests/TelegramSourceTests.swift
+@@ -85,3 +85,26 @@ private let telegramPreview = """
+ <time datetime="2026-11-21T08:30:00+00:00" class="time">08:30</time>
+ </div></div>
+ """
++
++@Test func telegramWebMirrorAddressNamesItsChannelAndHost() {
++    let mirror = URL(string: "https://tg.gendago.cc/s/RMDJ33")!
++    #expect(TelegramSource.channel(mirror) == "RMDJ33")
++    #expect(TelegramSource.origin(of: mirror) == "tg.gendago.cc")
++    // Only the preview's own address shape counts for a host that is not Telegram's.
++    #expect(TelegramSource.channel(URL(string: "https://tg.gendago.cc/RMDJ33")!) == nil)
++    #expect(TelegramSource.channel(URL(string: "http://tg.gendago.cc/s/RMDJ33")!) == nil)
++    let site = TelegramSource.subscription("RMDJ33", origin: mirror).sites[0]
++    #expect(TelegramSource.host(of: site) == "tg.gendago.cc")
++    let official = TelegramSource.subscription("RMDJ33", origin: URL(string: "https://t.me/RMDJ33")!).sites[0]
++    #expect(TelegramSource.host(of: official) == "t.me")
++}
++
++@Test func telegramPromotionPostsAreRecognised() {
++    func post(_ text: String, video: String? = nil, links: [TelegramSource.Link] = []) -> TelegramSource.Post {
++        TelegramSource.Post(id: 1, title: text, text: text, poster: nil, date: "", video: video, links: links)
++    }
++    #expect(TelegramSource.isPromo(post("广告位招租 联系 @someone")))
++    #expect(TelegramSource.isPromo(post("加入我们 https://example.com/join")))
++    #expect(!TelegramSource.isPromo(post("第1集 https://example.com/x", video: "https://v.example/1.mp4")))
++    #expect(!TelegramSource.isPromo(post("某某剧 全集", links: [.init(name: "1-10", url: "https://t.me/RMDJ33/5?comment=1")])))
++}
