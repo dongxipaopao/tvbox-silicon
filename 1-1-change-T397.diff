@@ -1,0 +1,93 @@
+diff --git a/App/GlassKit.swift b/App/GlassKit.swift
+index 98a4dfbc..89dff679 100644
+--- a/App/GlassKit.swift
++++ b/App/GlassKit.swift
+@@ -27,9 +27,9 @@ extension View {
+     /// Apple TV opens the page on its content, with a magnifier at the top right: only pressing it opens the keyboard
+     /// (the system search line sat over the keyboard row and pushed the page down). Elsewhere it is `catalogSearchable`.
+     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
+-    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, onSubmit: @escaping () -> Void = {}) -> some View {
++    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, onSubmit: @escaping () -> Void = {}) -> some View {
+         #if os(tvOS)
+-        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, lift: lift, external: external, onSubmit: onSubmit)) }
++        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, onSubmit: onSubmit)) }
+         #else
+         catalogSearchable(text: text, prompt: prompt)
+         #endif
+@@ -771,6 +771,8 @@ struct TVSearchEntry: ViewModifier {
+     let prompt: String
+     /// What sits at the top left, on the magnifier's row (a source page's name).
+     var leading: AnyView? = nil
++    /// Buttons just before the magnifier, in the same row (Music's settings).
++    var trailing: AnyView? = nil
+     /// Lifts the magnifier into the row of the back button (Music's page), so the content starts right under that row.
+     var lift: CGFloat = 0
+     /// How far up the back button's row is from the bar's usual place: the magnifier shares that row, so there is no empty band
+@@ -796,6 +798,7 @@ struct TVSearchEntry: ViewModifier {
+                 HStack(spacing: 0) {
+                     if let leading { leading.padding(.leading, Layout.gutter) }
+                     Spacer(minLength: 0)
++                    if let trailing { trailing.padding(.trailing, 20) }
+                     Button { entering = true } label: { Image(systemName: "magnifyingglass") }
+                         .glassPill()
+                         .accessibilityLabel(prompt)
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index dd23eb97..2c45edac 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -50,20 +50,37 @@ struct MusicView: View {
+         #endif
+     }
+ 
++    #if os(tvOS)
++    private var musicTopLift: CGFloat { TVSearchEntry.topRowLift }
++    /// The top row's left side: clear of the sidebar's own "Music" label, the Now Playing pill follows it, never over it.
++    private var musicTopLeading: AnyView? {
++        let search = store.musicSearch
++        let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
++        return AnyView(HStack(spacing: 0) {
++            Color.clear.frame(width: 230, height: 1)
++            if typed.isEmpty || typed == search.query { MusicNowPlayingButton().frame(maxWidth: 760, alignment: .leading) }
++        })
++    }
++    /// Music Settings as an icon, before the magnifier: at the bottom of the page it was hard to find.
++    private var musicTopTrailing: AnyView? {
++        AnyView(Button { showsSettings = true } label: { Image(systemName: "gearshape") }
++            .glassPill()
++            .accessibilityLabel(L10n.text("Music Settings")))
++    }
++    #else
++    private var musicTopLift: CGFloat { 0 }
++    private var musicTopLeading: AnyView? { nil }
++    private var musicTopTrailing: AnyView? { nil }
++    #endif
++
+     var body: some View {
+         let search = store.musicSearch
+         ScrollView {
+             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
+                 #if os(tvOS)
+                 let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+-                // Now Playing and the magnifier share the first row. It scrolls with the page, so it never sits over a shelf,
+-                // and Up from the first shelf reaches it.
+-                HStack(alignment: .top, spacing: 0) {
+-                    if typed.isEmpty || typed == search.query { MusicNowPlayingButton() }
+-                    Spacer(minLength: 0)
+-                    // The magnifier is the fixed one at the page's top right (`tvSearchEntry`), not part of this row.
+-                }
+-                .focusSection()
++                // Now Playing, Music Settings and the magnifier sit in the fixed top row (`tvSearchEntry` below), level with
++                // the sidebar's "Music" label, so nothing here but the search results' own button.
+                 if !typed.isEmpty, typed != search.query {
+                     SearchQueryButton(query: typed) { if !openLinkedPlaylist(typed) { search.search(typed, immediately: true) } }
+                         .padding(.bottom, 12)
+@@ -84,7 +101,8 @@ struct MusicView: View {
+         .defaultFocus($musicFocus, "music.firstCover")
+         #endif
+         .screenBackdrop()
+-        .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), external: searchExternal) {
++        .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), leading: musicTopLeading, trailing: musicTopTrailing,
++                       lift: musicTopLift, external: searchExternal) {
+             guard !openLinkedPlaylist(query) else { return }
+             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
