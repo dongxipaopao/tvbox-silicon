@@ -1,0 +1,264 @@
+diff --git a/App/SitesView.swift b/App/SitesView.swift
+index 83c89e8f..6d7ea9bb 100644
+--- a/App/SitesView.swift
++++ b/App/SitesView.swift
+@@ -1055,6 +1055,22 @@ struct HideSourcesCard: View {
+ struct HiddenSourcesEditor: View {
+     @Environment(Store.self) private var store
+     @Environment(\.dismiss) private var dismiss
++    @State private var check = SourceSpeedCheck()
++
++    /// The shown sources that another subscription also lists under the same name, the slower of each pair.
++    private func duplicates(_ groups: [SourceGroup]) -> [Site] {
++        guard let config = store.subscription else { return [] }
++        let shown = groups.flatMap(\.sites).filter { !isHidden($0) }
++        return SourceDuplicates.extras(shown) { SourceHealth.shared.latency($0, origin: config.origin) }
++    }
++    private func checkTitle() -> String {
++        check.running ? L10n.text("Checking Sources… %lld/%lld", check.done, check.total) : L10n.text("Check Source Speed")
++    }
++    private func runCheck(_ groups: [SourceGroup]) {
++        guard let config = store.subscription else { return }
++        if check.running { check.cancel(); return }
++        check.start(groups.flatMap(\.sites).filter { !isHidden($0) }, config: config)
++    }
+ 
+     private func isHidden(_ site: Site) -> Bool {
+         store.subscription.map { store.hiddenSources.contains(site, origin: $0.origin) } ?? false
+@@ -1078,6 +1094,7 @@ struct HiddenSourcesEditor: View {
+         let groups = store.sourceGroups(includeHidden: true)
+         let hiddenCount = groups.flatMap(\.sites).filter(isHidden).count
+         let failing = notWorking(groups)
++        let extras = duplicates(groups)
+         #if os(tvOS)
+         NavigationStack {
+             ScrollView {
+@@ -1088,10 +1105,14 @@ struct HiddenSourcesEditor: View {
+                         TVSettingsAction(title: L10n.text("Show All Sources")) { setHidden(groups.flatMap(\.sites), false) }
+                             .padding(.bottom, failing.isEmpty ? 16 : 0)
+                     }
++                    TVSettingsAction(title: checkTitle(), busy: check.running) { runCheck(groups) }
+                     if !failing.isEmpty {
+                         TVSettingsAction(title: L10n.text("Hide Sources That Aren't Working (%lld)", failing.count)) { setHidden(failing, true) }
+-                            .padding(.bottom, 16)
+                     }
++                    if !extras.isEmpty {
++                        TVSettingsAction(title: L10n.text("Hide Duplicate Sources (%lld)", extras.count)) { setHidden(extras, true) }
++                    }
++                    Color.clear.frame(height: 16)
+                     ForEach(groups) { group in
+                         let hidden = group.sites.filter(isHidden)
+                         Text(L10n.text(group.title)).font(.system(size: 31, weight: .semibold)).lineLimit(1)
+@@ -1132,6 +1153,22 @@ struct HiddenSourcesEditor: View {
+                         #if os(iOS)
+                         .listRowBackground(Surface())
+                         #endif
++                    Button { runCheck(groups) } label: {
++                        Label(checkTitle(), systemImage: "speedometer")
++                    }
++                    .accessibilityIdentifier("sources.hidden.check")
++                    #if os(iOS)
++                    .listRowBackground(Surface())
++                    #endif
++                    if !extras.isEmpty {
++                        Button { withAnimation(.smooth) { setHidden(extras, true) } } label: {
++                            Label(L10n.text("Hide Duplicate Sources (%lld)", extras.count), systemImage: "eye.slash")
++                        }
++                        .accessibilityIdentifier("sources.hidden.duplicates")
++                        #if os(iOS)
++                        .listRowBackground(Surface())
++                        #endif
++                    }
+                     if !failing.isEmpty {
+                         Button { withAnimation(.smooth) { setHidden(failing, true) } } label: {
+                             Label(L10n.text("Hide Sources That Aren't Working (%lld)", failing.count), systemImage: "eye.slash")
+diff --git a/App/SourceSpeedCheck.swift b/App/SourceSpeedCheck.swift
+new file mode 100644
+index 00000000..7a976092
+--- /dev/null
++++ b/App/SourceSpeedCheck.swift
+@@ -0,0 +1,53 @@
++import SwiftUI
++import TVCore
++
++/// Asks each shown source for its home page, a few at a time, so the sources page can show which answer and how fast.
++/// Every answer or failure is recorded by `CatalogClient` in `SourceHealth`, which the status dots and the duplicate
++/// check read. A source that has not answered after `timeout` seconds counts as a failure.
++@MainActor @Observable final class SourceSpeedCheck {
++    private(set) var total = 0
++    private(set) var done = 0
++    private(set) var running = false
++    private var task: Task<Void, Never>?
++    /// Seconds a source has to answer before it counts as failing.
++    static let timeout: Double = 12
++    static let parallel = 4
++
++    func start(_ sites: [Site], config: Subscription) {
++        guard !running else { return }
++        let sites = sites.filter { $0.native }
++        guard !sites.isEmpty else { return }
++        total = sites.count; done = 0; running = true
++        task = Task { [weak self] in
++            var iterator = sites.makeIterator()
++            await withTaskGroup(of: Void.self) { group in
++                func next() {
++                    guard let site = iterator.next() else { return }
++                    group.addTask { await Self.ask(site, config: config) }
++                }
++                for _ in 0..<Self.parallel { next() }
++                for await _ in group {
++                    await MainActor.run { self?.done += 1 }
++                    if Task.isCancelled { group.cancelAll(); continue }
++                    next()
++                }
++            }
++            await MainActor.run { self?.running = false }
++        }
++    }
++
++    func cancel() { task?.cancel(); running = false }
++
++    private static func ask(_ site: Site, config: Subscription) async {
++        let client = CatalogClient(site: site, origin: config.origin, jarURL: config.spiderURL)
++        await withTaskGroup(of: Void.self) { group in
++            group.addTask { _ = try? await client.home() }
++            group.addTask {
++                try? await Task.sleep(for: .seconds(timeout))
++                if !Task.isCancelled { await SourceHealth.shared.recordFailure(key: SourceHealth.key(origin: site.origin(or: config.origin), sourceKey: site.sourceKey)) }
++            }
++            _ = await group.next()
++            group.cancelAll()
++        }
++    }
++}
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 730bc8f6..533e0a6e 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2418,3 +2418,6 @@
+ "Mark as Played" = "Mark as Played";
+ "Remove from Continue Watching" = "Remove from Continue Watching";
+ "Progress" = "Progress";
++"Checking Sources… %lld/%lld" = "Checking Sources… %lld/%lld";
++"Check Source Speed" = "Check Source Speed";
++"Hide Duplicate Sources (%lld)" = "Hide Duplicate Sources (%lld)";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index b8cbc062..99cab462 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2530,3 +2530,6 @@
+ "Mark as Played" = "再生済みにする";
+ "Remove from Continue Watching" = "続きを見るから削除";
+ "Progress" = "進捗";
++"Checking Sources… %lld/%lld" = "ソースを確認中… %1$lld/%2$lld";
++"Check Source Speed" = "ソースの速度を確認";
++"Hide Duplicate Sources (%lld)" = "重複するソースを隠す（%lld）";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index f3cfc56e..82b50f28 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2418,3 +2418,6 @@
+ "Mark as Played" = "标记为已播放";
+ "Remove from Continue Watching" = "从继续观看中移除";
+ "Progress" = "进度";
++"Checking Sources… %lld/%lld" = "正在检测来源… %1$lld/%2$lld";
++"Check Source Speed" = "检测来源速度";
++"Hide Duplicate Sources (%lld)" = "隐藏重复来源（%lld）";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 014de656..13149da6 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2418,3 +2418,6 @@
+ "Mark as Played" = "標記為已播放";
+ "Remove from Continue Watching" = "從繼續觀看中移除";
+ "Progress" = "進度";
++"Checking Sources… %lld/%lld" = "正在檢測來源… %1$lld/%2$lld";
++"Check Source Speed" = "檢測來源速度";
++"Hide Duplicate Sources (%lld)" = "隱藏重複來源（%lld）";
+diff --git a/Sources/TVCore/SourceDuplicates.swift b/Sources/TVCore/SourceDuplicates.swift
+new file mode 100644
+index 00000000..620a8f59
+--- /dev/null
++++ b/Sources/TVCore/SourceDuplicates.swift
+@@ -0,0 +1,41 @@
++import Foundation
++
++/// Sources that several subscriptions list under the same name: one of them is kept, the others can be hidden.
++public enum SourceDuplicates {
++    /// The name a source is told apart by: its own name without a leading emoji, taglines or punctuation ("🌕┃片单┃精选" is "片单").
++    public static func identity(_ name: String) -> String {
++        let first = name.split(whereSeparator: { character in
++            "|｜丨¦·・".contains(character) || character.unicodeScalars.allSatisfy { (0x2500...0x257F).contains($0.value) }
++        }).map { String($0) }.first { part in part.contains { $0.isLetter || $0.isNumber } } ?? name
++        return first.lowercased().filter { $0.isLetter || $0.isNumber }
++    }
++
++    /// The sources to hide so each name is listed once. The one kept is the fastest known (`latency`), else the first listed;
++    /// a source with no letters in its name is never a duplicate.
++    public static func extras(_ sites: [Site], latency: (Site) -> Double? = { _ in nil }) -> [Site] {
++        var groups: [String: [Site]] = [:]
++        var order: [String] = []
++        var seen = Set<Site.ID>()
++        for site in sites where seen.insert(site.id).inserted {
++            let name = identity(site.name)
++            guard !name.isEmpty else { continue }
++            if groups[name] == nil { order.append(name) }
++            groups[name, default: []].append(site)
++        }
++        var extras: [Site] = []
++        for name in order {
++            guard let group = groups[name], group.count > 1 else { continue }
++            let keep = group.enumerated().min { left, right in
++                let a = latency(left.element), b = latency(right.element)
++                switch (a, b) {
++                case let (a?, b?) where a != b: return a < b
++                case (.some, nil): return true
++                case (nil, .some): return false
++                default: return left.offset < right.offset
++                }
++            }!.element
++            extras += group.filter { $0.id != keep.id }
++        }
++        return extras
++    }
++}
+diff --git a/Sources/TVCore/SourceHealth.swift b/Sources/TVCore/SourceHealth.swift
+index 3c57b2d1..12c13db3 100644
+--- a/Sources/TVCore/SourceHealth.swift
++++ b/Sources/TVCore/SourceHealth.swift
+@@ -47,6 +47,11 @@ import Observation
+     public nonisolated static func key(origin: URL, sourceKey: String) -> String { origin.absoluteString + "|" + sourceKey }
+     nonisolated static func key(_ site: Site, origin: URL) -> String { key(origin: site.origin(or: origin), sourceKey: site.sourceKey) }
+ 
++    /// How many seconds the source takes to answer, smoothed; nil before it has answered.
++    public func latency(_ site: Site, origin: URL) -> Double? {
++        records[Self.key(site, origin: origin)].flatMap { $0.lastSuccess == nil ? nil : $0.latency }
++    }
++
+     public func status(_ site: Site, origin: URL, now: Date = Date()) -> Status {
+         guard let record = records[Self.key(site, origin: origin)] else { return .unknown }
+         if let until = record.cooldownUntil, until > now { return .failing }
+diff --git a/Tests/TVCoreTests/SourceDuplicatesTests.swift b/Tests/TVCoreTests/SourceDuplicatesTests.swift
+new file mode 100644
+index 00000000..e85868bf
+--- /dev/null
++++ b/Tests/TVCoreTests/SourceDuplicatesTests.swift
+@@ -0,0 +1,18 @@
++import Foundation
++import Testing
++@testable import TVCore
++
++private func source(_ key: String, _ name: String) -> Site { Site(key: key, name: name, type: 1, api: "https://x.example/" + key, raw: [:]) }
++
++@Test func duplicateSourcesAreToldApartByTheirOwnName() {
++    #expect(SourceDuplicates.identity("🌕┃片单┃精选") == "片单")
++    #expect(SourceDuplicates.identity("Foo Movies") == "foomovies")
++}
++
++@Test func theSlowerOfTwoSourcesWithTheSameNameIsTheExtra() {
++    let a = source("a", "🎬 光速资源"), b = source("b", "光速资源 | 备用"), c = source("c", "别的")
++    #expect(SourceDuplicates.extras([a, b, c]).map(\.key) == ["b"])
++    let fastB: (Site) -> Double? = { $0.key == "b" ? 0.5 : ($0.key == "a" ? 3 : nil) }
++    #expect(SourceDuplicates.extras([a, b, c], latency: fastB).map(\.key) == ["a"])
++    #expect(SourceDuplicates.extras([c]).isEmpty)
++}
