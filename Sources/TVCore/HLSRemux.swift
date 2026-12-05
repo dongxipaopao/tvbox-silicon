@@ -15,15 +15,17 @@ public enum HLSRemux {
     /// Opens the stream behind `url` (a master or media playlist) and returns the address of its repackaged master
     /// playlist. Throws when its first segment isn't MPEG-TS carrying HEVC or sound to convert, or the playlist is one
     /// this doesn't handle.
-    public static func open(_ url: URL, headers: [String: String]) async throws -> URL {
-        try await open(url, headers: headers, network: HLSRemuxSession.network, device: RemuxSession.device())
+    /// `hevcOnly` opens only a stream whose picture is HEVC (a look before play: sound to convert or interlacing alone are
+    /// left to AVPlayer, as they were, until it shows no picture).
+    public static func open(_ url: URL, headers: [String: String], hevcOnly: Bool = false) async throws -> URL {
+        try await open(url, headers: headers, network: HLSRemuxSession.network, device: RemuxSession.device(), hevcOnly: hevcOnly)
     }
 
-    static func open(_ url: URL, headers: [String: String], network: URLSession, device: RemuxPlan.Device = .init()) async throws -> URL {
+    static func open(_ url: URL, headers: [String: String], network: URLSession, device: RemuxPlan.Device = .init(), hevcOnly: Bool = false) async throws -> URL {
         // A subscription `hosts` redirect names where the stream really comes from; the playlist's
         // segments resolve against the alias, so one rewrite at the door covers every fetch.
         let url = HostRedirects.shared.rewrite(url)
-        let session = try await HLSRemuxSession.make(url, headers: headers, network: network, device: device)
+        let session = try await HLSRemuxSession.make(url, headers: headers, network: network, device: device, hevcOnly: hevcOnly)
         RemuxStore.shared.add(session)
         do {
             let base = try await RemuxServer.shared.base()
@@ -291,7 +293,7 @@ final class HLSRemuxSession: SegmentedStream, @unchecked Sendable {
 
     /// Reads the playlist (the variant with the highest bandwidth of a master one) and repackages one segment, which
     /// must be MPEG-TS carrying HEVC or sound to convert: a VOD stream's first, a live one's newest.
-    static func make(_ url: URL, headers: [String: String], network: URLSession, device: RemuxPlan.Device) async throws -> HLSRemuxSession {
+    static func make(_ url: URL, headers: [String: String], network: URLSession, device: RemuxPlan.Device, hevcOnly: Bool = false) async throws -> HLSRemuxSession {
         let began = Date()
         var source = url
         var (text, address) = try await playlist(url, headers: headers, network: network)
@@ -314,7 +316,7 @@ final class HLSRemuxSession: SegmentedStream, @unchecked Sendable {
         }
         let first: HLSRemux.Output
         do { first = try await session.output(probe) } catch { session.close(); throw error }
-        guard first.format == "mpegts", first.video == "hevc" || first.audioConverted || first.deinterlaced else {
+        guard first.format == "mpegts", first.video == "hevc" || (!hevcOnly && (first.audioConverted || first.deinterlaced)) else {
             session.close()
             throw TVError.unsupported("nothing to repackage in \(first.format): \(first.video) \(first.audio ?? "-")")
         }
