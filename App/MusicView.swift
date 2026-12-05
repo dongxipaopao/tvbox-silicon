@@ -99,6 +99,12 @@ struct MusicView: View {
         #if os(tvOS)
         .focusScope(focusScope)
         .defaultFocus($musicFocus, "music.firstCover")
+        // Search results sit on the Music page itself, so Back used to leave for the sidebar. It steps back to the Music
+        // page first; only on the page without results does Back reach the sidebar (T418).
+        .onExitCommand(perform: search.query.isEmpty ? nil : {
+            search.clear(); query = ""
+            musicFocus = "music.firstCover"
+        })
         #endif
         .screenBackdrop()
         .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), leading: musicTopLeading, trailing: musicTopTrailing,
