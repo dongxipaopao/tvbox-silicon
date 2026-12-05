@@ -1,0 +1,70 @@
+diff --git a/App/DiscoverDetailView.swift b/App/DiscoverDetailView.swift
+index 70c640e8..fc73f943 100644
+--- a/App/DiscoverDetailView.swift
++++ b/App/DiscoverDetailView.swift
+@@ -133,6 +133,15 @@ struct DiscoverDetailView: View {
+     @ViewBuilder private var page: some View {
+         #if os(tvOS)
+         tvPage
++            // The magnifier is fixed at the top right, on the top row; it never sits among the page's buttons.
++            .overlay(alignment: .topTrailing) {
++                Button { searchShown = true } label: { Image(systemName: "magnifyingglass") }
++                    .glassPill()
++                    .accessibilityLabel(L10n.text("Search Catalog"))
++                    .accessibilityIdentifier("discover.detail.search")
++                    .focusSection()
++                    .padding(.top, 50).padding(.trailing, 50)
++            }
+         #else
+         GeometryReader { geometry in
+             let width = geometry.size.width
+@@ -1390,7 +1399,6 @@ extension DiscoverDetailView {
+                         if airing != nil {
+                             tvIconButton("calendar", "Air Calendar", "discover.detail.airCalendar") { airCalendarShown = true }
+                         }
+-                        tvIconButton("text.magnifyingglass", "Search Catalog", "discover.detail.search") { searchShown = true }
+                     }
+                 }.frame(width: 368).focusSection()
+                 VStack(alignment: .leading, spacing: 14) {
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index aed7eb0f..dd23eb97 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -41,6 +41,15 @@ struct MusicView: View {
+     @State private var qaDownloads = UserDefaults.standard.bool(forKey: "qaMusicDownloads")
+     #endif
+ 
++    /// The Apple TV's keyboard opens from the magnifier fixed at the top right; elsewhere the page's own control opens it.
++    private var searchExternal: Binding<Bool>? {
++        #if os(tvOS)
++        nil
++        #else
++        $searching
++        #endif
++    }
++
+     var body: some View {
+         let search = store.musicSearch
+         ScrollView {
+@@ -52,11 +61,7 @@ struct MusicView: View {
+                 HStack(alignment: .top, spacing: 0) {
+                     if typed.isEmpty || typed == search.query { MusicNowPlayingButton() }
+                     Spacer(minLength: 0)
+-                    Button { searching = true } label: { Image(systemName: "magnifyingglass") }
+-                        .glassPill()
+-                        .accessibilityLabel(L10n.text("Song, artist, album or playlist"))
+-                        .accessibilityIdentifier("search.entry")
+-                        .padding(.bottom, 16)
++                    // The magnifier is the fixed one at the page's top right (`tvSearchEntry`), not part of this row.
+                 }
+                 .focusSection()
+                 if !typed.isEmpty, typed != search.query {
+@@ -79,7 +84,7 @@ struct MusicView: View {
+         .defaultFocus($musicFocus, "music.firstCover")
+         #endif
+         .screenBackdrop()
+-        .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), external: $searching) {
++        .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), external: searchExternal) {
+             guard !openLinkedPlaylist(query) else { return }
+             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
