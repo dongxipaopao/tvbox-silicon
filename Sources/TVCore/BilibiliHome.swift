@@ -4,6 +4,32 @@ import Foundation
 /// and the address a video plays from. It talks to Bilibili's public web interface directly, like the rest of
 /// `BilibiliAPI`, and needs no subscription. It is an unofficial viewer, not Bilibili's own client.
 public enum BilibiliHome {
+    /// Where each video was left, by its part address (`aid_cid`), kept on the device so it carries on after leaving to the list (T409).
+    public enum Resume {
+        private static let key = "bilibiliResumePositions"
+        public static func position(for address: String) -> Double? {
+            let saved = UserDefaults.standard.dictionary(forKey: key) as? [String: [Double]]
+            guard let value = saved?[address]?.first, value > 5 else { return nil }
+            return value
+        }
+        /// Near the end (or finished) the video counts as watched and starts over next time.
+        public static func save(_ address: String, position: Double, duration: Double) {
+            var saved = (UserDefaults.standard.dictionary(forKey: key) as? [String: [Double]]) ?? [:]
+            if position < 5 || (duration > 0 && position > duration - 15) { saved[address] = nil }
+            else { saved[address] = [position, Date().timeIntervalSince1970] }
+            if saved.count > 300 {
+                for old in saved.sorted(by: { ($0.value.last ?? 0) < ($1.value.last ?? 0) }).prefix(saved.count - 300) { saved[old.key] = nil }
+            }
+            UserDefaults.standard.set(saved, forKey: key)
+        }
+        /// `channel` set to start at its saved place.
+        public static func applied(to channel: Channel) -> Channel {
+            guard let part = channel.bilibiliPart, let at = position(for: part.address) else { return channel }
+            return Channel(name: channel.name, group: channel.group, url: channel.url, logo: channel.logo, headers: channel.headers,
+                           skipScope: channel.skipScope, historyContext: channel.historyContext, resumePosition: at,
+                           subtitles: channel.subtitles, skips: channel.skips, bilibiliPart: part)
+        }
+    }
     public enum Category: String, CaseIterable, Sendable, Identifiable {
         case recommended, popular, ranking, subscriptions
         public var id: String { rawValue }

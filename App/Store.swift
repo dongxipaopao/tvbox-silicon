@@ -233,7 +233,7 @@ import TVCore
             guard target < feed.videos.count else { toast(L10n.text("No more videos")); return }
             let video = feed.videos[target]
             do {
-                let next = try await BilibiliHome.channel(bvid: video.id, title: video.name)
+                let next = BilibiliHome.Resume.applied(to: try await BilibiliHome.channel(bvid: video.id, title: video.name))
                 feed.index = target
                 feed.queued = nil
                 feed.playingPart = next.bilibiliPart
@@ -1511,6 +1511,7 @@ extension Store {
     }
 
     func recordCachedPlayback(_ channel: Channel, position: Double, duration: Double) {
+        if let part = channel.bilibiliPart { BilibiliHome.Resume.save(part.address, position: position, duration: duration); return }
         let library = DownloadLibrary.shared
         guard !library.items.isEmpty else { return }
         let id: String?

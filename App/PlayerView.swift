@@ -137,6 +137,7 @@ struct PlaybackView: View {
                                  liveSelect: liveListed && !liveRail && !liveVOD ? { liveRail = true } : nil,
                                  liveLongSelect: liveListed && !liveRail && liveVOD ? { liveRail = true } : nil,
                                  hidesControls: (liveListed && !liveVOD) || bilibiliList || (quietVOD && !bilibiliWake),
+                                 backHidesBar: quietVOD,
                                  quietSelect: quietVOD && !bilibiliWake && !bilibiliList ? { bilibiliWake = true } : nil,
                                  transportBar: transportBar,
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
@@ -894,10 +895,17 @@ private final class TitleSafePlayerController: AVPlayerViewController {
     /// A live-list on-demand video (T403): holding the centre press opens the channel list. A timer sees the hold:
     /// AVKit takes a select press before any gesture recognizer does (QA), so a recognizer would never fire.
     var onLiveLongSelect: (@MainActor () -> Void)?
+    var backHidesBar = false
+    private var backSwallowed = false
     /// The select press being timed: its release (or the list opening) ends the hold.
     private var heldSelectAt: Date?
     private var heldSelectOpened = false
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if backHidesBar, presses.contains(where: { $0.type == .menu }), barVisible() {
+            backSwallowed = true
+            showsPlaybackControls = false
+            return
+        }
         #if DEBUG
         for press in presses where press.type == .downArrow || press.type == .rightArrow || press.type == .upArrow || press.type == .select { qaPlayerPost("press \(press.type == .downArrow ? "down" : press.type == .upArrow ? "up" : press.type == .select ? "select" : "right") began") }
         #endif
@@ -926,6 +934,7 @@ private final class TitleSafePlayerController: AVPlayerViewController {
         super.pressesBegan(presses, with: event)
     }
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if backSwallowed, presses.contains(where: { $0.type == .menu }) { backSwallowed = false; return }
         if onLiveSelect != nil, presses.contains(where: { $0.type == .select }) { return }
         if presses.contains(where: { $0.type == .select }) {
             let opened = heldSelectOpened
@@ -1038,6 +1047,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
     /// (QA: Select never reached `selectTap`), so a live channel list could not open; with it off, Select, Up, Down and
     /// the swipes all belong to the player's own recognizers (`liveSelect`, `liveStep`).
     var hidesControls = false
+    /// On-demand video: Back with the bar showing hides the bar and stays in the player (T409).
+    var backHidesBar = false
     var quietSelect: (@MainActor () -> Void)? = nil
     /// Told when AVKit shows or hides the transport bar, for `titleRow`.
     var transportBar: TransportBarVisibility? = nil
@@ -1274,6 +1285,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         (controller as? TitleSafePlayerController)?.stepsChannels = { [weak coordinator = context.coordinator] in liveStep != nil && coordinator?.transportBar?.visible != true }
         (controller as? TitleSafePlayerController)?.onLiveSelect = liveSelect
         (controller as? TitleSafePlayerController)?.onLiveLongSelect = liveLongSelect
+        (controller as? TitleSafePlayerController)?.backHidesBar = backHidesBar
         (controller as? TitleSafePlayerController)?.onQuietSelect = quietSelect
         context.coordinator.back.isEnabled = exitWhileWaiting != nil
         // The episodes and the chapters are tabs in the info panel (swipe down), beside the video's own info.

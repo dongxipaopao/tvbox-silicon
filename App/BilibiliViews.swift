@@ -2392,7 +2392,7 @@ struct BilibiliEntryView: View {
         opening = L10n.text("Opening…")
         defer { opening = nil }
         do {
-            let channel = try await BilibiliHome.channel(bvid: video.id, title: video.name)
+            let channel = BilibiliHome.Resume.applied(to: try await BilibiliHome.channel(bvid: video.id, title: video.name))
             let feed = BilibiliFeed(category: category, videos: videos, index: videos.firstIndex { $0.id == video.id } ?? 0, cursor: nextCursor,
                                     creator: category == .subscriptions ? creator : nil)
             feed.playingPart = channel.bilibiliPart
