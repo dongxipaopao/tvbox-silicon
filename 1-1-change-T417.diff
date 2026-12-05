@@ -1,0 +1,17 @@
+diff --git a/App/DiscoverView.swift b/App/DiscoverView.swift
+index 098fb6c9..b4cf98e9 100644
+--- a/App/DiscoverView.swift
++++ b/App/DiscoverView.swift
+@@ -2156,8 +2156,11 @@ struct DiscoverView: View {
+                     .accessibilityIdentifier("discover.source")
+                     // A source's page lifts its magnifier into the back pill's row (T416): this button takes the same row.
+                     .padding(.top, isSite ? 8 : 50).padding(.leading, 340)
++                    // The section is only as wide as the button: a full-width one lay over the page's magnifier at the right
++                    // end and Right from this button never reached it (T417).
++                    .focusSection()
+                     .offset(y: isSite ? -TVSearchEntry.topRowLift : 0)
+-                    .frame(maxWidth: .infinity, alignment: .leading).focusSection()
++                    .frame(maxWidth: .infinity, alignment: .leading)
+                 }
+             }
+             #else
