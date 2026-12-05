@@ -2440,3 +2440,4 @@
 "Couldn't load the UP主 list. Try again." = "UP主列表加载失败，点此重试。";
 "This video can't play. Press Up or Down for another." = "这个视频暂时播放不了，按上下键换一个。";
 "%@ can't play, trying the next video" = "%@ 播放不了，正在试下一个视频";
+"Shuffle Extension Playlists" = "扩展歌单随机打乱";

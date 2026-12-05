@@ -62,6 +62,49 @@ struct MusicTopResults: View {
 
 /// Immersive Display (Music Extensions settings): the extensions' playlists as one wall of covers, with no shelf titles.
 enum MusicImmersive { static let key = "music.immersiveExtensions" }
+
+/// The Shuffle button's seed for the Immersive Display wall (T420): 0 keeps the extensions' own order; each press draws a
+/// new seed, so every press is a new order. Kept for the session only.
+@MainActor @Observable final class MusicWallShuffle {
+    static let shared = MusicWallShuffle()
+    private(set) var seed: UInt64 = 0
+    func reshuffle() {
+        var next = UInt64.random(in: 1...UInt64.max)
+        if next == seed { next &+= 1 }
+        seed = next
+    }
+    func ordered(_ items: [MusicCollection]) -> [MusicCollection] {
+        guard seed != 0 else { return items }
+        var generator = SplitMix(state: seed)
+        return items.shuffled(using: &generator)
+    }
+    private struct SplitMix: RandomNumberGenerator {
+        var state: UInt64
+        mutating func next() -> UInt64 {
+            state &+= 0x9E3779B97F4A7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            return z ^ (z >> 31)
+        }
+    }
+}
+
+/// Shuffle for the wall: shown only while Immersive Display is on and an extension has playlists to show.
+struct MusicWallShuffleButton: View {
+    @AppStorage(MusicImmersive.key) private var immersive = false
+    @Environment(Store.self) private var store
+    var body: some View {
+        if immersive, store.musicBrowse.sections.contains(where: { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) }) {
+            Button { MusicWallShuffle.shared.reshuffle() } label: { Image(systemName: "shuffle") }
+                #if os(tvOS)
+                .glassPill()
+                #endif
+                .accessibilityLabel(L10n.text("Shuffle Extension Playlists"))
+                .accessibilityIdentifier("music.wallShuffle")
+        }
+    }
+}
 /// Merge Similar Sections (Music Extensions settings): the extensions' shelves of one kind (recommended, new songs, charts) as one.
 enum MusicMergeSections { static let key = "music.mergeSimilarSections" }
 
@@ -175,6 +218,7 @@ struct MusicBrowseShelves: View {
     #endif
     @AppStorage(MusicImmersive.key) private var immersive = false
     @AppStorage(MusicMergeSections.key) private var mergesSimilar = false
+    private var shuffle: MusicWallShuffle { MusicWallShuffle.shared }
 
     /// The sections as the two switches in Music Extensions settings shape them. With both on, Immersive Display wins on
     /// titles (there are none) and takes the merged shelves' order and lists.
@@ -187,7 +231,7 @@ struct MusicBrowseShelves: View {
     /// its words, no shelf titles.
     @ViewBuilder private var immersiveGrid: some View {
         if immersiveOn {
-            let items = MusicBrowse.flatten(sections.filter { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) })
+            let items = shuffle.ordered(MusicBrowse.flatten(sections.filter { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) }))
             #if os(tvOS)
             MusicImmersiveGrid(items: items, minimum: WatchNowTVCover.musicSide, spacing: DiscoverLayout.spacing, rowSpacing: 30, fixedColumns: 5) { index, collection, side in
                 let first = index == 0 && shown.isEmpty && importedPlaylists.isEmpty

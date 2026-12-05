@@ -2547,3 +2547,4 @@
 "Couldn't load the UP主 list. Try again." = "UP主の一覧を読み込めませんでした。もう一度お試しください。";
 "This video can't play. Press Up or Down for another." = "この動画は再生できません。上下キーで別の動画へ。";
 "%@ can't play, trying the next video" = "%@ は再生できません。次の動画を試します";
+"Shuffle Extension Playlists" = "拡張プレイリストをシャッフル";

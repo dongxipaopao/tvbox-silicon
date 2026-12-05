@@ -63,9 +63,13 @@ struct MusicView: View {
     }
     /// Music Settings as an icon, before the magnifier: at the bottom of the page it was hard to find.
     private var musicTopTrailing: AnyView? {
-        AnyView(Button { showsSettings = true } label: { Image(systemName: "gearshape") }
-            .glassPill()
-            .accessibilityLabel(L10n.text("Music Settings")))
+        AnyView(HStack(spacing: 20) {
+            // After Music Settings, the same size and row; only while Immersive Display is on (T420).
+            Button { showsSettings = true } label: { Image(systemName: "gearshape") }
+                .glassPill()
+                .accessibilityLabel(L10n.text("Music Settings"))
+            MusicWallShuffleButton()
+        })
     }
     #else
     private var musicTopLift: CGFloat { 0 }
@@ -184,6 +188,7 @@ struct MusicView: View {
         .tabTitle(L10n.text("Music"))
         #if !os(tvOS)
         .toolbar {
+            MusicWallShuffleButton()
             Button { showsSettings = true } label: { Image(systemName: "slider.horizontal.3") }
                 .accessibilityLabel(L10n.text("Music Settings"))
         }
