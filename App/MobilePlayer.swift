@@ -73,7 +73,7 @@ struct MobilePlayerView: View {
     /// that point (#1600), which reaches them on an iPhone held sideways.
     @State private var scrubbingBar = false
     @AppStorage(SpeedBoost.key) private var holdSpeed = SpeedBoost.standard
-    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
+    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = true
     /// The full-screen top row's height, which the info panel keeps clear of while the controls show.
     @State private var topRowHeight: CGFloat = 44
     /// Double taps on a side skip (YouTube); the run's total shows on that side for a moment.
@@ -91,7 +91,7 @@ struct MobilePlayerView: View {
     @AppStorage(PictureDoubleTap.key) private var doubleTapSkips = PictureDoubleTap.standard
     /// The lock button's edge (#1922), the tags over the seek bar (#1534) and Picture in Picture (#1731), from Settings.
     @AppStorage(LockButtonSide.key) private var lockSide = LockButtonSide.left.rawValue
-    @AppStorage(PlaybackTags.key) private var showsTags = true
+    @AppStorage(PlaybackTags.key) private var showsTags = false
     @AppStorage(PictureInPicturePreference.key) private var allowsPictureInPicture = true
     @State private var level: (volume: Bool, start: Double, value: Double)?
     @State private var leveling = false

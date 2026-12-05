@@ -535,7 +535,7 @@ struct FormSettingsView: View {
     #if os(macOS)
     @AppStorage(BilibiliCastController.key) private var receivesCasts = true
     @AppStorage(PlayOnController.key) private var receivesPlayOn = true
-    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
+    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = true
     @AppStorage(MacPlayerWindowSize.key) private var playerWindowSize = MacPlayerWindowSize.keep.rawValue
     @State private var skipsIntros = false
     /// The language picked here, "" for the system's.
@@ -1490,10 +1490,10 @@ struct PlaybackSettingsView: View {
     @AppStorage(PictureLevel.key) private var slidesLevels = true
     @AppStorage(PictureDoubleTap.key) private var doubleTapSkips = PictureDoubleTap.standard
     @AppStorage(LockButtonSide.key) private var lockSide = LockButtonSide.left.rawValue
-    @AppStorage(PlaybackTags.key) private var showsTags = true
+    @AppStorage(PlaybackTags.key) private var showsTags = false
     @AppStorage(PictureInPicturePreference.key) private var allowsPictureInPicture = true
     @AppStorage(SkipInterval.key) private var skipInterval = SkipInterval.standard
-    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
+    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = true
     @AppStorage(AdSkip.key) private var skipsAds = true
     @AppStorage(WatchPage.autoPlayKey) private var autoPlays = true
     @AppStorage(WatchPage.fullScreenKey) private var startsFullScreen = false
@@ -2350,8 +2350,7 @@ struct TVSettingsView: View {
     @State private var sourceSignIns: [(signIn: SourceSignIn, summary: String)] = []
     @AppStorage(BilibiliCastController.key) private var receivesCasts = true
     @AppStorage(PlayOnController.key) private var receivesPlayOn = true
-    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
-    @AppStorage(PlaybackTags.key) private var showsControlTags = true
+    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = true
     @AppStorage(VideoEnhancement.hdrKey) private var convertsToHDR = false
     @AppStorage(ErrorReports.key) private var sendsErrorReports = true
     @AppStorage(TMDBMatch.key) private var looksUpTMDB = true
@@ -2430,7 +2429,6 @@ struct TVSettingsView: View {
                 TVSettingsLink(title: L10n.text("Subtitle Style"), symbol: "textformat", tint: .gray) { SubtitleStyleView() }
                 TVSettingsLink(title: L10n.text("Subtitle Sources"), symbol: "captions.bubble.fill", tint: .green) { SubtitleSourcesView() }
                 TVSettingsToggle(title: L10n.text("Show Video Info"), isOn: $showsPlaybackInfo)
-                TVSettingsToggle(title: L10n.text("Show Video Tags"), isOn: $showsControlTags)
             }
             TVSettingsSection(title: L10n.text("Advanced"),
                               footer: L10n.text("Sends errors to the developer a few times a day so they can be fixed: the error text with web addresses cut to the server name, the app and system versions, and a random ID. Never your accounts, passwords or viewing history.")) {

@@ -11,7 +11,7 @@ struct PlaybackStartBadge: View {
     @State private var badge: PlaybackInfo.StartBadge?
     @State private var shown = false
     /// Settings > Show Video Info rules this card too (T429): on, it comes at the start of every video; off, never.
-    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
+    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = true
 
     var body: some View {
         Group {

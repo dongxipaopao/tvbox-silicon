@@ -39,9 +39,8 @@ struct PlaybackView: View {
     @State private var showsEpisodes = false
     @State private var showsChannels = false
     #if os(tvOS)
-    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
-    /// The controls' own info (the panel and the tags row, T429) has its own switch, Show Video Tags; Show Video Info is the start badge's.
-    @AppStorage(PlaybackTags.key) private var showsControlInfo = true
+    /// The controls' own info (the panel and the tags row, T429) follows the Show Video Tags switch in the "…" menu (T431); Show Video Info is the start badge's.
+    @AppStorage(PlaybackTags.key) private var showsControlInfo = false
     @AppStorage(VideoEnhancement.hdrKey) private var convertsToHDR = false
     @State private var playbackSpeed: Float = 1
     @State private var fillsScreen = false
@@ -122,7 +121,7 @@ struct PlaybackView: View {
                                  audio: session.audioChoices, audioChoice: session.audioChoice, chooseAudio: { session.chooseAudio($0) },
                                  live: session.isLive, previous: episodeAction(store.step(back: true, from: channel, session: session)),
                                  next: episodeAction(store.step(back: false, from: channel, session: session)), waiting: waitContent,
-                                 enhancer: session.enhancer, hdr: $convertsToHDR, info: $showsPlaybackInfo,
+                                 enhancer: session.enhancer, hdr: $convertsToHDR, info: $showsControlInfo,
                                  speed: playbackSpeed, setSpeed: { playbackSpeed = $0; session.setSpeed($0) }, fills: $fillsScreen,
                                  external: session.externalSubtitles, ownSubtitles: session.hasOwnSubtitles, chooseSubtitle: { session.chooseNativeSubtitle($0, in: $1) }, skip: session.skipOffer, skipSource: { session.skipSourceSegment() },
                                  skipping: session.canSkip ? session.skipSettings : nil, setSkipping: { session.applySkipSettings($0) },
@@ -1431,7 +1430,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         }
         items.append(SleepTimer.shared.uiMenu(item: .episode, offersEnd: !live))
         let info = info
-        items.append(UIAction(title: L10n.text("Show Video Info"), image: UIImage(systemName: "info.circle"),
+        items.append(UIAction(title: L10n.text("Show Video Tags"), image: UIImage(systemName: "tag"),
                               state: info.wrappedValue ? .on : .off) { _ in info.wrappedValue.toggle() })
         // First layer: episodes, speed, aspect ratio, subtitles, then "…" with everything else (nothing removed).
         // The subtitle bubble beside "…" is AVKit's own; our Subtitle Files document button goes inside "…" (user 19:16).
@@ -2031,7 +2030,7 @@ private struct DesktopPlaybackView: View {
     @State private var showsSkip = false
     @State private var showsEpisodes = false
     @State private var showsChannels = false
-    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
+    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = true
     /// Devices with Yingxia open, for the Play On button; and the one the video was sent to.
     @State private var tvBrowser = PlayOnBrowser()
     @State private var playingOn: String?
@@ -2245,7 +2244,7 @@ private struct DesktopOptionsMenu: View, Equatable {
     @Binding var importsSubtitleFile: Bool
     @Binding var asksSubtitleAddress: Bool
     @Binding var searchesSubtitles: Bool
-    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = false
+    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = true
 
     /// The bindings and settings reach the menu by themselves; only these decide what it is built from.
     nonisolated static func == (a: Self, b: Self) -> Bool {
@@ -2759,7 +2758,7 @@ struct TVPlayerTitleRow: View {
     let session: PlaybackSession
     let transportBar: TransportBarVisibility
     /// Show Video Tags rules the tags (T415, T429): off, no tags; on, they come and go with the bar.
-    @AppStorage(PlaybackTags.key) private var showsPlaybackInfo = true
+    @AppStorage(PlaybackTags.key) private var showsPlaybackInfo = false
 
     var body: some View {
         let shows = transportBar.visible && session.showsPicture && session.error == nil
