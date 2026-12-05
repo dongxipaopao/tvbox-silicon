@@ -1,0 +1,46 @@
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index 2bf1ed2f..e4445f91 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -1079,6 +1079,13 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         var onLiveStep: (@MainActor (Int) -> Void)?
+         var onLiveSelect: (@MainActor () -> Void)?
+         let selectTap = UITapGestureRecognizer()
++        /// Play/Pause while AVKit's controls are off (live, B站 and on-demand video in their bare mode): AVKit ignores the
++        /// button then, so it is handled here (T411).
++        let playPauseTap = UITapGestureRecognizer()
++        @objc private func pressedPlayPause() {
++            guard transportBar?.visible != true, let player else { return }
++            if player.rate == 0 { player.play() } else { player.pause() }
++        }
+         @objc private func pressedSelect() {
+             #if DEBUG
+             qaPlayerPost("gesture live select handler=\(onLiveSelect != nil)")
+@@ -1192,6 +1199,10 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+             selectTap.cancelsTouchesInView = false
+             selectTap.delegate = self
+             selectTap.addTarget(self, action: #selector(pressedSelect))
++            playPauseTap.allowedPressTypes = [NSNumber(value: UIPress.PressType.playPause.rawValue)]
++            playPauseTap.cancelsTouchesInView = false
++            playPauseTap.delegate = self
++            playPauseTap.addTarget(self, action: #selector(pressedPlayPause))
+             swipeRight.direction = .right; swipeLeft.direction = .left
+             for swipe in [swipeRight, swipeLeft] {
+                 swipe.delegate = self; swipe.addTarget(self, action: #selector(swiped))
+@@ -1211,7 +1222,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         /// With the bar showing, Left belongs to AVKit (it moves along the bar); the list takes it only when the bar is
+         /// hidden. The channel step (Up, Down) too: a live-list video shows its bar like any other video (T403).
+         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+-            gestureRecognizer === left || gestureRecognizer === stepUp || gestureRecognizer === stepDown ? transportBar?.visible != true : true
++            gestureRecognizer === left || gestureRecognizer === stepUp || gestureRecognizer === stepDown || gestureRecognizer === playPauseTap ? transportBar?.visible != true : true
+         }
+     }
+     func makeCoordinator() -> Coordinator { Coordinator() }
+@@ -1257,6 +1268,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         controller.view.addGestureRecognizer(context.coordinator.stepUp)
+         controller.view.addGestureRecognizer(context.coordinator.stepDown)
+         controller.view.addGestureRecognizer(context.coordinator.selectTap)
++        controller.view.addGestureRecognizer(context.coordinator.playPauseTap)
+         controller.view.addGestureRecognizer(context.coordinator.swipeRight)
+         controller.view.addGestureRecognizer(context.coordinator.swipeLeft)
+         #if DEBUG
