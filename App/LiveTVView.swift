@@ -282,6 +282,9 @@ struct LiveChannelsView: View {
                     }.tvFocusSection()
                 }
             }.pageContainer()
+            #if os(tvOS)
+            .padding(.top, 28) // clear of the lifted category row (T422)
+            #endif
         }
         .screenBackdrop()
         #if os(tvOS)
@@ -622,20 +625,34 @@ extension View {
     /// A row pinned at the top, level with the tab's own title at the left (the title is the system's, so its width is estimated
     /// from the text) and never over it; it does not move the page's content.
     func tvTopRow<Bar: View>(title: String, @ViewBuilder _ bar: () -> Bar) -> some View {
+        modifier(TVTopRowBar(title: title, row: bar()))
+    }
+}
+
+/// The row of `tvTopRow`. Like the magnifier's row it belongs to the page's first row: scrolled down, it fades out and
+/// cannot take focus, instead of staying against the screen's top edge (T422).
+struct TVTopRowBar<Row: View>: ViewModifier {
+    let title: String
+    let row: Row
+    @State private var scrolled = false
+    func body(content: Content) -> some View {
         let clearance = max(230, CGFloat(title.count) * 28 + 150)
-        let row = bar()
-        return safeAreaInset(edge: .top, spacing: 0) {
-            HStack(spacing: 0) {
-                Color.clear.frame(width: clearance, height: 1)
-                row
-                Spacer(minLength: 0)
+        content
+            .modifier(TVTopRowScroll(scrolled: $scrolled))
+            .safeAreaInset(edge: .top, spacing: 0) {
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: clearance, height: 1)
+                    row
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
+                .padding(.leading, Layout.gutter).padding(.trailing, Layout.gutter).padding(.top, 8).padding(.bottom, 8)
+                .offset(y: -TVSearchEntry.topRowLift)
+                .frame(height: 0, alignment: .top)
+                .opacity(scrolled ? 0 : 1).disabled(scrolled)
+                .animation(.easeOut(duration: 0.2), value: scrolled)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .focusSection()
-            .padding(.leading, Layout.gutter).padding(.trailing, Layout.gutter).padding(.top, 8).padding(.bottom, 8)
-            .offset(y: -TVSearchEntry.topRowLift)
-            .frame(height: 0, alignment: .top)
-        }
     }
 }
 #endif
