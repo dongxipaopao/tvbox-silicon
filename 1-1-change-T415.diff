@@ -1,5 +1,5 @@
 diff --git a/App/PlayerView.swift b/App/PlayerView.swift
-index e4445f91..0f985410 100644
+index e4445f91..5c5936c8 100644
 --- a/App/PlayerView.swift
 +++ b/App/PlayerView.swift
 @@ -896,6 +896,8 @@ private final class TitleSafePlayerController: AVPlayerViewController {
@@ -11,15 +11,20 @@ index e4445f91..0f985410 100644
      private var backSwallowed = false
      /// The select press being timed: its release (or the list opening) ends the hold.
      private var heldSelectAt: Date?
-@@ -904,6 +906,7 @@ private final class TitleSafePlayerController: AVPlayerViewController {
+@@ -904,8 +906,12 @@ private final class TitleSafePlayerController: AVPlayerViewController {
          if backHidesBar, presses.contains(where: { $0.type == .menu }), barVisible() {
              backSwallowed = true
              showsPlaybackControls = false
 +            barForcedHidden?()
              return
          }
++        // The back press took the controls away with showsPlaybackControls = false; AVKit ignores the centre press
++        // while it is false, so the bar never came back (T415). Any press but back gives them back first.
++        if backHidesBar, !showsPlaybackControls, presses.contains(where: { $0.type != .menu }) { showsPlaybackControls = true }
          #if DEBUG
-@@ -1242,6 +1245,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+         for press in presses where press.type == .downArrow || press.type == .rightArrow || press.type == .upArrow || press.type == .select { qaPlayerPost("press \(press.type == .downArrow ? "down" : press.type == .upArrow ? "up" : press.type == .select ? "select" : "right") began") }
+         #endif
+@@ -1242,6 +1248,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
          }
          // User 21:34: hide Picture in Picture. The documented switch turns the feature off, not only its button.
          controller.allowsPictureInPicturePlayback = false
@@ -27,7 +32,7 @@ index e4445f91..0f985410 100644
          controller.barVisible = { [weak coordinator = context.coordinator] in coordinator?.transportBar?.visible ?? true }
          context.coordinator.subtitles = subtitles
          context.coordinator.transportBar = transportBar
-@@ -1287,7 +1291,11 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+@@ -1287,7 +1294,11 @@ private struct NativePlayerView: UIViewControllerRepresentable {
          context.coordinator.chooseSubtitle = chooseSubtitle
          context.coordinator.player = player
          context.coordinator.swipeRight.isEnabled = !live || liveSelect != nil; context.coordinator.swipeLeft.isEnabled = !live
@@ -40,7 +45,7 @@ index e4445f91..0f985410 100644
          context.coordinator.onDoubleDown = doubleDown; context.coordinator.onDoubleRight = doubleRight; context.coordinator.onDoubleLeft = doubleLeft
          context.coordinator.down.isEnabled = false; context.coordinator.right.isEnabled = doubleRight != nil; context.coordinator.left.isEnabled = doubleLeft != nil
          context.coordinator.onLiveStep = liveStep
-@@ -2737,6 +2745,8 @@ struct TVPlayerTitleRow: View {
+@@ -2737,6 +2748,8 @@ struct TVPlayerTitleRow: View {
      let channel: Channel
      let session: PlaybackSession
      let transportBar: TransportBarVisibility
@@ -49,7 +54,7 @@ index e4445f91..0f985410 100644
  
      var body: some View {
          let shows = transportBar.visible && session.showsPicture && session.error == nil
-@@ -2744,7 +2754,8 @@ struct TVPlayerTitleRow: View {
+@@ -2744,7 +2757,8 @@ struct TVPlayerTitleRow: View {
              PlayerTitleLogo(channel: channel)
                  .padding(.bottom, Metrics.logoBottom)
                  .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
