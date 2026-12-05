@@ -105,6 +105,11 @@ private let telegramPreview = """
     }
     #expect(TelegramSource.isPromo(post("广告位招租 联系 @someone")))
     #expect(TelegramSource.isPromo(post("加入我们 https://example.com/join")))
+    #expect(TelegramSource.isPromo(post("【N1国际】U投首选平台 USDT平台 全网最高返水 每日返水3%")))
+    #expect(TelegramSource.isPromo(post("新人注册即送体验金 大额秒出款")))
+    #expect(TelegramSource.isPromo(post("官方网址 6G.com 专属客服 @kf")))
+    #expect(TelegramSource.isPromo(post("😀😀😀😀😀😀")))
+    #expect(!TelegramSource.isPromo(post("片名：侦战 【香港电影】 地区：香港 类型：剧情 / 悬疑 简介：一名嫌疑犯在警署羁押室内离奇消失")))
     #expect(!TelegramSource.isPromo(post("第1集 https://example.com/x", video: "https://v.example/1.mp4")))
     #expect(!TelegramSource.isPromo(post("某某剧 全集", links: [.init(name: "1-10", url: "https://t.me/RMDJ33/5?comment=1")])))
 }

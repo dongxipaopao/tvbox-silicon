@@ -77,6 +77,12 @@ public enum TelegramSource {
         let text = post.text.lowercased()
         let words = ["广告", "推广", "赞助", "招商", "代理", "开户", "博彩", "彩票", "棋牌", "返水", "充值", "加盟", "合作联系", "商务合作", "广告位", "sponsored", "advertisement"]
         if words.contains(where: { text.contains($0) }) { return true }
+        // Betting-site posts (the sample channel Macau_movie): their own vocabulary, and posts with no words at all.
+        let betting = ["usdt", "u存u取", "返水", "反水", "注册送", "体验金", "出款", "提款", "担保", "爆庄", "限红", "国际娱乐", "赔率", "pc28", "盘总", "大玩家", "爆奖", "vip等级", "信誉台", "全网最大", "存取款", "电子爆率", "真人视讯"]
+        if betting.contains(where: { text.contains($0) }) { return true }
+        let weak = ["红包", "平台", "老板", "储备金", "官方网址", "专用域名", "客服", "体育"]
+        if weak.filter({ text.contains($0) }).count >= 2 { return true }
+        if post.video == nil, post.links.isEmpty, !text.contains(where: { $0.isLetter || $0.isNumber }) { return true }
         return post.video == nil && post.links.isEmpty && (text.contains("http://") || text.contains("https://"))
     }
 
