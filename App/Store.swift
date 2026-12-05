@@ -118,6 +118,52 @@ import TVCore
         liveHidden = LiveHidden()
         saveLiveHidden()
     }
+    /// The channel each live playlist played last (this device, per profile), and the playlist watched last of all:
+    /// a playlist's tile and the Live section resume there (T425).
+    private static let liveLastKey = "xiLiveLast"
+    private static let liveLastSource = "__source__"
+    private func allLiveLast() -> [String: String] {
+        guard let data = playbackDefaults.data(forKey: Self.liveLastKey) else { return [:] }
+        return (try? JSONDecoder().decode([String: String].self, from: data)) ?? [:]
+    }
+    private func rememberLiveLast(_ channel: Channel) {
+        guard channel.historyContext == nil, liveIDs.contains(channel.id), !liveSourceID.isEmpty else { return }
+        var all = allLiveLast()
+        all[liveSourceID] = channel.id
+        all[Self.liveLastSource] = liveSourceID
+        if let data = try? JSONEncoder().encode(all) { playbackDefaults.set(data, forKey: Self.liveLastKey) }
+    }
+    /// A playlist is opening straight into playback (its channels are being fetched).
+    var liveOpening = false
+    /// Plays a live playlist at once: the channel it played last, or its first channel when there is no record (T425).
+    func playLive(source: LiveSource) async {
+        guard !liveOpening else { return }
+        liveOpening = true
+        defer { liveOpening = false }
+        loadLiveHidden(source: source.id)
+        do {
+            let channels = try await HTTPClient().liveChannels(source)
+            let visible = channels.filter { !liveHidden.hides($0) }
+            guard let first = visible.first else {
+                showToast(L10n.text("Unable to Load Channels"))
+                return
+            }
+            liveAll = visible
+            liveGroup = nil
+            let last = allLiveLast()[source.id]
+            playing = visible.first { $0.id == last } ?? first
+        } catch is CancellationError {
+        } catch {
+            Diagnostics.shared.record(.warning, "live", "playlist host=\(source.url.host() ?? "-") failed")
+            showToast(error.localizedDescription)
+        }
+    }
+    /// The Live section itself: the playlist watched last resumes at its last channel; with no record the list page stays (T425).
+    func resumeLive() async {
+        let all = allLiveLast()
+        guard let id = all[Self.liveLastSource], let source = subscription?.lives.first(where: { $0.id == id }) else { return }
+        await playLive(source: source)
+    }
     /// Moves the live player to the neighbouring channel of `liveList`, wrapping at both ends.
     func stepLive(_ delta: Int) {
         let list = liveList
@@ -249,6 +295,8 @@ import TVCore
         didSet {
             if oldValue != playing { failoverToken = UUID() }
             if let channel = playing, let queue = listeningQueue(for: channel) { playing = nil; listen(queue, from: channel) }
+            // A live-list channel: remembered for the playlist's tile and the Live section (T425); anything else no-ops.
+            if let channel = playing { rememberLiveLast(channel) }
         }
     }
     /// Changes whenever something else starts playing: an automatic source switch still under way checks it after each

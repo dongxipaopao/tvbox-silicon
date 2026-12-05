@@ -155,6 +155,10 @@ struct RootView: View {
         }
         .onChange(of: store.section) { _, section in
             if section != .search { store.searchModel.suspend() }
+            #if os(tvOS)
+            // The Live section plays at once: the playlist watched last resumes at its last channel (T425).
+            if section == .live { Task { await store.resumeLive() } }
+            #endif
         }
         // A Baidu or Aliyun line waiting for its plugin's sign-in code to be scanned.
         .sheet(item: Binding(get: { PluginSignIn.shared.prompt }, set: { if $0 == nil { PluginSignIn.shared.dismiss() } })) {

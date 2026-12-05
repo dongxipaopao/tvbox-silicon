@@ -34,6 +34,20 @@ struct LiveTVView: View {
             .tileButton()
             .accessibilityValue(L10n.text(hidden ? "Hidden" : "Shown"))
         } else {
+            #if os(tvOS)
+            // A playlist plays at once: the channel it played last, or its first when there is no record (T425).
+            Button { Task { await store.playLive(source: source) } } label: { LivePlaylistTile(source: source, title: title(source)) }
+                .tileButton()
+                .disabled(store.liveOpening)
+                .accessibilityIdentifier("live.playlist")
+                .contextMenu {
+                    if let entry = ownSubscription(source) {
+                        Button(role: .destructive) { removing = entry } label: {
+                            Label(L10n.text("Remove Playlist"), systemImage: "trash")
+                        }
+                    }
+                }
+            #else
             RouteLink { LiveChannelsView(source: source) } label: { LivePlaylistTile(source: source, title: title(source)) }
                 .tileButton()
                 .accessibilityIdentifier("live.playlist")
@@ -44,6 +58,7 @@ struct LiveTVView: View {
                         }
                     }
                 }
+            #endif
         }
     }
 
@@ -101,7 +116,7 @@ struct LiveTVView: View {
             Button { showsHidden.toggle() } label: { Image(systemName: showsHidden ? "eye" : "eye.slash") }
                 .livePill()
                 .accessibilityLabel(L10n.text(showsHidden ? "Hide Hidden Playlists" : "Show Hidden Playlists"))
-            if store.importing { ProgressView() }
+            if store.importing || store.liveOpening { ProgressView() }
         }
     }
 
@@ -282,16 +297,11 @@ struct LiveChannelsView: View {
                     }.tvFocusSection()
                 }
             }.pageContainer()
-            #if os(tvOS)
-            .padding(.top, 28) // clear of the lifted category row (T422)
-            #endif
         }
         .screenBackdrop()
-        #if os(tvOS)
-        .tvTopRow(title: L10n.text("Live TV")) { groupChips }
-        #else
+        // Apple TV no longer opens this page: a playlist's tile plays at once (T425), so the lifted category row
+        // (T422) is gone with the page's tvOS entrance. The page stays for the phone and its search.
         .tvSearchEntry(text: $query, prompt: L10n.text("Search channels"), lift: 92)
-        #endif
         .task(id: source.id) { store.loadLiveHidden(source: source.id); if !loaded { await load() } }
         .liveDeleteConfirmation($deleting, count: { name in channels.filter { $0.group == name && !store.liveHidden.hides($0) }.count }) { item in
             switch item {
