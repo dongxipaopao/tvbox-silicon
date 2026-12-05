@@ -1,0 +1,166 @@
+diff --git a/App/DiscoverView.swift b/App/DiscoverView.swift
+index d597ae24..f5210b11 100644
+--- a/App/DiscoverView.swift
++++ b/App/DiscoverView.swift
+@@ -2166,6 +2166,18 @@ struct DiscoverView: View {
+                 }
+             }
+             #endif
++            #if os(tvOS)
++            // A wide panel, not the system sheet: more rows fit, and the magnifier stays in the panel's top row.
++            .fullScreenCover(isPresented: $choosing) {
++                ContentSourceMenu(current: content) { saved = $0.saved }
++                    .preferredColorScheme(.dark)
++                    .frame(maxWidth: 1400, maxHeight: .infinity)
++                    .background(RoundedRectangle(cornerRadius: 40).fill(Color(white: 0.16)))
++                    .padding(.vertical, 40)
++                    .frame(maxWidth: .infinity, maxHeight: .infinity)
++                    .background(Color.black.opacity(0.6).ignoresSafeArea())
++            }
++            #else
+             .sheet(isPresented: $choosing) {
+                 ContentSourceMenu(current: content) { saved = $0.saved }
+                     .preferredColorScheme(.dark)
+@@ -2173,6 +2185,7 @@ struct DiscoverView: View {
+                     .presentationDetents([.medium, .large])
+                     #endif
+             }
++            #endif
+     }
+ }
+ 
+@@ -2213,6 +2226,11 @@ private struct ContentSourceMenu: View {
+     let choose: (DiscoverContent) -> Void
+     @State private var query = ""
+     @State private var chip: String?
++    #if os(tvOS)
++    @FocusState private var focus: String?
++    /// The sub-source each group last had chosen, so coming back to a group lands on it: [group id: DiscoverContent.saved].
++    @AppStorage("discover.groupLast") private var groupLastJSON = ""
++    #endif
+ 
+     private var typed: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
+     private func matches(_ text: String) -> Bool { typed.isEmpty || text.localizedCaseInsensitiveContains(typed) }
+@@ -2257,9 +2275,122 @@ private struct ContentSourceMenu: View {
+         Text(text).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
+     }
+ 
++    #if os(tvOS)
++    private struct TVItem { let id: String; let name: String; let symbol: String; let pick: DiscoverContent }
++    private func itemID(_ content: DiscoverContent) -> String {
++        switch content {
++        case .library: return "tmdb"
++        case .site(let key): return "s:" + key
++        case .live(let url): return "l:" + url
++        }
++    }
++    private var groupLast: [String: String] {
++        get { (try? JSONDecoder().decode([String: String].self, from: Data(groupLastJSON.utf8))) ?? [:] }
++        nonmutating set { groupLastJSON = (try? String(data: JSONEncoder().encode(newValue), encoding: .utf8)) ?? "" }
++    }
++    private func items(of group: SourceGroup) -> [TVItem] {
++        var seen = Set<URL>()
++        let siteItems = group.sites.filter { matches($0.name) }.map { TVItem(id: "s:" + $0.key, name: $0.name, symbol: "play.rectangle", pick: .site($0.key)) }
++        let liveItems = lives(of: group).filter { matches($0.name) && seen.insert($0.url).inserted }
++            .map { TVItem(id: "l:" + $0.url.absoluteString, name: $0.name, symbol: "dot.radiowaves.left.and.right", pick: .live($0.url.absoluteString)) }
++        return siteItems + liveItems
++    }
++    /// Where focus lands when a group opens: its remembered sub-source, else the current one if it is in it, else the first.
++    private func landing(_ group: SourceGroup) -> String? {
++        let list = items(of: group)
++        if let saved = groupLast[group.id], let hit = list.first(where: { $0.pick.saved == saved }) { return hit.id }
++        if let hit = list.first(where: { $0.pick == current }) { return hit.id }
++        return list.first?.id
++    }
++    private func shift(_ delta: Int, in groups: [SourceGroup], from active: String) {
++        guard let index = groups.firstIndex(where: { $0.id == active }) else { return }
++        let next = index + delta
++        guard groups.indices.contains(next) else { return }
++        chip = groups[next].id
++        let target = landing(groups[next])
++        Task { @MainActor in
++            try? await Task.sleep(for: .milliseconds(120))
++            focus = target
++        }
++    }
++    @ViewBuilder private func tvBody(groups: [SourceGroup], active: String) -> some View {
++        let shownGroups = typed.isEmpty ? groups.filter { $0.id == active } : groups
++        let list: [TVItem] = {
++            var seen = Set<String>()
++            let own = typed.isEmpty ? [] : ownLives.filter { matches($0.name) }
++                .map { TVItem(id: "l:" + $0.url.absoluteString, name: $0.name, symbol: "dot.radiowaves.left.and.right", pick: .live($0.url.absoluteString)) }
++            return (own + shownGroups.flatMap { items(of: $0) }).filter { seen.insert($0.id).inserted }
++        }()
++        NavigationStack {
++            ScrollView {
++                VStack(alignment: .leading, spacing: 14) {
++                    if typed.isEmpty, groups.count > 1 {
++                        ScrollView(.horizontal, showsIndicators: false) {
++                            HStack(spacing: 10) {
++                                ForEach(groups) { group in
++                                    Button { chip = group.id } label: { Text(L10n.text(group.title)).lineLimit(1) }
++                                        .glassPill(selected: group.id == active)
++                                        .accessibilityAddTraits(group.id == active ? .isSelected : [])
++                                }
++                            }.padding(.vertical, 8)
++                        }.scrollClipDisabled()
++                    }
++                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
++                        ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
++                            Button {
++                                if let group = groups.first(where: { $0.id == active }), typed.isEmpty {
++                                    var saved = groupLast; saved[group.id] = item.pick.saved; groupLast = saved
++                                }
++                                choose(item.pick); dismiss()
++                            } label: {
++                                HStack(spacing: 12) {
++                                    Image(systemName: item.symbol).frame(width: 28)
++                                    Text(item.name).lineLimit(1)
++                                    Spacer(minLength: 8)
++                                    if current == item.pick { Image(systemName: "checkmark") }
++                                }
++                                .font(.system(size: 30, weight: .medium)).padding(.horizontal, 28).padding(.vertical, 18)
++                            }
++                            .glassRow()
++                            .focused($focus, equals: item.id)
++                            .accessibilityAddTraits(current == item.pick ? .isSelected : [])
++                            // Left or right past the list's edge switches the group; between the two columns it moves as usual.
++                            .onMoveCommand { direction in
++                                guard typed.isEmpty else { return }
++                                if direction == .left, index % 2 == 0 { shift(-1, in: groups, from: active) }
++                                else if direction == .right, index % 2 == 1 || index == list.count - 1 { shift(1, in: groups, from: active) }
++                            }
++                        }
++                    }
++                }
++                .padding(.horizontal, 16).padding(.vertical, 8)
++            }
++            // The top row is fixed: TMDB at the left, the magnifier at the right; nothing floats above or below it.
++            .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), leading: AnyView(
++                Button { choose(.library); dismiss() } label: { TMDBLogo(height: 26) }
++                    .glassPill(selected: current == .library)
++                    .focused($focus, equals: "tmdb")
++            ))
++            .task {
++                guard focus == nil else { return }
++                try? await Task.sleep(for: .milliseconds(250))
++                if let group = groups.first(where: { $0.id == active }) { focus = landing(group) }
++            }
++        }
++    }
++    #endif
++
+     var body: some View {
+         let groups = store.sourceGroups(includeHidden: false)
+         let active = selectedChip(groups)
++        #if os(tvOS)
++        tvBody(groups: groups, active: active)
++        #else
++        iosBody(groups: groups, active: active)
++        #endif
++    }
++
++    @ViewBuilder private func iosBody(groups: [SourceGroup], active: String) -> some View {
+         // Searching ignores the chips; otherwise only the chosen subscription's sources show.
+         let shownGroups = typed.isEmpty ? groups.filter { $0.id == active } : groups
+         let sites = shownGroups.flatMap(\.sites).filter { matches($0.name) }
