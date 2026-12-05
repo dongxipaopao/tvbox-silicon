@@ -2399,3 +2399,15 @@
 "%@ can't play, trying the next channel" = "%@ 播放不了，正在换下一个频道";
 "Hide Promotional Posts" = "隐藏推广帖";
 "Show Promotional Posts" = "显示推广帖";
+"Quark Transfer Folder" = "夸克转存文件夹";
+"Nothing to clear: no saved videos in the “%@” folder." = "没有可清理的内容：“%@”文件夹里没有转存的视频。";
+"Cleared %lld items from the “%@” folder of your Quark drive." = "已清理你夸克网盘“%2$@”文件夹里的 %1$lld 项。";
+"Clear Quark Transfers" = "清理夸克转存文件";
+"This Quark share has no playable video." = "这个夸克分享里没有可播放的视频。";
+"This Quark share is no longer available." = "这个夸克分享已失效。";
+"Quark couldn't make the transfer folder." = "夸克无法创建转存文件夹。";
+"Quark didn't start saving this video." = "夸克没有开始转存这个视频。";
+"Quark couldn't save this video to your drive (is there space left?)." = "夸克无法把视频转存到你的网盘（空间够吗？）。";
+"Quark took too long to save this video." = "夸克转存这个视频用时太长。";
+"Sign in to Quark under Cloud Drive Accounts first: playing a share saves the video to your own Quark drive." = "请先在“网盘账号”里登录夸克：播放分享会把视频转存到你自己的夸克网盘。";
+"Playing a Quark share saves the video into the “%@” folder of your Quark drive. Clear it from this source's menu." = "播放夸克分享会把视频转存到你夸克网盘的“%@”文件夹，可在此来源的菜单里清理。";

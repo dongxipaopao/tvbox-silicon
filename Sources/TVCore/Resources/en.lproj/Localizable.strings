@@ -2399,3 +2399,15 @@
 "%@ can't play, trying the next channel" = "%@ can't play, trying the next channel";
 "Hide Promotional Posts" = "Hide Promotional Posts";
 "Show Promotional Posts" = "Show Promotional Posts";
+"Quark Transfer Folder" = "Quark Transfer Folder";
+"Nothing to clear: no saved videos in the “%@” folder." = "Nothing to clear: no saved videos in the “%@” folder.";
+"Cleared %lld items from the “%@” folder of your Quark drive." = "Cleared %lld items from the “%@” folder of your Quark drive.";
+"Clear Quark Transfers" = "Clear Quark Transfers";
+"This Quark share has no playable video." = "This Quark share has no playable video.";
+"This Quark share is no longer available." = "This Quark share is no longer available.";
+"Quark couldn't make the transfer folder." = "Quark couldn't make the transfer folder.";
+"Quark didn't start saving this video." = "Quark didn't start saving this video.";
+"Quark couldn't save this video to your drive (is there space left?)." = "Quark couldn't save this video to your drive (is there space left?).";
+"Quark took too long to save this video." = "Quark took too long to save this video.";
+"Sign in to Quark under Cloud Drive Accounts first: playing a share saves the video to your own Quark drive." = "Sign in to Quark under Cloud Drive Accounts first: playing a share saves the video to your own Quark drive.";
+"Playing a Quark share saves the video into the “%@” folder of your Quark drive. Clear it from this source's menu." = "Playing a Quark share saves the video into the “%@” folder of your Quark drive. Clear it from this source's menu.";

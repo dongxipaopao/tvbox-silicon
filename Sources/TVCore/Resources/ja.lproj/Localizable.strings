@@ -2511,3 +2511,15 @@
 "%@ can't play, trying the next channel" = "%@ は再生できません。次のチャンネルを試しています";
 "Hide Promotional Posts" = "宣伝の投稿を隠す";
 "Show Promotional Posts" = "宣伝の投稿を表示";
+"Quark Transfer Folder" = "Quark の保存フォルダ";
+"Nothing to clear: no saved videos in the “%@” folder." = "消すものはありません。「%@」フォルダに保存した動画はありません。";
+"Cleared %lld items from the “%@” folder of your Quark drive." = "Quark ドライブの「%2$@」フォルダから %1$lld 件を消しました。";
+"Clear Quark Transfers" = "Quark の保存ファイルを消す";
+"This Quark share has no playable video." = "この Quark 共有には再生できる動画がありません。";
+"This Quark share is no longer available." = "この Quark 共有はもう利用できません。";
+"Quark couldn't make the transfer folder." = "Quark が保存フォルダを作れませんでした。";
+"Quark didn't start saving this video." = "Quark がこの動画の保存を始めませんでした。";
+"Quark couldn't save this video to your drive (is there space left?)." = "Quark がこの動画をドライブに保存できませんでした（空き容量はありますか？）。";
+"Quark took too long to save this video." = "Quark のこの動画の保存に時間がかかりすぎました。";
+"Sign in to Quark under Cloud Drive Accounts first: playing a share saves the video to your own Quark drive." = "先に「クラウドドライブのアカウント」で Quark にサインインしてください。共有の再生は動画を自分の Quark ドライブに保存します。";
+"Playing a Quark share saves the video into the “%@” folder of your Quark drive. Clear it from this source's menu." = "Quark 共有を再生すると、動画が Quark ドライブの「%@」フォルダに保存されます。このソースのメニューから消せます。";

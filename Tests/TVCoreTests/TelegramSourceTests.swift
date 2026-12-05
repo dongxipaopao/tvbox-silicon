@@ -108,3 +108,17 @@ private let telegramPreview = """
     #expect(!TelegramSource.isPromo(post("第1集 https://example.com/x", video: "https://v.example/1.mp4")))
     #expect(!TelegramSource.isPromo(post("某某剧 全集", links: [.init(name: "1-10", url: "https://t.me/RMDJ33/5?comment=1")])))
 }
+
+@Test func quarkShareAddressesNameTheirShareAndFile() {
+    let plain = QuarkShare.address("https://pan.quark.cn/s/abc123def456")
+    #expect(plain?.id == "abc123def456")
+    #expect(plain?.fid == nil)
+    let coded = QuarkShare.address("https://pan.quark.cn/s/abc123def456?pwd=Xy12#/list/share")
+    #expect(coded?.passcode == "Xy12")
+    #expect(QuarkShare.address("https://pan.quark.cn/list")  == nil)
+    #expect(QuarkShare.address("https://example.com/s/abc123def456") == nil)
+    let share = QuarkShare.Address(id: "abc123", passcode: "", fid: nil)
+    let file = QuarkShare.fileAddress(share, fid: "f00d")
+    #expect(QuarkShare.address(file)?.fid == "f00d")
+    #expect(QuarkShare.address(file)?.id == "abc123")
+}

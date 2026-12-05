@@ -837,6 +837,8 @@ struct RecommendationsView: View {
     @State private var revision = 0
     @State private var forceRefresh = false
     @State private var choosingSource = false
+    /// What clearing the Quark transfer folder (from a Telegram source's menu) answered, shown once.
+    @State private var quarkClearResult: String?
     /// A source's page opened from its long-press menu, outside a stack that takes `openRoute`.
     @State private var openedSource: Route?
     #if os(tvOS)
@@ -1083,6 +1085,9 @@ struct RecommendationsView: View {
             if rails { phoneRails } else { grid }
             #endif
         }
+        .alert(L10n.text("Quark Transfer Folder"), isPresented: Binding(get: { quarkClearResult != nil }, set: { if !$0 { quarkClearResult = nil } })) {
+            Button(L10n.text("OK"), role: .cancel) {}
+        } message: { Text(quarkClearResult ?? "") }
         .task(id: requestID) {
             #if DEBUG && os(tvOS)
             // `-qaSourcePicker 1` opens the recommendation source picker, for screenshots.
@@ -1248,7 +1253,20 @@ struct RecommendationsView: View {
                 .accessibilityIdentifier("recommendations.switch")
         }
         HideSourceButton(site: candidate, origin: config.origin)
-        if candidate.isTelegram { TelegramHidePromoButton() }
+        if candidate.isTelegram {
+            TelegramHidePromoButton()
+            Button(role: .destructive) {
+                Task {
+                    do {
+                        let count = try await QuarkShare.clearTransfers()
+                        quarkClearResult = count == 0 ? L10n.text("Nothing to clear: no saved videos in the “%@” folder.", QuarkShare.transferFolderName)
+                                                      : L10n.text("Cleared %lld items from the “%@” folder of your Quark drive.", count, QuarkShare.transferFolderName)
+                    } catch {
+                        quarkClearResult = error.localizedDescription
+                    }
+                }
+            } label: { Label(L10n.text("Clear Quark Transfers"), systemImage: "trash") }
+        }
         Button {
             leave {
                 let route = Route { AnyView(SiteView(site: candidate, origin: config.origin, jarURL: config.spiderURL)) }

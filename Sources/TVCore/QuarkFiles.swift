@@ -113,7 +113,7 @@ actor QuarkFiles {
 
     private var cdnHeaders: [String: String] { ["Cookie": jar.header, "User-Agent": Self.userAgent, "Referer": referer] }
 
-    private func call(_ path: String, body: [String: Any]? = nil) async throws -> [String: Any] {
+    func call(_ path: String, body: [String: Any]? = nil) async throws -> [String: Any] {
         let saved = account().trimmingCharacters(in: .whitespacesAndNewlines)
         guard !saved.isEmpty else { throw CloudFilesError.signInRequired(name) }
         if saved != signedIn { signedIn = saved; jar = CookieJar(saved) }

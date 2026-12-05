@@ -86,7 +86,8 @@ public enum TelegramSource {
         let mirror = host(of: site)
         if let address = params["play"] { return try await play(address, host: mirror, http: http) }
         if let ids = params["ids"], let id = Int(ids) {
-            return ["list": .array([.object(try details(try await post(channel: channel, id: id, host: mirror, http: http), channel: channel, host: mirror))])]
+            let fields = try details(try await post(channel: channel, id: id, host: mirror, http: http), channel: channel, host: mirror)
+            return ["list": .array([.object(await expandQuarkShares(fields))])]
         }
         var posts = try await latest(channel: channel, host: mirror, http: http)
         if UserDefaults.standard.bool(forKey: hidePromoKey) { posts = posts.filter { !isPromo($0) } }
@@ -102,12 +103,45 @@ public enum TelegramSource {
     /// video address it carries, so playback stays in the app; a page without one (an
     /// external line, or a video too large for the public widget) goes to web detection.
     private static func play(_ address: String, host: String = "t.me", http: HTTPClient) async throws -> [String: JSONValue] {
+        if QuarkShare.address(address) != nil { return try await playQuark(address) }
         let header: JSONValue = .object(["Referer": .string("https://\(host)/"), "User-Agent": .string(HTTPClient.userAgent)])
         if CatalogClient.isDirectMedia(address) { return ["parse": .number(0), "url": .string(address), "header": header] }
         if let url = try? WebAddress.resolve(address), let html = try? await fetch(url, host: host, http: http), let video = video(in: html) {
             return ["parse": .number(0), "url": .string(video), "header": header]
         }
         return ["parse": .number(1), "url": .string(address), "header": header]
+    }
+
+    /// A Quark share link plays by saving its video to the viewer's own Quark drive and playing that copy.
+    private static func playQuark(_ address: String) async throws -> [String: JSONValue] {
+        do {
+            let url = try await QuarkShare.play(address)
+            return ["parse": .number(0), "url": .string(url.absoluteString), "header": .object([:])]
+        } catch CloudFilesError.signInRequired(_) {
+            throw TVError.unsupported(L10n.text("Sign in to Quark under Cloud Drive Accounts first: playing a share saves the video to your own Quark drive."))
+        }
+    }
+
+    /// A Quark share link in a post's episodes becomes one episode per video in the share, so each plays on its own.
+    static func expandQuarkShares(_ fields: [String: JSONValue]) async -> [String: JSONValue] {
+        guard let list = fields["vod_play_url"]?.string, list.contains("pan.quark.cn") else { return fields }
+        var result: [String] = []
+        var expanded = false
+        for entry in list.split(separator: "#", omittingEmptySubsequences: true) {
+            let pieces = entry.components(separatedBy: "$")
+            guard pieces.count == 2, let share = QuarkShare.address(pieces[1]), share.fid == nil,
+                  let videos = try? await QuarkShare.videos(of: share), !videos.isEmpty else { result.append(String(entry)); continue }
+            expanded = true
+            for video in videos {
+                result.append(lineName((video.name as NSString).deletingPathExtension) + "$" + QuarkShare.fileAddress(share, fid: video.fid))
+            }
+        }
+        guard expanded else { return fields }
+        var out = fields
+        out["vod_play_url"] = .string(result.joined(separator: "#"))
+        let note = L10n.text("Playing a Quark share saves the video into the “%@” folder of your Quark drive. Clear it from this source's menu.", QuarkShare.transferFolderName)
+        out["vod_content"] = .string(note + "\n\n" + (fields["vod_content"]?.string ?? ""))
+        return out
     }
 
     /// The preview page's posts, newest first.
