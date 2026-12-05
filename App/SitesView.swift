@@ -1613,7 +1613,7 @@ struct SiteBrowseView: View {
                 .tvSearchEntry(text: Binding(get: { query }, set: { value in
                     query = value
                     if value.isEmpty && !browser.query.isEmpty { startRequest { await home() } }
-                }), prompt: L10n.text("Search videos"), leading: AnyView(tvSourceTitle), hidden: (folder != nil || site.isCloudFiles || browser.videos.first?.isFolder == true) && !site.isBilibili) { startRequest { await search() } }
+                }), prompt: L10n.text("Search videos"), leading: AnyView(tvSourceTitle), lift: inDiscover ? TVSearchEntry.topRowLift : 0, hidden: (folder != nil || site.isCloudFiles || browser.videos.first?.isFolder == true) && !site.isBilibili) { startRequest { await search() } }
                 // A folder's page (a drive's list) has no magnifier: the page opens on its first card, and when the cards
                 // arrive after the skeleton, focus moves there instead of staying on whatever held it while loading.
                 .onChange(of: browser.videos.first?.id) { _, id in

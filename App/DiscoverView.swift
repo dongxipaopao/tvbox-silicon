@@ -2133,6 +2133,8 @@ struct DiscoverView: View {
         }
     }
 
+    private var isSite: Bool { if case .site = content { return true } else { return false } }
+
     private var menuLabel: some View {
         HStack(spacing: 6) {
             if case .library = content { TMDBLogo(height: 15) } else { Text(title).lineLimit(1) }
@@ -2152,7 +2154,9 @@ struct DiscoverView: View {
                     .accessibilityLabel(L10n.text("Switch Source"))
                     .accessibilityValue(title)
                     .accessibilityIdentifier("discover.source")
-                    .padding(.top, 50).padding(.leading, 340)
+                    // A source's page lifts its magnifier into the back pill's row (T416): this button takes the same row.
+                    .padding(.top, isSite ? 8 : 50).padding(.leading, 340)
+                    .offset(y: isSite ? -TVSearchEntry.topRowLift : 0)
                     .frame(maxWidth: .infinity, alignment: .leading).focusSection()
                 }
             }
