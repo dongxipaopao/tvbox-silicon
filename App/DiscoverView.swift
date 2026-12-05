@@ -1296,9 +1296,14 @@ private struct DiscoverTileRatings: View {
                 Text("IMDb").foregroundStyle(Color(red: 0.96, green: 0.77, blue: 0.19))
                     + Text(" " + imdb.value.formatted(.number.precision(.fractionLength(1)))).foregroundStyle(.primary.opacity(0.56))
             }
+            if let bangumi = scores?.bangumi {
+                Text("Bangumi").foregroundStyle(Color(red: 0.94, green: 0.45, blue: 0.55))
+                    + Text(" " + bangumi.value.formatted(.number.precision(.fractionLength(1)))).foregroundStyle(.primary.opacity(0.56))
+            }
         }
         .task(id: item.key) {
-            scores = await RatingBadges.scores(tmdbID: item.id, mediaType: item.mediaType)
+            scores = await RatingBadges.scores(tmdbID: item.id, mediaType: item.mediaType, titles: [item.name, item.originalName], year: item.year,
+                                               anime: item.genreIDs.contains(16))
         }
     }
 }

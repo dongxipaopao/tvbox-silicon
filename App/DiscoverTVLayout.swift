@@ -152,6 +152,10 @@ struct DiscoverTVNativeShelf: UIViewControllerRepresentable {
         let image: URL?
         /// The detail in the accent colour (the next title to air).
         var highlight = false
+        /// What the rating lookup searches by when Wikidata has no entry for the title.
+        var altTitle = ""
+        var year: Int?
+        var anime = false
     }
     let entries: [Entry]
     let identifier: String
@@ -166,7 +170,8 @@ struct DiscoverTVNativeShelf: UIViewControllerRepresentable {
         let entries = items.map { item in
             Entry(key: item.key, title: item.name,
                   detail: [item.year.map(String.init), landscape && !item.genreNames.isEmpty ? item.genreNames : nil].compactMap { $0 }.joined(separator: "  "),
-                  image: landscape ? item.backdrop ?? item.poster : item.poster)
+                  image: landscape ? item.backdrop ?? item.poster : item.poster,
+                  altTitle: item.originalName, year: item.year, anime: item.genreIDs.contains(16))
         }
         self.init(entries: entries, identifier: identifier, landscape: landscape) { index in select(index.map { items[$0] }) }
     }
@@ -259,7 +264,7 @@ struct DiscoverTVNativeShelf: UIViewControllerRepresentable {
                 let parts = entry.key.split(separator: ":")
                 guard parts.count == 2, let id = Int(parts[1]), let type = TMDBMatch.MediaType(rawValue: String(parts[0])) else { continue }
                 Task { @MainActor [weak self] in
-                    let line = await RatingBadges.scores(tmdbID: id, mediaType: type).map { RatingBadges.line($0) } ?? ""
+                    let line = await RatingBadges.scores(tmdbID: id, mediaType: type, titles: [entry.title, entry.altTitle], year: entry.year, anime: entry.anime).map { RatingBadges.line($0) } ?? ""
                     guard let self, source.entries.contains(where: { $0.key == entry.key }) else { return }
                     badges[entry.key] = line
                     guard !line.isEmpty else { return }

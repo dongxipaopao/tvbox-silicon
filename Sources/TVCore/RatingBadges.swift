@@ -12,6 +12,11 @@ public enum RatingBadges {
     public struct Scores: Codable, Hashable, Sendable {
         public let douban: Score?
         public let imdb: Score?
+        /// Bangumi's score, for animation Douban has no score for.
+        public let bangumi: Score?
+        public init(douban: Score?, imdb: Score?, bangumi: Score? = nil) {
+            self.douban = douban; self.imdb = imdb; self.bangumi = bangumi
+        }
     }
 
     /// Fewer ratings than this say nothing.
@@ -20,20 +25,66 @@ public enum RatingBadges {
 
     /// Both scores for a TMDB title, from the cache or the network; a source that doesn't know
     /// the title comes back nil. Nil itself on network failure, so the card just stays plain.
-    public static func scores(tmdbID: Int, mediaType: TMDBMatch.MediaType, session: URLSession = .shared) async -> Scores? {
-        let key = "\(mediaType.rawValue)-\(tmdbID)"
+    public static func scores(tmdbID: Int, mediaType: TMDBMatch.MediaType, titles: [String] = [], year: Int? = nil, anime: Bool = false,
+                              session: URLSession = .shared) async -> Scores? {
+        let key = "v2-\(mediaType.rawValue)-\(tmdbID)"
         if let cached = Cache.read(key) { return cached.scores }
-        do {
-            let ids = try await externalIDs(tmdbID: tmdbID, mediaType: mediaType, session: session)
-            async let douban = doubanScore(id: ids.douban, mediaType: mediaType, session: session)
-            async let imdb = imdbScore(id: ids.imdb, session: session)
-            let scores = await Scores(douban: douban, imdb: imdb)
-            let found = scores.douban != nil || scores.imdb != nil
-            Cache.write(key, Entry(scores: scores, date: Date(), lasts: found ? 2 * 86_400 : 7 * 86_400))
-            return scores
-        } catch {
-            return nil   // offline, or a source is limiting this address: ask again next time
+        // Wikidata links TMDB's id to Douban's and IMDb's; where it has no entry (or is blocked), Douban's own search by
+        // the title fills the Douban score in, and Bangumi's search does for animation.
+        let linked = try? await externalIDs(tmdbID: tmdbID, mediaType: mediaType, session: session)
+        var doubanID = linked?.douban
+        if doubanID == nil {
+            for title in titles where !title.isEmpty {
+                if let id = try? await DoubanRating.suggestID(title: title, year: year, session: session) { doubanID = id; break }
+            }
         }
+        async let douban = doubanScore(id: doubanID, mediaType: mediaType, session: session)
+        async let imdb = imdbScore(id: linked?.imdb, session: session)
+        let first = await Scores(douban: douban, imdb: imdb)
+        var bangumi: Score?
+        if anime, first.douban == nil {
+            for title in titles where !title.isEmpty {
+                if let score = await bangumiScore(title: title, year: year, session: session) { bangumi = score; break }
+            }
+        }
+        let scores = Scores(douban: first.douban, imdb: first.imdb, bangumi: bangumi)
+        let found = scores.douban != nil || scores.imdb != nil || scores.bangumi != nil
+        // Offline (Wikidata unreachable and nothing found): ask again next time.
+        if !found, linked == nil { return nil }
+        Cache.write(key, Entry(scores: scores, date: Date(), lasts: found ? 2 * 86_400 : 7 * 86_400))
+        return scores
+    }
+
+    /// Bangumi's score for an animation by name, from its public search (free, unsigned, a User-Agent asked for).
+    static func bangumiScore(title: String, year: Int?, session: URLSession) async -> Score? {
+        let wanted = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty, let encoded = wanted.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string: "https://api.bgm.tv/search/subject/\(encoded)?type=2&responseGroup=small&max_results=6") else { return nil }
+        var request = URLRequest(url: url, timeoutInterval: 15)
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return parseBangumi(data, title: wanted, year: year)
+    }
+
+    /// The score of the search result that names the title (and, when known, airs within a year of it).
+    static func parseBangumi(_ data: Data, title: String, year: Int?) -> Score? {
+        guard let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any], let list = root["list"] as? [[String: Any]] else { return nil }
+        func simple(_ text: String) -> String { String(text.lowercased().filter { $0.isLetter || $0.isNumber }) }
+        let wanted = simple(title)
+        guard !wanted.isEmpty else { return nil }
+        struct Subject { let names: [String]; let year: Int?; let score: Score? }
+        let subjects: [Subject] = list.map { row in
+            let names = [row["name_cn"] as? String, row["name"] as? String].compactMap { $0 }.map(simple).filter { !$0.isEmpty }
+            let rating = row["rating"] as? [String: Any]
+            let score = (rating?["score"] as? NSNumber).flatMap { value -> Score? in
+                let count = (rating?["total"] as? NSNumber)?.intValue ?? 0
+                return value.doubleValue > 0 && count >= fewestRatings ? Score(value: value.doubleValue, count: count) : nil
+            }
+            return Subject(names: names, year: (row["air_date"] as? String).flatMap { Int($0.prefix(4)) }, score: score)
+        }
+        func named(_ subject: Subject) -> Bool { subject.names.contains { $0 == wanted || $0.hasPrefix(wanted) || wanted.hasPrefix($0) } }
+        if let year, let match = subjects.first(where: { named($0) && $0.year.map { abs($0 - year) <= 1 } == true && $0.score != nil }) { return match.score }
+        return year == nil ? subjects.first(where: { named($0) && $0.score != nil })?.score : nil
     }
 
     /// The Douban and IMDb ids Wikidata keeps beside the TMDB id (P4947 films, P4983 series).
@@ -97,6 +148,7 @@ public enum RatingBadges {
         var parts: [String] = []
         if let douban = scores.douban { parts.append(L10n.text("Douban") + " " + String(format: "%.1f", douban.value)) }
         if let imdb = scores.imdb { parts.append("IMDb " + String(format: "%.1f", imdb.value)) }
+        if let bangumi = scores.bangumi { parts.append("Bangumi " + String(format: "%.1f", bangumi.value)) }
         return parts.joined(separator: "  ")
     }
 

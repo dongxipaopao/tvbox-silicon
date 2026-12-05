@@ -48,3 +48,15 @@ import Testing
         #expect(DoubanRating.parseSuggest(Data("not json".utf8), title: "流浪地球", year: 2019) == nil)
     }
 }
+
+@Test func bangumiSearchGivesTheScoreOfTheTitleNamed() {
+    let json = """
+    {"results":2,"list":[
+      {"id":1,"name":"Sousou no Frieren","name_cn":"葬送的芙莉莲","air_date":"2023-09-29","rating":{"total":4000,"score":8.9}},
+      {"id":2,"name":"Other","name_cn":"别的番","air_date":"2020-01-01","rating":{"total":500,"score":6.1}}]}
+    """
+    let data = Data(json.utf8)
+    #expect(RatingBadges.parseBangumi(data, title: "葬送的芙莉莲", year: 2023)?.value == 8.9)
+    #expect(RatingBadges.parseBangumi(data, title: "葬送的芙莉莲", year: 2010) == nil)
+    #expect(RatingBadges.parseBangumi(data, title: "不存在", year: 2023) == nil)
+}
