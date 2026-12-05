@@ -2874,6 +2874,7 @@ private struct TVRemoveSubscriptionsPage: View {
 struct TVAddSubscriptionPage: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @State private var receiving = false
     var body: some View {
         @Bindable var store = store
         let empty = store.subscriptionAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -2889,8 +2890,10 @@ struct TVAddSubscriptionPage: View {
                     }
                 }
                 .disabled(store.importing || empty)
+                TVSettingsAction(title: L10n.text("Add from Phone")) { receiving = true }
             }
         }
+        .fullScreenCover(isPresented: $receiving) { SubscriptionReceiveScreen().environment(store) }
     }
 }
 

@@ -79,12 +79,13 @@ import TVCore
     /// The listener: GET /token gives the page, POST /token takes the script text. Everything else is 404.
     final class Server: @unchecked Sendable {
         private let token: String
+        private let html: String
         private let deliver: @Sendable (String) async -> Bool
         private let queue = DispatchQueue(label: "xiplayer.extension.receiver")
         private var listener: NWListener?
         private let lock = NSLock()
         private var open = 0
-        init(token: String, deliver: @escaping @Sendable (String) async -> Bool) { self.token = token; self.deliver = deliver }
+        init(token: String, page: String = Server.page, deliver: @escaping @Sendable (String) async -> Bool) { self.token = token; self.html = page; self.deliver = deliver }
 
         func start() async throws -> UInt16 {
             let server = try NWListener(using: .tcp)
@@ -140,7 +141,7 @@ import TVCore
                         return kv.count == 2 && kv[0].lowercased() == "content-length" ? Int(kv[1]) : nil
                     }.first ?? 0
                     guard parts.count >= 2, parts[1] == "/\(self.token)" else { self.finish(connection, "404 Not Found", "text/plain", Data("not found".utf8)); return }
-                    if parts[0] == "GET" { self.finish(connection, "200 OK", "text/html; charset=utf-8", Data(Self.page.utf8)); return }
+                    if parts[0] == "GET" { self.finish(connection, "200 OK", "text/html; charset=utf-8", Data(self.html.utf8)); return }
                     guard parts[0] == "POST" else { self.finish(connection, "405 Method Not Allowed", "text/plain", Data("no".utf8)); return }
                     guard length > 0, length <= MusicExtensionReceiver.sizeLimit else { self.finish(connection, "413 Payload Too Large", "text/plain", Data("size".utf8)); return }
                     let body = buffer[range.upperBound...]
@@ -159,7 +160,8 @@ import TVCore
             }
         }
 
-        static let page = """
+        static let page = musicPage
+        static let musicPage = """
         <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
         <title>XiPlayer</title></head><body style="font-family:-apple-system,sans-serif;max-width:560px;margin:32px auto;padding:0 16px">
         <h2>Add a music extension</h2>
@@ -205,6 +207,112 @@ struct MusicExtensionReceiveScreen: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(red: 0.03, green: 0.03, blue: 0.10).ignoresSafeArea())
         .onChange(of: receiver.pendingName) { _, name in focus = name == nil ? .close : .accept }
+        .onAppear { focus = .close; receiver.start() }
+        .onDisappear { receiver.stop() }
+    }
+}
+
+/// The same listener for a subscription or live-list address: a phone on the same network opens the address on the
+/// TV's code, types or pastes the link (and a name if it wants), and the TV asks before adding it.
+@MainActor @Observable final class SubscriptionReceiver {
+    private(set) var address: String?
+    private(set) var pendingLink: String?
+    private(set) var pendingName = ""
+    private(set) var note: String?
+    private var server: MusicExtensionReceiver.Server?
+
+    func start() {
+        guard server == nil else { return }
+        let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let made = MusicExtensionReceiver.Server(token: token, page: Self.page) { [weak self] text in
+            await MainActor.run { self?.received(text) ?? false }
+        }
+        server = made
+        Task {
+            do {
+                let port = try await made.start()
+                guard server === made else { return }
+                address = "http://\(MusicExtensionReceiver.localAddress() ?? "127.0.0.1"):\(port)/\(token)"
+            } catch { note = error.localizedDescription }
+        }
+    }
+
+    func stop() { server?.stop(); server = nil; address = nil; pendingLink = nil }
+
+    /// The first line is the link, an optional second line its name. Only a web address is taken.
+    private func received(_ text: String) -> Bool {
+        guard pendingLink == nil else { return false }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard let link = lines.first, !link.isEmpty, link.count < 2000, (try? WebAddress.resolve(typed: link)) != nil else { return false }
+        pendingLink = link
+        pendingName = lines.count > 1 ? String(lines[1].prefix(80)) : ""
+        note = nil
+        return true
+    }
+
+    func reject() { pendingLink = nil; pendingName = "" }
+
+    static let page = """
+    <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>XiPlayer</title></head><body style="font-family:-apple-system,sans-serif;max-width:560px;margin:32px auto;padding:0 16px">
+    <h2>Add a subscription</h2>
+    <p>Paste a subscription address (TVBox JSON) or a live list (M3U or TXT). It is sent to your Apple TV, which asks you to confirm.</p>
+    <p><input id="u" type="url" placeholder="https://" style="width:100%;font-size:18px;padding:10px;box-sizing:border-box"></p>
+    <p><input id="n" type="text" placeholder="Name (optional)" style="width:100%;font-size:18px;padding:10px;box-sizing:border-box"></p>
+    <p><button id="b" style="font-size:18px;padding:10px 20px">Send to Apple TV</button></p>
+    <p id="m"></p>
+    <script>
+    document.getElementById('b').onclick=async function(){
+      var m=document.getElementById('m'),u=document.getElementById('u').value.trim(),n=document.getElementById('n').value.trim();
+      if(!u){m.textContent='Paste an address first.';return}
+      try{var r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'text/plain'},body:u+'\\n'+n});
+      m.textContent=r.ok?'Sent. Confirm on your Apple TV.':(r.status==409?'The TV is waiting for an answer, or this is not a web address.':'Failed')}
+      catch(e){m.textContent='Failed: '+e}
+    }
+    </script></body></html>
+    """
+}
+
+struct SubscriptionReceiveScreen: View {
+    @Environment(Store.self) private var store
+    @State private var receiver = SubscriptionReceiver()
+    @Environment(\.dismiss) private var dismiss
+    private enum Field { case accept, discard, close }
+    @FocusState private var focus: Field?
+    var body: some View {
+        VStack(spacing: 24) {
+            Text(L10n.text("Add from Phone")).font(.title2.bold())
+            Text(L10n.text("Scan the code with a phone or computer on the same Wi-Fi, then paste the subscription or live-list address.")).multilineTextAlignment(.center)
+            if let address = receiver.address {
+                if let image = QRCode.image(address, scale: 8) {
+                    Image(image, scale: 1, label: Text(L10n.text("Address code"))).interpolation(.none).resizable().scaledToFit()
+                        .frame(width: 320, height: 320).background(.white)
+                }
+                Text(address).font(.system(size: 28, weight: .semibold, design: .monospaced)).accessibilityIdentifier("sub.receiver.address")
+            } else {
+                Text(L10n.text("Starting…")).font(.title3)
+            }
+            if let link = receiver.pendingLink {
+                Text(L10n.text("Received %@. Add it?", receiver.pendingName.isEmpty ? link : receiver.pendingName + " · " + link))
+                    .font(.headline).lineLimit(3).accessibilityIdentifier("sub.receiver.pending")
+                HStack(spacing: 24) {
+                    Button(L10n.text("Add")) {
+                        let link = link, name = receiver.pendingName
+                        receiver.reject()
+                        Task { await store.importSubscription(address: link, name: name) }
+                        dismiss()
+                    }
+                    .focused($focus, equals: .accept)
+                    Button(L10n.text("Discard")) { receiver.reject() }.focused($focus, equals: .discard)
+                }
+            }
+            if let note = receiver.note { Text(note).foregroundStyle(.secondary) }
+            Button(L10n.text("Close")) { dismiss() }.focused($focus, equals: .close)
+        }
+        .padding(50)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.03, green: 0.03, blue: 0.10).ignoresSafeArea())
+        .onChange(of: receiver.pendingLink) { _, link in focus = link == nil ? .close : .accept }
         .onAppear { focus = .close; receiver.start() }
         .onDisappear { receiver.stop() }
     }

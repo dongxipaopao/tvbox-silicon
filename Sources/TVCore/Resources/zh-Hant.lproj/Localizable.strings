@@ -2411,3 +2411,7 @@
 "Quark took too long to save this video." = "夸克轉存這部影片用時太長。";
 "Sign in to Quark under Cloud Drive Accounts first: playing a share saves the video to your own Quark drive." = "請先在「網盤帳號」裡登入夸克：播放分享會把影片轉存到你自己的夸克網盤。";
 "Playing a Quark share saves the video into the “%@” folder of your Quark drive. Clear it from this source's menu." = "播放夸克分享會把影片轉存到你夸克網盤的「%@」資料夾，可在此來源的選單裡清理。";
+"Scan the code with a phone or computer on the same Wi-Fi, then paste the subscription or live-list address." = "用同一 Wi-Fi 下的手機或電腦掃描 QR 碼，然後貼上訂閱或直播清單位址。";
+"Address code" = "位址 QR 碼";
+"Received %@. Add it?" = "已收到 %@，要加入嗎？";
+"Add from Phone" = "從手機加入";
