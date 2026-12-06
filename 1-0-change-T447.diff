@@ -1,0 +1,26 @@
+diff --git a/App/MusicTVScreen.swift b/App/MusicTVScreen.swift
+index 4576eeb6..d83df377 100644
+--- a/App/MusicTVScreen.swift
++++ b/App/MusicTVScreen.swift
+@@ -265,7 +265,8 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+                 items.append(UIAction(title: album, image: UIImage(systemName: "square.stack")) { _ in openPage(.album(title: album, artist: track.artists.first)) })
+             }
+         }
+-        if let queue = music.queue, queue.tracks.count > 1 {
++        // No Previous or Next while Up and Down on the remote change the song (MusicUpDownSongChange); with that off they stay.
++        if !MusicUpDownSongChange.enabled, let queue = music.queue, queue.tracks.count > 1 {
+             let previous = queue.hasPrevious ? queue.tracks[queue.index - 1].title : nil
+             // With the whole queue repeating, the last song is followed by the first.
+             let next = queue.hasNext ? queue.tracks[queue.index + 1].title : music.canAdvance ? queue.tracks.first?.title : nil
+@@ -312,10 +313,7 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+             let state = music.lyricsOffset == 0 ? L10n.text("Lyrics in sync") : String(format: "%+.1f s", music.lyricsOffset)
+             items.append(UIMenu(title: state, image: UIImage(systemName: "timer"), children: timing))
+         }
+-        // A book's intro and outro, for all its chapters (#1486); never a song's.
+-        if music.canSkip {
+-            items.append(SkipTimesMenu.make(music.skipSettings, set: { music.applySkipSettings($0) }, mark: { music.markSkip(intro: $0) }))
+-        }
++        // No intro and outro button on the music bar: it is for video.
+         items.append(SleepTimer.shared.uiMenu(item: music.sleepItem))
+         // Rebuilt on every SwiftUI update (each progress tick), the menu was replaced under an open popup and its rows were
+         // laid out again while they scrolled. Only a real change of the rows is handed to AVKit.
