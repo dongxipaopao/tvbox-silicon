@@ -2249,6 +2249,63 @@ private struct WrapLayout: SwiftUI.Layout {
     }
 }
 
+#if os(iOS)
+/// Single-line text that scrolls inside its box when it is wider: slides left to the end, pauses a second,
+/// snaps back, pauses, and repeats. The overflow fades at the trailing edge.
+private struct MarqueeText: View {
+    let text: String
+    @State private var textWidth: CGFloat = 0
+    @State private var container: CGFloat = 0
+
+    private var overflow: CGFloat { max(0, textWidth - container) }
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let scroll = Double(overflow) / 30                    // ~30 pt/s
+            let cycle = max(scroll + 2, 0.01)                     // a 1s pause at each end
+            let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: cycle)
+            let x: CGFloat
+            if overflow <= 1 { x = 0 }
+            else if t < scroll { x = -CGFloat(t * 30) }
+            else if t < scroll + 1 { x = -overflow }
+            else { x = 0 }
+            Text(text)
+                .fixedSize()
+                .background(GeometryReader { geo in Color.clear.preference(key: MarqueeWidthKey.self, value: geo.size.width) })
+                .offset(x: x)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(GeometryReader { geo in Color.clear.preference(key: MarqueeContainerKey.self, value: geo.size.width) })
+        .onPreferenceChange(MarqueeWidthKey.self) { textWidth = $0 }
+        .onPreferenceChange(MarqueeContainerKey.self) { container = $0 }
+        .mask(MarqueeFade(active: overflow > 1))
+    }
+}
+
+private struct MarqueeWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+private struct MarqueeContainerKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
+/// The trailing-edge fade used as the marquee mask while the text overflows.
+private struct MarqueeFade: View {
+    let active: Bool
+    var body: some View {
+        if active {
+            HStack(spacing: 0) {
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 16)
+            }
+        } else { Color.black }
+    }
+}
+#endif
+
 /// The content-source menu: a search field; TMDB; the subscriptions as chips that wrap; and under them that
 /// subscription's on-demand sources and live playlists. Playlists the viewer added on their own are always first in the
 /// live list. A search looks through every subscription at once.
@@ -2280,9 +2337,16 @@ private struct ContentSourceMenu: View {
         let own = Set(ownLives.map(\.url))
         return document.lives.filter { !own.contains($0.url) }
     }
+    /// The chip that aggregates every live playlist across the subscriptions (iOS): it sits at the end of the
+    /// chip row like a group and unfolds the live playlists in the same two-column grid.
+    private static let liveChip = "\u{1}live"
+
     private func selectedChip(_ groups: [SourceGroup]) -> String {
-        if let chip, groups.contains(where: { $0.id == chip }) { return chip }
+        if let chip, chip == Self.liveChip || groups.contains(where: { $0.id == chip }) { return chip }
         if case .site(let key) = current, let holder = groups.first(where: { $0.sites.contains { $0.key == key } }) { return holder.id }
+        #if os(iOS)
+        if case .live = current { return Self.liveChip }
+        #endif
         return groups.first?.id ?? ""
     }
 
@@ -2303,6 +2367,31 @@ private struct ContentSourceMenu: View {
         .glassRow()
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+
+    #if os(iOS)
+    /// A source tile in the iOS two-column picker: icon and name in a rounded card; the current pick turns blue
+    /// with a check badge in the corner. Long names scroll in place (MarqueeText).
+    private func card(_ name: String, symbol: String, selected: Bool, pick: DiscoverContent) -> some View {
+        Button { choose(pick); dismiss() } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.subheadline).frame(width: 20)
+                MarqueeText(name).font(.subheadline)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 11)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? Color.blue : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(alignment: .topTrailing) {
+                if selected {
+                    Image(systemName: "checkmark.circle.fill").font(.caption)
+                        .foregroundStyle(Color.white, Color.blue)
+                        .padding(5)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+    #endif
 
     private func heading(_ text: String) -> some View {
         Text(text).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
@@ -2428,17 +2517,30 @@ private struct ContentSourceMenu: View {
     @ViewBuilder private func iosBody(groups: [SourceGroup], active: String) -> some View {
         // Searching ignores the chips; otherwise only the chosen subscription's sources show.
         let shownGroups = typed.isEmpty ? groups.filter { $0.id == active } : groups
+        var seenAll = Set<URL>()
+        let allLives = (ownLives + groups.flatMap { lives(of: $0) }).filter { seenAll.insert($0.url).inserted }
+        #if os(iOS)
+        // The live chip shows every playlist aggregated; the group chips show on-demand sources only.
+        let liveMode = typed.isEmpty && active == Self.liveChip
+        let sites = liveMode ? [] : shownGroups.flatMap(\.sites).filter { matches($0.name) }
+        let liveList = (liveMode || !typed.isEmpty) ? allLives.filter { matches($0.name) } : []
+        #else
         let sites = shownGroups.flatMap(\.sites).filter { matches($0.name) }
-        let groupLives = shownGroups.flatMap { lives(of: $0) }
         var seen = Set<URL>()
-        let liveList = (ownLives + groupLives).filter { matches($0.name) && seen.insert($0.url).inserted }
+        let liveList = (ownLives + shownGroups.flatMap { lives(of: $0) }).filter { matches($0.name) && seen.insert($0.url).inserted }
+        #endif
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if matches("TMDB") {
                         row("TMDB", symbol: "film", selected: current == .library, pick: .library)
                     }
-                    if typed.isEmpty, groups.count > 1 {
+                    #if os(iOS)
+                    let showChips = typed.isEmpty && (groups.count > 1 || !allLives.isEmpty)
+                    #else
+                    let showChips = typed.isEmpty && groups.count > 1
+                    #endif
+                    if showChips {
                         WrapLayout(spacing: 10) {
                             ForEach(groups) { group in
                                 Button { chip = group.id } label: {
@@ -2457,20 +2559,49 @@ private struct ContentSourceMenu: View {
                                 #endif
                                 .accessibilityAddTraits(group.id == active ? .isSelected : [])
                             }
+                            #if os(iOS)
+                            if !allLives.isEmpty {
+                                Button { chip = Self.liveChip } label: {
+                                    Text(L10n.text("Live Sources")).lineLimit(1).font(.subheadline.weight(.medium))
+                                        .padding(.horizontal, 14).padding(.vertical, 7)
+                                        .background(active == Self.liveChip ? Color.white.opacity(0.22) : Color.white.opacity(0.08), in: Capsule())
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityAddTraits(active == Self.liveChip ? .isSelected : [])
+                            }
+                            #endif
                         }.padding(.vertical, 4)
                     }
                     if !sites.isEmpty {
                         heading(L10n.text("Sources"))
+                        #if os(iOS)
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                            ForEach(sites) { site in
+                                card(site.name, symbol: "play.rectangle", selected: current == .site(site.key), pick: .site(site.key))
+                            }
+                        }
+                        #else
                         ForEach(sites) { site in
                             row(site.name, symbol: "play.rectangle", selected: current == .site(site.key), pick: .site(site.key))
                         }
+                        #endif
                     }
                     if !liveList.isEmpty {
+                        #if os(iOS)
+                        heading(L10n.text("Live Sources"))
+                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                            ForEach(liveList, id: \.url) { source in
+                                card(source.name, symbol: "dot.radiowaves.left.and.right",
+                                     selected: current == .live(source.url.absoluteString), pick: .live(source.url.absoluteString))
+                            }
+                        }
+                        #else
                         heading(L10n.text("Live TV"))
                         ForEach(liveList, id: \.url) { source in
                             row(source.name, symbol: "dot.radiowaves.left.and.right",
                                 selected: current == .live(source.url.absoluteString), pick: .live(source.url.absoluteString))
                         }
+                        #endif
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
