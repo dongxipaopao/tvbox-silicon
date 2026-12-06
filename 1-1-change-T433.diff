@@ -1,0 +1,54 @@
+diff --git a/App/SubtitleSourcesView.swift b/App/SubtitleSourcesView.swift
+index d5faefeb..f38f2926 100644
+--- a/App/SubtitleSourcesView.swift
++++ b/App/SubtitleSourcesView.swift
+@@ -435,8 +435,10 @@ extension SubtitleCandidate {
+ 
+ enum AssrtKeyCheck {
+     static func run(_ token: String) async -> String {
+-        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
++        let trimmed = token.components(separatedBy: .whitespacesAndNewlines).joined()
+         guard !trimmed.isEmpty else { return L10n.text("Required") }
++        // Assrt's key is 32 letters and digits; a dashed 36-character ID (a UUID) is something else copied by mistake (T433).
++        if trimmed.count == 36, trimmed.filter({ $0 == "-" }).count == 4 { return L10n.text("This looks like an ID, not an Assrt key. The key is 32 letters and digits, on the assrt.net profile page.") }
+         var parts = URLComponents(string: "https://api.assrt.net/v1/user/quota")
+         parts?.queryItems = [URLQueryItem(name: "token", value: trimmed)]
+         guard let url = parts?.url else { return L10n.text("Required") }
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index ff6a45a5..165fb043 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2431,6 +2431,7 @@
+ "Group Name" = "Group Name";
+ "Check Key" = "Check Key";
+ "Key accepted." = "Key accepted.";
++"This looks like an ID, not an Assrt key. The key is 32 letters and digits, on the assrt.net profile page." = "This looks like an ID, not an Assrt key. The key is 32 letters and digits, on the assrt.net profile page.";
+ "Paste from Clipboard" = "Paste from Clipboard";
+ "Assrt did not accept the key (%@)." = "Assrt did not accept the key (%@).";
+ "Hide Hidden Playlists" = "Hide Hidden Playlists";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index a087fa31..dd4a45da 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2431,6 +2431,7 @@
+ "Group Name" = "分组名称";
+ "Check Key" = "检查密钥";
+ "Key accepted." = "密钥有效。";
++"This looks like an ID, not an Assrt key. The key is 32 letters and digits, on the assrt.net profile page." = "这看起来是一串编号，不是射手网的密钥。密钥是 32 位字母和数字，在 assrt.net 个人资料页。";
+ "Paste from Clipboard" = "从剪贴板粘贴";
+ "Assrt did not accept the key (%@)." = "射手网不接受这个密钥（%@）。";
+ "Hide Hidden Playlists" = "不显示已隐藏的列表";
+diff --git a/Sources/TVCore/ScriptAssets/subtitles/sources/assrt.js b/Sources/TVCore/ScriptAssets/subtitles/sources/assrt.js
+index 1182db24..d973826c 100644
+--- a/Sources/TVCore/ScriptAssets/subtitles/sources/assrt.js
++++ b/Sources/TVCore/ScriptAssets/subtitles/sources/assrt.js
+@@ -5,7 +5,8 @@
+ const api = 'https://api.assrt.net/v1';
+ 
+ function token(context) {
+-    const value = context?.credentials?.token;
++    // Pasted keys often carry spaces or a line break (T433).
++    const value = String(context?.credentials?.token ?? '').replace(/\s+/g, '');
+     if (!value) throw new SubtitleError('authRequired', 'Assrt needs an API token');
+     return value;
+ }
