@@ -91,7 +91,7 @@ struct MobilePlayerView: View {
     @AppStorage(PictureDoubleTap.key) private var doubleTapSkips = PictureDoubleTap.standard
     /// The lock button's edge (#1922), the tags over the seek bar (#1534) and Picture in Picture (#1731), from Settings.
     @AppStorage(LockButtonSide.key) private var lockSide = LockButtonSide.left.rawValue
-    @AppStorage(PlaybackTags.key) private var showsTags = false
+    @AppStorage(PlaybackTags.key) private var showsTags = true
     @AppStorage(PictureInPicturePreference.key) private var allowsPictureInPicture = true
     @State private var level: (volume: Bool, start: Double, value: Double)?
     @State private var leveling = false
@@ -145,7 +145,7 @@ struct MobilePlayerView: View {
             if playingOn != nil { Color.black.playerBleed(!inline) }
             // A tap on the picture shows or hides the controls; a tap on a control keeps them up (see `rows`).
             // Two taps on a side skip, touching and holding plays faster, and sliding sideways seeks.
-            PictureGestures(tap: tapped, hold: held, swipe: swiped, levels: slidesLevels, steps: bilibiliSteps) { wider in
+            PictureGestures(tap: tapped, hold: held, swipe: swiped, levels: slidesLevels, steps: bilibiliSteps, channels: liveSteps) { wider in
                 guard !locked else { return }
                 withAnimation(.easeInOut(duration: 0.25)) { videoFill = wider ? .fill : .fit }
             }
@@ -191,7 +191,11 @@ struct MobilePlayerView: View {
             // Faded out, the controls take no touches (a view at opacity 0 isn't hit). Hit testing isn't turned off as they
             // fade: on iOS 17 that closes a menu opened from them, so the Subtitles menu shut 3 s after the last tap (#1449).
             controls.opacity(chromeVisible && !locked ? 1 : 0).allowsHitTesting(!locked && !settling)
-            if !inline { lockButton }
+            if showsChannels {
+                PlayerChannelsPanel(channel: channel, session: session) { showsChannels = false }
+                    .transition(.move(edge: .trailing))
+            }
+            if !inline, !showsChannels { lockButton }
         }
         // In with a fade; out at once, so the first frame replaces the wait with no pause or crossfade.
         .animation(waiting == nil ? nil : .easeInOut(duration: 0.7), value: waiting == nil)
@@ -253,8 +257,10 @@ struct MobilePlayerView: View {
                                        action: keyboardAction))
         .subtitleImport(files: $importsSubtitleFile, address: $asksSubtitleAddress, search: $searchesSubtitles, subtitles: session.externalSubtitles)
         .playerEpisodesSheet(isPresented: $showsEpisodes, channel: channel)
-        .playerChannelsSheet(isPresented: $showsChannels, channel: channel, session: session)
         .sheet(isPresented: $showsSkip) { EpisodeSkipSettingsView(session: session).playerSheet().environment(store) }
+        .animation(.easeOut(duration: 0.2), value: showsChannels)
+        // The channel panel opens over a bare picture: the controls hide, and stay hidden when it closes (T468).
+        .onChange(of: showsChannels) { _, shown in if shown { hideChrome() } }
     }
 
     // MARK: Hardware keyboard
@@ -379,12 +385,17 @@ struct MobilePlayerView: View {
 
     /// A Bilibili list video plays: sliding up or down in the middle third moves to the next or previous video.
     private var bilibiliSteps: Bool { channel.bilibiliPart != nil && channel.bilibiliPart == store.bilibiliFeed?.playingPart }
+    /// A live channel from a playlist plays, full screen (T468): the middle third of the picture steps through the
+    /// channels, and a swipe left from the right edge opens the channel panel.
+    private var liveSteps: Bool { !inline && store.liveIDs.contains(channel.id) && store.liveList.count > 1 }
     /// Swiping right from the left edge opens the Bilibili list panel (a sideways swipe elsewhere still seeks).
     @State private var showsList = false
     @State private var listSliding = false
     @State private var listMoved: CGFloat = 0
     @State private var stepSliding = false
     @State private var stepMoved: CGFloat = 0
+    @State private var channelSliding = false
+    @State private var channelMoved: CGFloat = 0
 
     private func swiped(_ phase: PictureGestures.Swipe) {
         if locked, case .began = phase { return }
@@ -408,8 +419,22 @@ struct MobilePlayerView: View {
             return
         case .ended where stepSliding:
             stepSliding = false
-            if abs(stepMoved) > 60 { store.stepBilibili(stepMoved < 0 ? 1 : -1) }
+            if abs(stepMoved) > 60 {
+                if bilibiliSteps { store.stepBilibili(stepMoved < 0 ? 1 : -1) }
+                else { store.stepLive(stepMoved < 0 ? 1 : -1) }
+            }
             stepMoved = 0
+            return
+        case .began(.channelList):
+            channelSliding = true; channelMoved = 0
+            return
+        case .moved(let moved, _) where channelSliding:
+            channelMoved = moved.width
+            return
+        case .ended where channelSliding:
+            channelSliding = false
+            if channelMoved < -50 { showsChannels = true; hideChrome() }
+            channelMoved = 0
             return
         default: break
         }
@@ -1523,7 +1548,7 @@ private struct AirPlayButton: View {
 private struct PictureGestures: UIViewRepresentable {
     enum Hold { case began, moved(CGSize), ended }
     /// Sideways seeks; up or down sets the brightness on the left half and the volume on the right.
-    enum Slide { case seek, brightness, volume, step, list }
+    enum Slide { case seek, brightness, volume, step, list, channelList }
     enum Swipe { case began(Slide), moved(CGSize, in: CGSize), ended }
     /// Where the tap landed across the picture, and the picture's width.
     let tap: (CGFloat, CGFloat) -> Void
@@ -1533,6 +1558,9 @@ private struct PictureGestures: UIViewRepresentable {
     var levels = true
     /// A Bilibili list is playing: the middle third of the picture steps through it instead of doing nothing.
     var steps = false
+    /// A live channel is playing (T468): the middle third steps through the channels, and a swipe left from the
+    /// right edge opens the channel panel.
+    var channels = false
     /// Pinched out (true) or in, as in YouTube: fill the screen or fit the picture.
     let pinch: (Bool) -> Void
 
@@ -1601,14 +1629,16 @@ private struct PictureGestures: UIViewRepresentable {
             if abs(velocity.x) > abs(velocity.y) {
                 // Bilibili list playing: a swipe right that starts at the left edge opens the list instead of seeking.
                 if parent?.steps == true, velocity.x > 0, pan.location(in: view).x < 36 { slide = .list; return true }
+                // Live: a swipe left that starts at the right edge opens the channel panel instead of seeking.
+                if parent?.channels == true, velocity.x < 0, pan.location(in: view).x > view.bounds.width - 36 { slide = .channelList; return true }
                 slide = .seek; return true
             }
             let location = pan.location(in: view)
             guard PictureLevel.slides(fromY: location.y, height: view.bounds.height) else { return false }
             let third = view.bounds.width / 3
-            if parent?.steps == true, location.x >= third, location.x <= 2 * third { slide = .step; return true }
+            if parent?.steps == true || parent?.channels == true, location.x >= third, location.x <= 2 * third { slide = .step; return true }
             guard parent?.levels == true else { return false }
-            if parent?.steps == true { slide = location.x < third ? .brightness : .volume }
+            if parent?.steps == true || parent?.channels == true { slide = location.x < third ? .brightness : .volume }
             else { slide = location.x < view.bounds.width / 2 ? .brightness : .volume }
             return true
         }

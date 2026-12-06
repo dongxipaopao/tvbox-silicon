@@ -40,7 +40,11 @@ struct PlayerChannelsSheet: View {
 
     /// A channel picked from a list of several, or one of several lines.
     @MainActor static func offered(for channel: Channel, session: PlaybackSession, in store: Store) -> Bool {
-        session.lines.count > 1
+        #if os(iOS)
+        // Live: the panel lists the playlist's channels (T468).
+        if store.liveIDs.contains(channel.id) { return true }
+        #endif
+        return session.lines.count > 1
     }
 
     /// The channel playing now.
@@ -77,6 +81,105 @@ struct PlayerChannelsSheet: View {
             Spacer(minLength: 0)
         }
         .padding(16)
+    }
+}
+#endif
+
+#if os(iOS)
+/// The iOS live channel list (T468): a panel over the right third of the player, as the TV rail. The left column
+/// lists the channels — the playing one marked and scrolled to — the right one the groups; a tap on the picture's
+/// other two thirds closes the panel without bringing the controls up.
+struct PlayerChannelsPanel: View {
+    let channel: Channel
+    let session: PlaybackSession
+    let close: () -> Void
+    @Environment(Store.self) private var store
+    /// The group the channels column shows: nil is the whole playlist.
+    @State private var group: String?
+
+    /// The channel playing now.
+    private var playing: Channel { store.playing ?? channel }
+
+    var body: some View {
+        let groups = store.liveGroups
+        let shown = group.flatMap { groups.contains($0) ? $0 : nil }
+        let items = shown.map { name in store.liveAll.filter { $0.group == name } } ?? store.liveAll
+        GeometryReader { geo in
+            HStack(spacing: 0) {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: close)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(playing.name).font(.headline).lineLimit(1)
+                        .padding(.horizontal, 14).padding(.top, 14).padding(.bottom, 8)
+                    if session.lines.count > 1 {
+                        SourceStrip(items: session.lines.indices.map { .init(id: "\($0)", name: L10n.text("Line %@", "\($0 + 1)")) },
+                                    selection: "\(session.line)") { id in
+                            if let index = Int(id) { session.choose(line: index) }
+                        }
+                        .padding(.bottom, 8)
+                    }
+                    HStack(spacing: 0) {
+                        ScrollViewReader { proxy in
+                            ScrollView {
+                                LazyVStack(alignment: .leading, spacing: 2) {
+                                    ForEach(items) { item in row(item) }
+                                }
+                                .padding(.horizontal, 8)
+                            }
+                            .onAppear { proxy.scrollTo(playing.id, anchor: .center) }
+                        }
+                        Rectangle().fill(Color.white.opacity(0.15)).frame(width: 1).padding(.vertical, 8)
+                        ScrollView {
+                            LazyVStack(alignment: .leading, spacing: 2) {
+                                groupButton(nil, L10n.text("All"))
+                                ForEach(groups, id: \.self) { name in
+                                    groupButton(name, name.isEmpty ? L10n.text("Ungrouped") : name)
+                                }
+                            }
+                            .padding(.horizontal, 8)
+                        }
+                        .frame(width: 88)
+                    }
+                }
+                .frame(width: geo.size.width / 3)
+                .background(Color(white: 0.08).opacity(0.92))
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    private func row(_ item: Channel) -> some View {
+        let current = item.id == playing.id
+        return Button {
+            store.playing = item
+            close()
+        } label: {
+            HStack(spacing: 8) {
+                Circle().fill(Color.blue).frame(width: 6, height: 6).opacity(current ? 1 : 0)
+                Text(item.name).lineLimit(1).font(.subheadline)
+                    .foregroundStyle(current ? Color.blue : Color.white)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 9)
+            .background(current ? Color.white.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .id(item.id)
+    }
+
+    private func groupButton(_ value: String?, _ label: String) -> some View {
+        let current = group == value
+        return Button { group = value } label: {
+            Text(label).lineLimit(1).font(.caption)
+                .foregroundStyle(current ? Color.blue : Color.white.opacity(0.85))
+                .padding(.horizontal, 8).padding(.vertical, 9)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(current ? Color.white.opacity(0.12) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 }
 #endif

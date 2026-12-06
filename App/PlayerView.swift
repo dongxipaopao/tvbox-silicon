@@ -2479,6 +2479,15 @@ struct PlayerStep {
 
 extension Store {
     func step(back: Bool, from channel: Channel, session: PlaybackSession) -> PlayerStep? {
+        #if os(iOS)
+        // Live, iOS only (T468 — TV has its own rail): the neighbours in the playlist the channel was picked from.
+        if session.isLive, liveIDs.contains(channel.id), liveList.count > 1 {
+            let delta = back ? -1 : 1
+            let index = liveList.firstIndex { $0.id == channel.id } ?? 0
+            let neighbor = liveList[(index + delta + liveList.count) % liveList.count]
+            return PlayerStep(name: neighbor.name, busy: false, channel: true) { [weak self] in self?.stepLive(delta) }
+        }
+        #endif
         if let episode = back ? previousEpisode(before: channel) : nextEpisode(after: channel) {
             return PlayerStep(name: episode.name, busy: resolvingEpisode != nil) { [weak self] in
                 if back || !session.playUpcoming() { self?.selectEpisode(episode, from: channel) }
