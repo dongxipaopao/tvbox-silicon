@@ -1474,6 +1474,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         children.append(UIAction(title: L10n.text("Add Subtitles from Address…"), image: UIImage(systemName: "link")) { [weak presenter] _ in
             if let presenter { askAddress(external, from: presenter) }
         })
+        children.append(Self.subtitleSettingsMenu())
         if let document = external.document {
             let timing = external.timing
             let shift = { (seconds: Double) in external.setTiming(SubtitleTiming(delay: timing.delay + seconds, scale: timing.scale)) }
@@ -1499,6 +1500,40 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         // A file icon, not a speech bubble: AVKit's own Subtitles and Audio button at the end of the bar is a bubble,
         // and two alike sent people into this one looking for the audio tracks.
         return UIMenu(title: L10n.text("Subtitle Files"), image: UIImage(systemName: external.selected == nil ? "doc.text" : "doc.text.fill"), children: children)
+    }
+
+    /// Subtitles › Subtitle Settings › size, position, colour, bold, shadow and background, as the same Subtitle Style the
+    /// Settings page edits (T452). Built each time the menu opens, so the ticks show what is set now; a change plays at once.
+    private static func subtitleSettingsMenu() -> UIMenu {
+        func change(_ edit: @escaping (inout SubtitleStyle) -> Void) { var style = SubtitleStyle.load(); edit(&style); style.save() }
+        let deferred = UIDeferredMenuElement.uncached { completion in
+            let style = SubtitleStyle.load()
+            let standard = SubtitleStyle().size
+            let sizes = Array(stride(from: SubtitleStyle.sizes.lowerBound.rounded(.up), through: SubtitleStyle.sizes.upperBound, by: 1.0)).map { size in
+                UIAction(title: (size / standard).formatted(.percent.precision(.fractionLength(0))), state: abs(style.size - size) < 0.01 ? .on : .off) { _ in change { $0.size = size } }
+            }
+            let spots = SubtitleSpot.allCases.map { spot in
+                UIAction(title: spot.title, state: SubtitleSpot.of(style) == spot ? .on : .off) { _ in change { $0.x = 0.5; $0.y = spot.y } }
+            }
+            let colors = SubtitleStyle.TextColor.allCases.map { color in
+                UIAction(title: color.title, state: style.color == color ? .on : .off) { _ in change { $0.color = color } }
+            }
+            let edges = SubtitleStyle.Edge.allCases.map { edge in
+                UIAction(title: edge.title, state: style.edge == edge ? .on : .off) { _ in change { $0.edge = edge } }
+            }
+            let backs = SubtitleStyle.Backdrop.allCases.map { back in
+                UIAction(title: back.title, state: style.backdrop == back ? .on : .off) { _ in change { $0.backdrop = back } }
+            }
+            completion([
+                UIMenu(title: L10n.text("Size"), image: UIImage(systemName: "textformat.size"), children: sizes),
+                UIMenu(title: L10n.text("Position"), image: UIImage(systemName: "arrow.up.and.down"), children: spots),
+                UIMenu(title: L10n.text("Color"), image: UIImage(systemName: "paintpalette"), children: colors),
+                UIAction(title: L10n.text("Bold"), image: UIImage(systemName: "bold"), state: style.bold ? .on : .off) { _ in change { $0.bold.toggle() } },
+                UIMenu(title: L10n.text("Shadow"), image: UIImage(systemName: "shadow"), children: edges),
+                UIMenu(title: L10n.text("Background"), image: UIImage(systemName: "square.fill"), children: backs),
+            ])
+        }
+        return UIMenu(title: L10n.text("Subtitle Settings"), image: UIImage(systemName: "textformat"), children: [deferred])
     }
 
     static let noOwnSubtitlesNote = "The player found no subtitle tracks inside this video."
