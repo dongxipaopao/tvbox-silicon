@@ -52,14 +52,19 @@ private final class MusicPlayerController: AVPlayerViewController {
     /// sees the press (the video player has the same behaviour). Refuse that move while the bar is hidden so the press reaches
     /// the recognizers; with the bar showing, focus moves along it as usual.
     var barVisible: () -> Bool = { true }
-    #if DEBUG
+    /// Play/Pause on the bare screen (bar hidden), taken here too: AVKit ignores it while its controls are off, and the
+    /// gesture recognizer for it alone did not stop the song on a real remote (T411). Shared with the recognizer and the
+    /// system's remote command, which count one press once.
+    var onPlayPause: () -> Void = {}
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        #if DEBUG
         for press in presses where press.type == .downArrow || press.type == .upArrow {
             qaPlayerPost("music press \(press.type == .downArrow ? "down" : "up") began enabled=\(MusicUpDownSongChange.enabled) barVisible=\(barVisible())")
         }
+        #endif
+        if presses.contains(where: { $0.type == .playPause }), !barVisible() { onPlayPause() }
         super.pressesBegan(presses, with: event)
     }
-    #endif
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
         #if DEBUG
         if context.focusHeading.contains(.down) || context.focusHeading.contains(.up) { qaPlayerPost("music focus move asked barVisible=\(barVisible())") }
@@ -132,7 +137,7 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
             select.addTarget(self, action: #selector(pressedSelect))
         }
         @objc private func pressedPlayPause() {
-            guard !barVisible, let music = store?.music else { return }
+            guard !barVisible, let music = store?.music, music.claimPlayPause() else { return }
             music.toggle()
         }
         @objc private func pressedSelect() {
@@ -198,6 +203,10 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         controller.view.addGestureRecognizer(context.coordinator.playPause)
         context.coordinator.store = store
         controller.barVisible = { [weak coordinator = context.coordinator] in coordinator?.barVisible ?? true }
+        controller.onPlayPause = { [weak store] in
+            guard let music = store?.music, music.claimPlayPause() else { return }
+            music.toggle()
+        }
         if MusicUpDownSongChange.enabled {
             for recognizer in [context.coordinator.up, context.coordinator.down] {
                 recognizer.cancelsTouchesInView = true

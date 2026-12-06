@@ -351,6 +351,17 @@ typealias MusicTrack = TVCore.MusicTrack
         loadCurrent(at: currentSeconds > 1 ? currentSeconds : nil)
     }
 
+    /// One Play/Pause press can reach the app by more than one road (the screen's key handler, the system's remote command):
+    /// the first takes it, a second within a moment is the same press and is ignored, so the song does not pause and
+    /// resume in the same instant.
+    @ObservationIgnored private var lastPlayPauseAt = Date.distantPast
+    func claimPlayPause() -> Bool {
+        let now = Date()
+        guard now.timeIntervalSince(lastPlayPauseAt) > 0.45 else { return false }
+        lastPlayPauseAt = now
+        return true
+    }
+
     func toggle() {
         switch phase {
         case .playing, .loading: pause()

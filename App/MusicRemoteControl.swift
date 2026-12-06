@@ -132,11 +132,18 @@ extension Store {
             targets.append((command, target))
         }
         on(commands.playCommand) { music, _ in
+            guard music.claimPlayPause() else { return .success }
             if music.phase != .playing && music.phase != .loading { music.toggle() }
             return .success
         }
-        on(commands.pauseCommand) { music, _ in music.pause(); return .success }
-        on(commands.togglePlayPauseCommand) { music, _ in music.toggle(); return .success }
+        on(commands.pauseCommand) { music, _ in
+            guard music.claimPlayPause() else { return .success }
+            music.pause(); return .success
+        }
+        on(commands.togglePlayPauseCommand) { music, _ in
+            guard music.claimPlayPause() else { return .success }
+            music.toggle(); return .success
+        }
         on(commands.nextTrackCommand) { music, _ in
             guard music.canAdvance else { return .noSuchContent }
             music.next(); return .success
