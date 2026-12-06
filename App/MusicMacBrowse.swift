@@ -164,8 +164,18 @@ struct MusicCollectionTile: View {
         .cardButton()
         .contextMenu { MusicCollectionLikeButton(collection: collection) }
         if let firstFocusIn {
-            if let pageFocus { card.prefersDefaultFocus(true, in: firstFocusIn).focused(pageFocus, equals: "music.firstCover").accessibilityIdentifier("music.firstCover") }
+            if let pageFocus {
+                // Every cover registers its own focus value and lifts only while it holds it: the focus environment can
+                // stay stale in a reused cell after a fast scroll (user 12-06, T462), this comparison cannot.
+                card.prefersDefaultFocus(true, in: firstFocusIn).focused(pageFocus, equals: "music.firstCover")
+                    .environment(\.coverLiftOverride, pageFocus.wrappedValue == "music.firstCover")
+                    .accessibilityIdentifier("music.firstCover")
+            }
             else { card.prefersDefaultFocus(true, in: firstFocusIn) }
+        } else if let pageFocus {
+            let focusValue = "music.cover.\(collection.id)"
+            card.focused(pageFocus, equals: focusValue)
+                .environment(\.coverLiftOverride, pageFocus.wrappedValue == focusValue)
         } else { card }
         #else
         let link = RouteLink { MusicCollectionView(collection: collection) } label: {
@@ -238,7 +248,7 @@ struct MusicBrowseShelves: View {
                 WatchNowTVHeading(title: L10n.text("Extension Playlists"), gutter: MusicBrowseMetrics.inset)
                 MusicImmersiveGrid(items: items, minimum: WatchNowTVCover.musicSide, spacing: DiscoverLayout.spacing, rowSpacing: 30, fixedColumns: 5) { index, collection, side in
                     let first = index == 0 && shown.isEmpty && importedPlaylists.isEmpty
-                    MusicCollectionTile(collection: collection, size: side, firstFocusIn: first ? focusScope : nil, pageFocus: first ? pageFocus : nil)
+                    MusicCollectionTile(collection: collection, size: side, firstFocusIn: first ? focusScope : nil, pageFocus: pageFocus)
                 }
                 .padding(.horizontal, MusicBrowseMetrics.inset)
                 .focusSection()
@@ -269,7 +279,7 @@ struct MusicBrowseShelves: View {
                     ForEach(Array(section.collections.enumerated()), id: \.element.id) { index, collection in
                         let first = shelf == 0 && index == 0 && importedPlaylists.isEmpty
                         MusicCollectionTile(collection: collection, firstFocusIn: first ? focusScope : nil,
-                                            pageFocus: first ? pageFocus : nil)
+                                            pageFocus: pageFocus)
                     }
                 }
             }
@@ -318,7 +328,7 @@ struct MusicImportedPlaylistsShelf: View {
                        gutter: MusicBrowseMetrics.inset, contentMargins: true) {
             ForEach(Array(playlists.prefix(24).enumerated()), id: \.element.id) { index, playlist in
                 MusicPlaylistTile(playlist: playlist, firstFocusIn: index == 0 ? focusScope : nil,
-                                  pageFocus: index == 0 ? pageFocus : nil)
+                                  pageFocus: pageFocus)
             }
         }
         #else
@@ -355,8 +365,16 @@ struct MusicPlaylistTile: View {
         }
         .cardButton()
         if let firstFocusIn {
-            if let pageFocus { card.prefersDefaultFocus(true, in: firstFocusIn).focused(pageFocus, equals: "music.firstCover").accessibilityIdentifier("music.firstCover") }
+            if let pageFocus {
+                card.prefersDefaultFocus(true, in: firstFocusIn).focused(pageFocus, equals: "music.firstCover")
+                    .environment(\.coverLiftOverride, pageFocus.wrappedValue == "music.firstCover")
+                    .accessibilityIdentifier("music.firstCover")
+            }
             else { card.prefersDefaultFocus(true, in: firstFocusIn) }
+        } else if let pageFocus {
+            let focusValue = "music.cover.playlist.\(playlist.id)"
+            card.focused(pageFocus, equals: focusValue)
+                .environment(\.coverLiftOverride, pageFocus.wrappedValue == focusValue)
         } else { card }
         #else
         RouteLink { MusicPlaylistView(id: playlist.id) } label: {

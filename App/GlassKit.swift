@@ -507,6 +507,17 @@ extension EnvironmentValues {
     }
 }
 
+private struct CoverLiftOverrideKey: EnvironmentKey { static let defaultValue: Bool? = nil }
+extension EnvironmentValues {
+    /// Apple TV: when set, this wins over `isFocused` for a cover's lift and caption drop. Fast scrolling can leave a
+    /// reused lazy cell's focus environment stale, so unfocused covers stayed big until focus visited and left them
+    /// (user 12-06, T462); a per-item value the parent recomputes for the cell's current item cannot stick.
+    var coverLiftOverride: Bool? {
+        get { self[CoverLiftOverrideKey.self] }
+        set { self[CoverLiftOverrideKey.self] = newValue }
+    }
+}
+
 #if os(tvOS)
 /// The height of the cover in a card button, which sets how far its captions move.
 struct CardCoverHeightKey: PreferenceKey {
@@ -591,11 +602,13 @@ private struct CoverLift: ViewModifier {
     #if os(tvOS)
     @Environment(\.isFocused) private var focused
     @Environment(\.inCardButton) private var inCardButton
+    @Environment(\.coverLiftOverride) private var liftOverride
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
         // The system grows a focused cover by 12% about its centre (measured on the TV, as in Rex).
-        content.scaleEffect(inCardButton && focused ? 1.12 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: focused)
+        let lifted = inCardButton && (liftOverride ?? focused)
+        return content.scaleEffect(lifted ? 1.12 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: lifted)
     }
     #else
     func body(content: Content) -> some View { content }
@@ -607,11 +620,13 @@ private struct CardCaption: ViewModifier {
     #if os(tvOS)
     @Environment(\.isFocused) private var focused
     @Environment(\.cardCoverHeight) private var cover
+    @Environment(\.coverLiftOverride) private var liftOverride
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     func body(content: Content) -> some View {
         // A share of the cover's height: 6% for posters, as Rex's captions and DiscoverTVNativeShelf.Cell's move.
-        content.offset(y: focused ? cover * drop : 0)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: focused)
+        let lifted = liftOverride ?? focused
+        return content.offset(y: lifted ? cover * drop : 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: lifted)
     }
     #else
     func body(content: Content) -> some View { content }
