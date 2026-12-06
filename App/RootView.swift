@@ -761,12 +761,20 @@ struct SectionManagementView: View {
                 ForEach(items) { section in
                     let shown = SectionLayout.isShown(section, hidden: hidden)
                     HStack(spacing: 16) {
-                        Button { toggle(section) } label: {
-                            TVSettingsRowLabel(title: section.title, value: L10n.text(shown ? "On" : "Off"))
+                        if section == .settings {
+                            // Settings has no switch: its entry always stays, so it can never be switched off by mistake.
+                            TVSettingsRowLabel(title: section.title)
+                                .padding(.horizontal, 28).padding(.vertical, 12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .accessibilityIdentifier("sections.fixed.\(section.rawValue)")
+                        } else {
+                            Button { toggle(section) } label: {
+                                TVSettingsRowLabel(title: section.title, value: L10n.text(shown ? "On" : "Off"))
+                            }
+                            .glassRow()
+                            .accessibilityIdentifier("sections.toggle.\(section.rawValue)")
+                            .accessibilityValue(shown ? "On" : "Off")
                         }
-                        .glassRow()
-                        .accessibilityIdentifier("sections.toggle.\(section.rawValue)")
-                        .accessibilityValue(shown ? "On" : "Off")
                         Button { move(section, by: -1) } label: { Image(systemName: "chevron.up") }
                             .disabled(items.first == section)
                             .accessibilityIdentifier("sections.up.\(section.rawValue)")
