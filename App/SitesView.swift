@@ -2629,16 +2629,16 @@ struct VideoDetailView: View {
             #endif
             if detail == nil { await loadDetail() }
             #if os(iOS)
-            // A video of one episode then plays by itself, from where the viewer stopped if watched before. One of
-            // several waits on its cover for the viewer to choose the line and episode (#260).
-            // With Play Automatically off it waits on its cover too, for Play (#885).
-            if continues, resume == nil, watchChannel == nil, store.resumingHistoryID == nil, activeEpisodes.count <= 1, autoPlays {
+            // The video then plays by itself: from where the viewer stopped if watched before (that line and episode),
+            // else the first episode of the first line (#260, widened to several episodes and lines in T437).
+            // With Play Automatically off it waits on its cover, for Play (#885).
+            if continues, resume == nil, watchChannel == nil, store.resumingHistoryID == nil, autoPlays {
                 playWatchCover()
             }
-            // iPad's page has no player of its own: Play Automatically opens a video of one episode in the player, as
-            // Play would, once per visit to the page (#1168).
+            // iPad's page has no player of its own: Play Automatically opens the video in the player, as Play would,
+            // once per visit to the page (#1168).
             if WatchPage.autoPlaysOnPad, !watchLayout, autoPlays, !autoPlayed, store.resumingHistoryID == nil, store.playing == nil,
-               activeEpisodes.count <= 1, let detail,
+               let detail,
                let first = watchHistory?.continuation(in: detail.episodes) ?? activeEpisodes.first ?? detail.episodes.first {
                 autoPlayed = true
                 startRequest { await play(first) }
@@ -4517,7 +4517,7 @@ struct FollowsEpisode: ViewModifier {
 /// iPhone: a video's page is a watch page, its player at the top (`VideoDetailView`). Not on iPhone Duo's inner
 /// display (regular both ways), which has an iPad's room.
 enum WatchPage {
-    /// A video of one episode plays as soon as its page opens (Settings › Playback); off, it waits for Play.
+    /// A video plays as soon as its page opens (Settings › Playback); off, it waits for Play.
     static let autoPlayKey = "watchPage.autoPlay"
     /// A video started on its page fills the screen at once.
     static let fullScreenKey = "watchPage.startsFullScreen"
