@@ -100,7 +100,7 @@ struct MusicView: View {
             .glassRowInsets()
             .pageContainer()
             #if os(tvOS)
-            .padding(.top, 28) // clear of the lifted top row; the filter rows sat right under it
+            .padding(.top, 14) // clear of the lifted top row; halved, the Continue card sat too far under it (T442)
             #endif
             .tvFocusSection()
         }
