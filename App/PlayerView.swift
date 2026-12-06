@@ -1505,10 +1505,11 @@ private struct NativePlayerView: UIViewControllerRepresentable {
     }
 
     /// Subtitles › Subtitle Settings › size, position, colour, bold, shadow and background, as the same Subtitle Style the
-    /// Settings page edits (T452). Built each time the menu opens, so the ticks show what is set now; a change plays at once.
+    /// Settings page edits (T452). A change plays at once. Eager, inline sections: tvOS never resolved the deferred
+    /// element and showed one empty capsule instead (user 23:06, T457), and inline keeps the sections in this panel.
     private static func subtitleSettingsMenu() -> UIMenu {
         func change(_ edit: @escaping (inout SubtitleStyle) -> Void) { var style = SubtitleStyle.load(); edit(&style); style.save() }
-        let deferred = UIDeferredMenuElement.uncached { completion in
+        do {
             let style = SubtitleStyle.load()
             let standard = SubtitleStyle().size
             let sizes = Array(stride(from: SubtitleStyle.sizes.lowerBound.rounded(.up), through: SubtitleStyle.sizes.upperBound, by: 1.0)).map { size in
@@ -1526,16 +1527,15 @@ private struct NativePlayerView: UIViewControllerRepresentable {
             let backs = SubtitleStyle.Backdrop.allCases.map { back in
                 UIAction(title: back.title, state: style.backdrop == back ? .on : .off) { _ in change { $0.backdrop = back } }
             }
-            completion([
-                UIMenu(title: L10n.text("Size"), image: UIImage(systemName: "textformat.size"), children: sizes),
-                UIMenu(title: L10n.text("Position"), image: UIImage(systemName: "arrow.up.and.down"), children: spots),
-                UIMenu(title: L10n.text("Color"), image: UIImage(systemName: "paintpalette"), children: colors),
+            return UIMenu(title: L10n.text("Subtitle Settings"), image: UIImage(systemName: "textformat"), children: [
+                UIMenu(title: L10n.text("Size"), options: .displayInline, children: sizes),
+                UIMenu(title: L10n.text("Position"), options: .displayInline, children: spots),
+                UIMenu(title: L10n.text("Color"), options: .displayInline, children: colors),
                 UIAction(title: L10n.text("Bold"), image: UIImage(systemName: "bold"), state: style.bold ? .on : .off) { _ in change { $0.bold.toggle() } },
-                UIMenu(title: L10n.text("Shadow"), image: UIImage(systemName: "shadow"), children: edges),
-                UIMenu(title: L10n.text("Background"), image: UIImage(systemName: "square.fill"), children: backs),
+                UIMenu(title: L10n.text("Shadow"), options: .displayInline, children: edges),
+                UIMenu(title: L10n.text("Background"), options: .displayInline, children: backs),
             ])
         }
-        return UIMenu(title: L10n.text("Subtitle Settings"), image: UIImage(systemName: "textformat"), children: [deferred])
     }
 
     static let noOwnSubtitlesNote = "The player found no subtitle tracks inside this video."

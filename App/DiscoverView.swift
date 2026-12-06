@@ -263,7 +263,9 @@ struct DiscoverLibraryView: View {
                     .accessibilityLabel(L10n.text("Switch Source"))
                     .accessibilityValue(sourceTitle)
                     .accessibilityIdentifier("discover.source")
-                    .padding(.leading, 340)
+                    // Tight after the collapsed tab pill: the gap is about a quarter of the old 340's, as in the
+                    // approved mock (user 23:04, T457).
+                    .padding(.leading, 288)
                 }
                 Spacer(minLength: 0)
                 Button { searchShown = true } label: {
@@ -304,7 +306,9 @@ struct DiscoverLibraryView: View {
             try? await Task.sleep(for: .milliseconds(500))
             guard !tvDefaultFocused else { return }
             tvDefaultFocused = true
-            if tvFocus != .source { tvFocus = .search }
+            // The engine's first focus is the row's leading item (the source capsule); landing there used to skip
+            // this correction (user 23:03, T457). The magnifier is the default wherever the engine started.
+            tvFocus = .search
         }
         #else
         .toolbar {
