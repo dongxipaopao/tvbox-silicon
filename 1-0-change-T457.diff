@@ -1,0 +1,93 @@
+diff --git a/App/DiscoverView.swift b/App/DiscoverView.swift
+index 5ad39a48..7ac06cde 100644
+--- a/App/DiscoverView.swift
++++ b/App/DiscoverView.swift
+@@ -263,7 +263,9 @@ struct DiscoverLibraryView: View {
+                     .accessibilityLabel(L10n.text("Switch Source"))
+                     .accessibilityValue(sourceTitle)
+                     .accessibilityIdentifier("discover.source")
+-                    .padding(.leading, 340)
++                    // Tight after the collapsed tab pill: the gap is about a quarter of the old 340's, as in the
++                    // approved mock (user 23:04, T457).
++                    .padding(.leading, 288)
+                 }
+                 Spacer(minLength: 0)
+                 Button { searchShown = true } label: {
+@@ -304,7 +306,9 @@ struct DiscoverLibraryView: View {
+             try? await Task.sleep(for: .milliseconds(500))
+             guard !tvDefaultFocused else { return }
+             tvDefaultFocused = true
+-            if tvFocus != .source { tvFocus = .search }
++            // The engine's first focus is the row's leading item (the source capsule); landing there used to skip
++            // this correction (user 23:03, T457). The magnifier is the default wherever the engine started.
++            tvFocus = .search
+         }
+         #else
+         .toolbar {
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index d7f99d5e..3403f584 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -1505,10 +1505,11 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+     }
+ 
+     /// Subtitles › Subtitle Settings › size, position, colour, bold, shadow and background, as the same Subtitle Style the
+-    /// Settings page edits (T452). Built each time the menu opens, so the ticks show what is set now; a change plays at once.
++    /// Settings page edits (T452). A change plays at once. Eager, inline sections: tvOS never resolved the deferred
++    /// element and showed one empty capsule instead (user 23:06, T457), and inline keeps the sections in this panel.
+     private static func subtitleSettingsMenu() -> UIMenu {
+         func change(_ edit: @escaping (inout SubtitleStyle) -> Void) { var style = SubtitleStyle.load(); edit(&style); style.save() }
+-        let deferred = UIDeferredMenuElement.uncached { completion in
++        do {
+             let style = SubtitleStyle.load()
+             let standard = SubtitleStyle().size
+             let sizes = Array(stride(from: SubtitleStyle.sizes.lowerBound.rounded(.up), through: SubtitleStyle.sizes.upperBound, by: 1.0)).map { size in
+@@ -1526,16 +1527,15 @@ private struct NativePlayerView: UIViewControllerRepresentable {
+             let backs = SubtitleStyle.Backdrop.allCases.map { back in
+                 UIAction(title: back.title, state: style.backdrop == back ? .on : .off) { _ in change { $0.backdrop = back } }
+             }
+-            completion([
+-                UIMenu(title: L10n.text("Size"), image: UIImage(systemName: "textformat.size"), children: sizes),
+-                UIMenu(title: L10n.text("Position"), image: UIImage(systemName: "arrow.up.and.down"), children: spots),
+-                UIMenu(title: L10n.text("Color"), image: UIImage(systemName: "paintpalette"), children: colors),
++            return UIMenu(title: L10n.text("Subtitle Settings"), image: UIImage(systemName: "textformat"), children: [
++                UIMenu(title: L10n.text("Size"), options: .displayInline, children: sizes),
++                UIMenu(title: L10n.text("Position"), options: .displayInline, children: spots),
++                UIMenu(title: L10n.text("Color"), options: .displayInline, children: colors),
+                 UIAction(title: L10n.text("Bold"), image: UIImage(systemName: "bold"), state: style.bold ? .on : .off) { _ in change { $0.bold.toggle() } },
+-                UIMenu(title: L10n.text("Shadow"), image: UIImage(systemName: "shadow"), children: edges),
+-                UIMenu(title: L10n.text("Background"), image: UIImage(systemName: "square.fill"), children: backs),
++                UIMenu(title: L10n.text("Shadow"), options: .displayInline, children: edges),
++                UIMenu(title: L10n.text("Background"), options: .displayInline, children: backs),
+             ])
+         }
+-        return UIMenu(title: L10n.text("Subtitle Settings"), image: UIImage(systemName: "textformat"), children: [deferred])
+     }
+ 
+     static let noOwnSubtitlesNote = "The player found no subtitle tracks inside this video."
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index e9a9f262..1ca04d81 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2327,7 +2327,7 @@
+ "Delete the group %@ and its %lld channels?" = "删除分组“%@”及其中的 %lld 个频道?";
+ "It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "只在本机隐藏,不会修改订阅源;订阅刷新后也不会回来。可在直播列表页点“恢复已删除的频道”找回。";
+ "Restore Deleted Channels" = "恢复已删除的频道";
+-"The player found no subtitle tracks inside this video." = "播放器没有在这个视频里找到内封字幕轨。";
++"The player found no subtitle tracks inside this video." = "本视频没有内封字幕轨。";
+ "No Matching Albums" = "没有匹配的专辑";
+ "Play Top Songs" = "播放热门歌曲";
+ "Liked" = "我喜欢";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index bc27deaf..d2125b6e 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2327,7 +2327,7 @@
+ "Delete the group %@ and its %lld channels?" = "刪除分組「%@」及其中的 %lld 個頻道?";
+ "It is hidden on this device only. The playlist is not changed, and it stays hidden after the playlist refreshes." = "只在本機隱藏,不會修改訂閱來源;訂閱重新整理後也不會回來。可在直播列表頁點「恢復已刪除的頻道」找回。";
+ "Restore Deleted Channels" = "恢復已刪除的頻道";
+-"The player found no subtitle tracks inside this video." = "播放器沒有在這個影片裡找到內封字幕軌。";
++"The player found no subtitle tracks inside this video." = "本影片沒有內封字幕軌。";
+ "No Matching Albums" = "沒有符合的專輯";
+ "Play Top Songs" = "播放熱門歌曲";
+ "Liked" = "我喜歡";
