@@ -410,7 +410,11 @@ actor CloudByteStream {
         // chunks the jump let go.
         if readers.contains(where: near) { prefetch(after: index) }
         // A copy, not a slice: AVFoundation misread slices of a cached chunk as damaged media.
-        return Data(bytes[start..<min(bytes.count, start + count)])
+        // A short chunk (a refused or cut-off fetch) or a slice with its own start index would trap the range below
+        // (crash seen at CloudByteStream.read on iOS R32): ask for the bytes again instead.
+        guard start >= 0, start < bytes.count else { throw TVError.unsupported("Short chunk") }
+        let base = bytes.startIndex
+        return Data(bytes[(base + start)..<(base + min(bytes.count, start + count))])
     }
 
     private func chunk(_ index: Int) async throws -> Data {
