@@ -1,0 +1,26 @@
+diff --git a/App/LiveTVView.swift b/App/LiveTVView.swift
+index 730bd277..7d2d3e94 100644
+--- a/App/LiveTVView.swift
++++ b/App/LiveTVView.swift
+@@ -42,6 +42,10 @@ struct LiveTVView: View {
+                 .accessibilityIdentifier("live.playlist")
+                 .contextMenu {
+                     if let entry = ownSubscription(source) {
++                        // T443: fetch this list again; a failure keeps its last good copy.
++                        Button { Task { await store.refreshSubscription(entry) } } label: {
++                            Label(L10n.text("Refresh"), systemImage: "arrow.clockwise")
++                        }
+                         Button(role: .destructive) { removing = entry } label: {
+                             Label(L10n.text("Remove Playlist"), systemImage: "trash")
+                         }
+@@ -53,6 +57,10 @@ struct LiveTVView: View {
+                 .accessibilityIdentifier("live.playlist")
+                 .contextMenu {
+                     if let entry = ownSubscription(source) {
++                        // T443: fetch this list again; a failure keeps its last good copy.
++                        Button { Task { await store.refreshSubscription(entry) } } label: {
++                            Label(L10n.text("Refresh"), systemImage: "arrow.clockwise")
++                        }
+                         Button(role: .destructive) { removing = entry } label: {
+                             Label(L10n.text("Remove Playlist"), systemImage: "trash")
+                         }
