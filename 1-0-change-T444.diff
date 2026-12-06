@@ -1,0 +1,104 @@
+diff --git a/App/DiscoverView.swift b/App/DiscoverView.swift
+index a7380743..81241cdf 100644
+--- a/App/DiscoverView.swift
++++ b/App/DiscoverView.swift
+@@ -2330,6 +2330,8 @@ private struct ContentSourceMenu: View {
+             focus = target
+         }
+     }
++    /// The popup's top, left, right and bottom margin: all four the same.
++    private static let panelInset: CGFloat = 44
+     @ViewBuilder private func tvBody(groups: [SourceGroup], active: String) -> some View {
+         let shownGroups = typed.isEmpty ? groups.filter { $0.id == active } : groups
+         let list: [TVItem] = {
+@@ -2352,7 +2354,7 @@ private struct ContentSourceMenu: View {
+                             }.padding(.vertical, 8)
+                         }.scrollClipDisabled()
+                     }
+-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
++                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9), GridItem(.flexible())], spacing: 9) {
+                         ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
+                             Button {
+                                 if let group = groups.first(where: { $0.id == active }), typed.isEmpty {
+@@ -2371,22 +2373,23 @@ private struct ContentSourceMenu: View {
+                             .glassRow()
+                             .focused($focus, equals: item.id)
+                             .accessibilityAddTraits(current == item.pick ? .isSelected : [])
+-                            // Left or right past the list's edge switches the group; between the two columns it moves as usual.
++                            // Left or right past the list's edge switches the group; between the three columns it moves as usual.
+                             .onMoveCommand { direction in
+                                 guard typed.isEmpty else { return }
+-                                if direction == .left, index % 2 == 0 { shift(-1, in: groups, from: active) }
+-                                else if direction == .right, index % 2 == 1 || index == list.count - 1 { shift(1, in: groups, from: active) }
++                                if direction == .left, index % 3 == 0 { shift(-1, in: groups, from: active) }
++                                else if direction == .right, index % 3 == 2 || index == list.count - 1 { shift(1, in: groups, from: active) }
+                             }
+                         }
+                     }
+                 }
+-                .padding(.horizontal, 16).padding(.vertical, 8)
++                .padding(.horizontal, Self.panelInset).padding(.top, 8).padding(.bottom, Self.panelInset)
+             }
+             // The top row is fixed: TMDB at the left, the magnifier at the right; nothing floats above or below it.
+             .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), leading: AnyView(
+-                Button { choose(.library); dismiss() } label: { TMDBLogo(height: 26) }
++                Button { choose(.library); dismiss() } label: { TMDBLogo(height: 18) }
+                     .glassPill(selected: current == .library)
+-                    .focused($focus, equals: "tmdb")
++                    .focused($focus, equals: "tmdb"),
++                inset: Self.panelInset
+             ))
+             .task {
+                 guard focus == nil else { return }
+diff --git a/App/GlassKit.swift b/App/GlassKit.swift
+index f5913ec9..21b3d6ac 100644
+--- a/App/GlassKit.swift
++++ b/App/GlassKit.swift
+@@ -27,9 +27,9 @@ extension View {
+     /// Apple TV opens the page on its content, with a magnifier at the top right: only pressing it opens the keyboard
+     /// (the system search line sat over the keyboard row and pushed the page down). Elsewhere it is `catalogSearchable`.
+     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
+-    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, onSubmit: @escaping () -> Void = {}) -> some View {
++    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, inset: CGFloat? = nil, onSubmit: @escaping () -> Void = {}) -> some View {
+         #if os(tvOS)
+-        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, onSubmit: onSubmit)) }
++        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, onSubmit: onSubmit)) }
+         #else
+         catalogSearchable(text: text, prompt: prompt)
+         #endif
+@@ -835,6 +835,8 @@ struct TVSearchEntry: ViewModifier {
+     /// A page that draws its own magnifier in its content (Music's first row, so it scrolls with the page and the remote
+     /// reaches it with Up) opens the keyboard through this instead of the fixed bar at the top.
+     var external: Binding<Bool>? = nil
++    /// A panel that sets its own side and top margin (the source popup): leading, magnifier and top use it instead of the page gutter.
++    var inset: CGFloat? = nil
+     let onSubmit: () -> Void
+     @State private var entering = false
+     /// The page has scrolled down: the top row has left the screen with its content and is out of reach (T418).
+@@ -850,7 +852,7 @@ struct TVSearchEntry: ViewModifier {
+ 
+     private var row: some View {
+         HStack(spacing: 0) {
+-            if let leading { leading.padding(.leading, Layout.gutter) }
++            if let leading { leading.padding(.leading, inset ?? Layout.gutter) }
+             Spacer(minLength: 0)
+             if let trailing { trailing.padding(.trailing, 20) }
+             Button { entering = true } label: { Image(systemName: "magnifyingglass") }
+@@ -860,7 +862,7 @@ struct TVSearchEntry: ViewModifier {
+         }
+         .frame(maxWidth: .infinity)
+         .focusSection()
+-        .padding(.trailing, Layout.gutter)
++        .padding(.trailing, inset ?? Layout.gutter)
+     }
+ 
+     @ViewBuilder private func bar(_ content: Content) -> some View {
+@@ -877,7 +879,7 @@ struct TVSearchEntry: ViewModifier {
+                 .modifier(TVTopRowScroll(scrolled: $scrolled))
+                 .preference(key: TVTopRowScrolledKey.self, value: scrolled)
+                 .safeAreaInset(edge: .top, spacing: 0) {
+-                    row.padding(.top, 8).padding(.bottom, 8)
++                    row.padding(.top, inset ?? 8).padding(.bottom, 8)
+                         .opacity(scrolled ? 0 : 1).disabled(scrolled)
+                         .animation(.easeOut(duration: 0.2), value: scrolled)
+                 }
