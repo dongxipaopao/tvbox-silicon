@@ -2431,6 +2431,7 @@
 "Group Name" = "Group Name";
 "Check Key" = "Check Key";
 "Key accepted." = "Key accepted.";
+"This looks like an ID, not an Assrt key. The key is 32 letters and digits, on the assrt.net profile page." = "This looks like an ID, not an Assrt key. The key is 32 letters and digits, on the assrt.net profile page.";
 "Paste from Clipboard" = "Paste from Clipboard";
 "Assrt did not accept the key (%@)." = "Assrt did not accept the key (%@).";
 "Hide Hidden Playlists" = "Hide Hidden Playlists";

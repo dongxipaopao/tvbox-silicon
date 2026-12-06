@@ -5,7 +5,8 @@
 const api = 'https://api.assrt.net/v1';
 
 function token(context) {
-    const value = context?.credentials?.token;
+    // Pasted keys often carry spaces or a line break (T433).
+    const value = String(context?.credentials?.token ?? '').replace(/\s+/g, '');
     if (!value) throw new SubtitleError('authRequired', 'Assrt needs an API token');
     return value;
 }

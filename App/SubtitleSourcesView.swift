@@ -435,8 +435,10 @@ extension SubtitleCandidate {
 
 enum AssrtKeyCheck {
     static func run(_ token: String) async -> String {
-        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = token.components(separatedBy: .whitespacesAndNewlines).joined()
         guard !trimmed.isEmpty else { return L10n.text("Required") }
+        // Assrt's key is 32 letters and digits; a dashed 36-character ID (a UUID) is something else copied by mistake (T433).
+        if trimmed.count == 36, trimmed.filter({ $0 == "-" }).count == 4 { return L10n.text("This looks like an ID, not an Assrt key. The key is 32 letters and digits, on the assrt.net profile page.") }
         var parts = URLComponents(string: "https://api.assrt.net/v1/user/quota")
         parts?.queryItems = [URLQueryItem(name: "token", value: trimmed)]
         guard let url = parts?.url else { return L10n.text("Required") }
