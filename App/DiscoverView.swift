@@ -100,6 +100,9 @@ struct DiscoverLibraryView: View {
     /// The content-source button, drawn in the first row on Apple TV beside the magnifier (`DiscoverView` supplies both).
     var sourceTitle: String = "TMDB"
     var onSwitchSource: (() -> Void)? = nil
+    /// The source list was just dismissed with Back: the next Back on the capsule keeps going to the sidebar instead of
+    /// reopening the list (user 12-06 23:23, T461). Cleared when the focus leaves the capsule.
+    @Binding var menuBackedOut: Bool
     #if os(tvOS)
     @FocusState private var tvFocus: DiscoverTVFocus?
     @State private var tvDefaultFocused = false
@@ -288,8 +291,10 @@ struct DiscoverLibraryView: View {
             .padding(.top, 38)
             .opacity(tvRowHidden ? 0 : 1).disabled(tvRowHidden)
         }
-        // Back from anywhere below goes to the source button first; Back on it opens the source list.
-        .onExitCommand {
+        // Back from anywhere below goes to the source button first; Back on it opens the source list. After the list was
+        // dismissed with Back, the next Back keeps going to the sidebar (a nil handler): every tab's Back chain ends at the
+        // sidebar, and Back there leaves the app (user 12-06 23:23, T461).
+        .onExitCommand(perform: tvFocus == .source && menuBackedOut ? nil : {
             if tvFocus == .source, let onSwitchSource { onSwitchSource(); return }
             let target: DiscoverTVFocus = onSwitchSource != nil ? .source : .search
             guard tvRowHidden else { tvFocus = target; return }
@@ -301,7 +306,8 @@ struct DiscoverLibraryView: View {
                 try? await Task.sleep(for: .milliseconds(450))
                 if tvFocus != target { tvFocus = target }
             }
-        }
+        })
+        .onChange(of: tvFocus) { _, focus in if focus != .source, menuBackedOut { menuBackedOut = false } }
         // Entering the page lands on the magnifier, once.
         .task {
             guard !tvDefaultFocused else { return }
@@ -2104,6 +2110,8 @@ struct DiscoverView: View {
     @Environment(Store.self) private var store
     @AppStorage("discover.contentSource") private var saved = ""
     @State private var choosing = false
+    /// The source list was just dismissed with Back: the capsule's next Back goes to the sidebar, not the list (T461).
+    @State private var menuBackedOut = false
 
     private var sites: [Site] { store.sourceGroups(includeHidden: false).flatMap(\.sites) }
     private var lives: [LiveSource] { store.subscription?.lives ?? [] }
@@ -2126,7 +2134,7 @@ struct DiscoverView: View {
     @ViewBuilder private var page: some View {
         switch content {
         case .library:
-            DiscoverLibraryView(sourceTitle: title, onSwitchSource: { choosing = true })
+            DiscoverLibraryView(sourceTitle: title, onSwitchSource: { choosing = true }, menuBackedOut: $menuBackedOut)
         case .site(let key):
             if let config = store.subscription, let site = sites.first(where: { $0.key == key }) {
                 SiteView(site: site, origin: config.origin, jarURL: config.spiderURL).id(key)
@@ -2191,8 +2199,9 @@ struct DiscoverView: View {
             }
             #endif
             #if os(tvOS)
+            .onChange(of: choosing) { _, isChoosing in if isChoosing { menuBackedOut = false } }
             // A wide panel, not the system sheet: more rows fit, and the magnifier stays in the panel's top row.
-            .fullScreenCover(isPresented: $choosing) {
+            .fullScreenCover(isPresented: $choosing, onDismiss: { menuBackedOut = true }) {
                 ContentSourceMenu(current: content) { saved = $0.saved }
                     .preferredColorScheme(.dark)
                     .frame(maxWidth: 1400, maxHeight: .infinity)
@@ -2202,7 +2211,7 @@ struct DiscoverView: View {
                     .background(Color.black.opacity(0.6).ignoresSafeArea())
             }
             #else
-            .sheet(isPresented: $choosing) {
+            .sheet(isPresented: $choosing, onDismiss: { menuBackedOut = true }) {
                 ContentSourceMenu(current: content) { saved = $0.saved }
                     .preferredColorScheme(.dark)
                     #if os(iOS)

@@ -269,16 +269,16 @@ struct RootView: View {
             #endif
     }
 
-    /// On Apple TV, Back on the sidebar leaves the app, which is easy to do by mistake (#499). From any other section it
-    /// goes to Watch Now first, and only Back on Watch Now's sidebar leaves.
+    /// On Apple TV, Back on the sidebar leaves the app: one press from any section, straight to the TV's Home Screen
+    /// (user 12-06 23:23, T461). The Watch Now detour of #499 is superseded: every tab's Back chain ends at the sidebar
+    /// and the next press leaves.
     /// `onExitCommand` on the tab view hears Back only while the sidebar has focus: pages, pushed pages, sheets and the
-    /// player handle their own, and Back from a page still moves to the sidebar (#404). An empty handler would keep the
-    /// press too, so on Watch Now there is none (`nil`) and Back leaves as usual. The modifier stays in place rather than
-    /// in an `if`: swapping views would rebuild the tab view and every section's state with it when moving to or from
-    /// Watch Now. The tab bar with More on tvOS 17 and 18 is left as it was.
+    /// player handle their own, and Back from a page still moves to the sidebar (#404). A `nil` handler lets the press
+    /// leave as usual. The modifier stays in place rather than in an `if`: swapping views would rebuild the tab view and
+    /// every section's state with it.
     @ViewBuilder private var rootTabs: some View {
         #if os(tvOS)
-        tabView.onExitCommand(perform: store.section == .home || !tvMore.isEmpty ? nil : { store.section = .home })
+        tabView.onExitCommand(perform: nil)
         #else
         tabView
         #endif
