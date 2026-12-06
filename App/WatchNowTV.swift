@@ -377,8 +377,10 @@ struct WatchNowTVRow<Content: View>: View {
 struct WatchNowTVCover: View {
     static let width = DiscoverLayout.posterWidth
     static let height = DiscoverLayout.posterWidth * 1.5
-    /// The side of Music's square covers: a little smaller than a poster's width, so more of each rail shows.
-    static let musicSide = DiscoverLayout.posterWidth * 0.86
+    /// The side of Music's square covers. Every music cover takes the extension wall's size (user 12-06: unify the
+    /// built-in shelves and the extension playlists to the extension covers' size, T458): five columns with the
+    /// wall's margins land at about 265 points on a 1920 screen, a fifth wider than a poster.
+    static let musicSide = DiscoverLayout.posterWidth * 1.2
     static let landscapeWidth = DiscoverLayout.landscapeWidth
     static let landscapeHeight = DiscoverLayout.landscapeWidth * 9 / 16
     let title: String

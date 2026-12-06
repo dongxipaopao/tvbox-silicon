@@ -232,17 +232,24 @@ struct MusicBrowseShelves: View {
     @ViewBuilder private var immersiveGrid: some View {
         if immersiveOn {
             let items = shuffle.ordered(MusicBrowse.flatten(sections.filter { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) }))
+            // The extension playlists' wall is named, as the shelves are (user 12-06, T458).
             #if os(tvOS)
-            MusicImmersiveGrid(items: items, minimum: WatchNowTVCover.musicSide, spacing: DiscoverLayout.spacing, rowSpacing: 30, fixedColumns: 5) { index, collection, side in
-                let first = index == 0 && shown.isEmpty && importedPlaylists.isEmpty
-                MusicCollectionTile(collection: collection, size: side, firstFocusIn: first ? focusScope : nil, pageFocus: first ? pageFocus : nil)
+            VStack(alignment: .leading, spacing: 0) {
+                WatchNowTVHeading(title: L10n.text("Extension Playlists"), gutter: MusicBrowseMetrics.inset)
+                MusicImmersiveGrid(items: items, minimum: WatchNowTVCover.musicSide, spacing: DiscoverLayout.spacing, rowSpacing: 30, fixedColumns: 5) { index, collection, side in
+                    let first = index == 0 && shown.isEmpty && importedPlaylists.isEmpty
+                    MusicCollectionTile(collection: collection, size: side, firstFocusIn: first ? focusScope : nil, pageFocus: first ? pageFocus : nil)
+                }
+                .padding(.horizontal, MusicBrowseMetrics.inset)
+                .focusSection()
             }
-            .padding(.horizontal, MusicBrowseMetrics.inset)
-            .focusSection()
             #else
-            // Three covers to a line on a phone, spread evenly across the width; wider windows fit as many as they can.
-            MusicImmersiveGrid(items: items, minimum: MusicBrowseMetrics.cover, spacing: 14, rowSpacing: 20, fixedColumns: compact ? 3 : nil) { _, collection, side in
-                MusicCollectionTile(collection: collection, size: side)
+            VStack(alignment: .leading, spacing: MusicBrowseMetrics.headerSpacing) {
+                Text(L10n.text("Extension Playlists")).font(.title3.weight(.bold)).foregroundStyle(.primary).accessibilityAddTraits(.isHeader)
+                // Three covers to a line on a phone, spread evenly across the width; wider windows fit as many as they can.
+                MusicImmersiveGrid(items: items, minimum: MusicBrowseMetrics.cover, spacing: 14, rowSpacing: 20, fixedColumns: compact ? 3 : nil) { _, collection, side in
+                    MusicCollectionTile(collection: collection, size: side)
+                }
             }
             #endif
         }

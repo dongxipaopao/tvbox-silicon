@@ -2267,6 +2267,7 @@
 "New Playlist" = "新規プレイリスト";
 "Remove from Playlist" = "プレイリストから削除";
 "Couldn't refresh the playlist. Its saved songs stay." = "プレイリストを更新できませんでした。保存済みの曲はそのままです。";
+"Extension Playlists" = "拡張プレイリスト";
 "Imported Playlists" = "取り込んだプレイリスト";
 "Delete Playlist" = "プレイリストを削除";
 "Delete the playlist “%@”?" = "プレイリスト「%@」を削除しますか？";

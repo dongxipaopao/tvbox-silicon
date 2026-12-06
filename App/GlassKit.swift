@@ -766,8 +766,10 @@ struct SearchQueryButton: View {
 
 /// Where every tvOS page's top row sits (T424): its top edge `top` points from the screen's top, which puts the row on the line of
 /// the back button; the page's own content starts no higher than `contentTop`, so the row never covers a heading.
+/// 59, not 50: measured on the user's R33 device photo (T458) the row's center sat 9 points above the system back
+/// pill's center; the estimate T451 worked from (about 3, from the simulator) understated it.
 enum TVTopRowMetrics {
-    static let top: CGFloat = 50
+    static let top: CGFloat = 59
     static let contentTop: CGFloat = 130
 }
 

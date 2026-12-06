@@ -157,7 +157,10 @@ public enum BilibiliHome {
             let views = item["stat"]?.object?["view"]?.int
             let remarks = [seconds > 0 ? clock : "", item["owner"]?.object?["name"]?.string ?? "",
                            views.map { BilibiliAPI.count($0) + L10n.text(" views") } ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-            return Video(id: id, name: HTMLText.name(item["title"]?.string ?? id), poster: BilibiliAPI.picture(item["pic"]),
+            // A title that strips to nothing left the card's cover placeholder and an empty caption reading as a hole
+            // in the grid (user 23:18, T458): fall back to the bvid so the card always shows something.
+            let title = HTMLText.name(item["title"]?.string ?? "")
+            return Video(id: id, name: title.isEmpty ? id : title, poster: BilibiliAPI.picture(item["pic"]),
                          posterHeaders: Bilibili.mediaHeaders, remarks: remarks)
         }
     }

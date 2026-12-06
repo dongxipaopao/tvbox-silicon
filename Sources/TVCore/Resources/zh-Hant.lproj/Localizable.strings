@@ -2267,6 +2267,7 @@
 "New Playlist" = "新增歌單";
 "Remove from Playlist" = "從歌單中移除";
 "Couldn't refresh the playlist. Its saved songs stay." = "播放清單重新整理失敗，已儲存的歌曲不受影響。";
+"Extension Playlists" = "擴展歌單";
 "Imported Playlists" = "匯入的播放清單";
 "Delete Playlist" = "刪除歌單";
 "Delete the playlist “%@”?" = "刪除歌單「%@」？";
