@@ -27,9 +27,9 @@ extension View {
     /// Apple TV opens the page on its content, with a magnifier at the top right: only pressing it opens the keyboard
     /// (the system search line sat over the keyboard row and pushed the page down). Elsewhere it is `catalogSearchable`.
     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
-    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, onSubmit: @escaping () -> Void = {}) -> some View {
+    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, inset: CGFloat? = nil, onSubmit: @escaping () -> Void = {}) -> some View {
         #if os(tvOS)
-        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, onSubmit: onSubmit)) }
+        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, onSubmit: onSubmit)) }
         #else
         catalogSearchable(text: text, prompt: prompt)
         #endif
@@ -835,6 +835,8 @@ struct TVSearchEntry: ViewModifier {
     /// A page that draws its own magnifier in its content (Music's first row, so it scrolls with the page and the remote
     /// reaches it with Up) opens the keyboard through this instead of the fixed bar at the top.
     var external: Binding<Bool>? = nil
+    /// A panel that sets its own side and top margin (the source popup): leading, magnifier and top use it instead of the page gutter.
+    var inset: CGFloat? = nil
     let onSubmit: () -> Void
     @State private var entering = false
     /// The page has scrolled down: the top row has left the screen with its content and is out of reach (T418).
@@ -850,7 +852,7 @@ struct TVSearchEntry: ViewModifier {
 
     private var row: some View {
         HStack(spacing: 0) {
-            if let leading { leading.padding(.leading, Layout.gutter) }
+            if let leading { leading.padding(.leading, inset ?? Layout.gutter) }
             Spacer(minLength: 0)
             if let trailing { trailing.padding(.trailing, 20) }
             Button { entering = true } label: { Image(systemName: "magnifyingglass") }
@@ -860,7 +862,7 @@ struct TVSearchEntry: ViewModifier {
         }
         .frame(maxWidth: .infinity)
         .focusSection()
-        .padding(.trailing, Layout.gutter)
+        .padding(.trailing, inset ?? Layout.gutter)
     }
 
     @ViewBuilder private func bar(_ content: Content) -> some View {
@@ -877,7 +879,7 @@ struct TVSearchEntry: ViewModifier {
                 .modifier(TVTopRowScroll(scrolled: $scrolled))
                 .preference(key: TVTopRowScrolledKey.self, value: scrolled)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    row.padding(.top, 8).padding(.bottom, 8)
+                    row.padding(.top, inset ?? 8).padding(.bottom, 8)
                         .opacity(scrolled ? 0 : 1).disabled(scrolled)
                         .animation(.easeOut(duration: 0.2), value: scrolled)
                 }

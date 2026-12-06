@@ -2330,6 +2330,8 @@ private struct ContentSourceMenu: View {
             focus = target
         }
     }
+    /// The popup's top, left, right and bottom margin: all four the same.
+    private static let panelInset: CGFloat = 44
     @ViewBuilder private func tvBody(groups: [SourceGroup], active: String) -> some View {
         let shownGroups = typed.isEmpty ? groups.filter { $0.id == active } : groups
         let list: [TVItem] = {
@@ -2352,7 +2354,7 @@ private struct ContentSourceMenu: View {
                             }.padding(.vertical, 8)
                         }.scrollClipDisabled()
                     }
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9), GridItem(.flexible())], spacing: 9) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
                             Button {
                                 if let group = groups.first(where: { $0.id == active }), typed.isEmpty {
@@ -2371,22 +2373,23 @@ private struct ContentSourceMenu: View {
                             .glassRow()
                             .focused($focus, equals: item.id)
                             .accessibilityAddTraits(current == item.pick ? .isSelected : [])
-                            // Left or right past the list's edge switches the group; between the two columns it moves as usual.
+                            // Left or right past the list's edge switches the group; between the three columns it moves as usual.
                             .onMoveCommand { direction in
                                 guard typed.isEmpty else { return }
-                                if direction == .left, index % 2 == 0 { shift(-1, in: groups, from: active) }
-                                else if direction == .right, index % 2 == 1 || index == list.count - 1 { shift(1, in: groups, from: active) }
+                                if direction == .left, index % 3 == 0 { shift(-1, in: groups, from: active) }
+                                else if direction == .right, index % 3 == 2 || index == list.count - 1 { shift(1, in: groups, from: active) }
                             }
                         }
                     }
                 }
-                .padding(.horizontal, 16).padding(.vertical, 8)
+                .padding(.horizontal, Self.panelInset).padding(.top, 8).padding(.bottom, Self.panelInset)
             }
             // The top row is fixed: TMDB at the left, the magnifier at the right; nothing floats above or below it.
             .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), leading: AnyView(
-                Button { choose(.library); dismiss() } label: { TMDBLogo(height: 26) }
+                Button { choose(.library); dismiss() } label: { TMDBLogo(height: 18) }
                     .glassPill(selected: current == .library)
-                    .focused($focus, equals: "tmdb")
+                    .focused($focus, equals: "tmdb"),
+                inset: Self.panelInset
             ))
             .task {
                 guard focus == nil else { return }
