@@ -3388,7 +3388,7 @@ struct VideoDetailView: View {
                             TMDBEpisodeTile(name: episodeTitle(episode), info: stills[episode.id], detail: episodeDetails[episode.id],
                                             loading: loadingEpisode == episode.id, width: nil, backdrops: tmdb.episodeBackdrops)
                         }
-                        .tmdbCardButton()
+                        .tmdbEpisodeButton()
                         .overlay(alignment: .topTrailing) { if saved?.status == .completed { DownloadedBadge().padding(4) } }
                         .accessibilityLabel(episode.name)
                     } else if longNames {
@@ -4400,7 +4400,7 @@ extension VideoDetailView {
                                                 current: episode.id == current, loading: episode.id == loadingEpisode, width: 360,
                                                 backdrops: tmdb.episodeBackdrops, showsOverview: true)
                             }
-                            .tmdbCardButton()
+                            .tmdbEpisodeButton()
                             .accessibilityIdentifier("discover.sources.episode")
                         }
                     }

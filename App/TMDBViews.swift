@@ -348,6 +348,15 @@ enum TMDBMetrics {
 }
 
 extension View {
+    /// An episode or version card on a detail page: on Apple TV the focus takes the whole card, picture and the lines
+    /// under it, on one plate; the cover-only rim left the file name and size outside the focus (T454).
+    @ViewBuilder func tmdbEpisodeButton() -> some View {
+        #if os(tvOS)
+        rowCardButton()
+        #else
+        tmdbCardButton()
+        #endif
+    }
     @ViewBuilder func tmdbCardButton() -> some View {
         #if os(tvOS)
         // The cards' focus plate: borderless only grew the focused tile a little, too little to see which one it was.

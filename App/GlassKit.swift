@@ -717,15 +717,11 @@ private struct FilterChipStyle: ButtonStyle {
 private struct TVChipStyle: ButtonStyle {
     let selected: Bool
     var lift: CGFloat = 1.06
-    /// Chips (版本/线路 rows): the focused one's whole capsule is white under the glass, not only the glass's own light tint,
-    /// which on a dark page read as a lit label inside an unchanged capsule (T453).
-    var solidFocus = false
-    func makeBody(configuration: Configuration) -> some View { Plate(configuration: configuration, selected: selected, lift: lift, solidFocus: solidFocus) }
+    func makeBody(configuration: Configuration) -> some View { Plate(configuration: configuration, selected: selected, lift: lift) }
     private struct Plate: View {
         let configuration: ButtonStyleConfiguration
         let selected: Bool
         let lift: CGFloat
-        let solidFocus: Bool
         @Environment(\.isFocused) private var focused
         @Environment(\.isEnabled) private var enabled
         var body: some View {
@@ -734,7 +730,6 @@ private struct TVChipStyle: ButtonStyle {
                 .foregroundStyle(focused ? Color.black : Color.white)
                 .padding(.horizontal, 22).padding(.vertical, 13)
                 .frame(minHeight: 58)
-                .background(Capsule().fill(Color.white).opacity(solidFocus && focused ? 1 : 0))
                 .glassSurface(glass, in: Capsule())
                 .opacity(enabled ? 1 : 0.4)
                 .scaleEffect(configuration.isPressed ? 0.97 : focused ? lift : 1)
@@ -963,7 +958,7 @@ struct Chip: View {
             }.padding(.horizontal, 4).frame(maxWidth: fill ? .infinity : nil)
         }.accessibilityAddTraits(selected ? [.isSelected] : [])
         #if os(tvOS)
-        button.buttonStyle(TVChipStyle(selected: selected, solidFocus: true))
+        button.buttonStyle(TVChipStyle(selected: selected))
         #else
         button.buttonStyle(FilterChipStyle(selected: selected))
         #endif
