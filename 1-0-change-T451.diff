@@ -1,0 +1,20 @@
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index 7e6c1b8a..4861190b 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -56,8 +56,13 @@ struct MusicView: View {
+     private var musicTopLeading: AnyView? {
+         let search = store.musicSearch
+         let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+-        return AnyView(HStack(spacing: 0) {
+-            Color.clear.frame(width: 230, height: 1)
++        // The capsule starts a fixed gap after the back pill, which lines its left edge up with the first row's icon (T451).
++        // The pill's width follows the title's language: 90 clears the two-character Chinese title, a longer one pushes it on.
++        let title = L10n.text("Music") as NSString
++        let titleWidth = title.size(withAttributes: [.font: UIFont.systemFont(ofSize: 29, weight: .semibold)]).width
++        let lead = 90 + max(0, titleWidth - 58)
++        return AnyView(HStack(alignment: .center, spacing: 0) {
++            Color.clear.frame(width: lead, height: 1)
+             if typed.isEmpty || typed == search.query { MusicNowPlayingButton(inTopRow: true).frame(maxWidth: 760, alignment: .leading) }
+         })
+     }
