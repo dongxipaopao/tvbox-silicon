@@ -726,6 +726,17 @@ private struct FilterChipStyle: ButtonStyle {
 }
 #endif
 
+/// Where every tvOS page's top row sits (T424): its top edge `top` points from the screen's top, which puts the row on the line of
+/// the back button; the page's own content starts no higher than `contentTop`, so the row never covers a heading.
+/// 50 is right for the catalog pages (Discover, a source's page, Live TV): re-measured on the user's R33 device
+/// photos (T459), their rows already center on the back pill here. Music's page passes its own 59: its back pill sits
+/// lower, and at 50 its row measured 9 points above the pill (R33 photo, T458).
+/// Outside the tvOS block: `tvSearchEntry`'s default parameter is compiled on iOS too (T463 iOS compile).
+enum TVTopRowMetrics {
+    static let top: CGFloat = 50
+    static let contentTop: CGFloat = 130
+}
+
 #if os(tvOS)
 /// Liquid Glass filter chip: clear glass at rest, a lighter glass for the selection, and a bright
 /// white glass lift on focus, as in the TV app.
@@ -777,16 +788,6 @@ struct SearchQueryButton: View {
             .glassPill()
             .accessibilityLabel(L10n.text("Search %@", query))
     }
-}
-
-/// Where every tvOS page's top row sits (T424): its top edge `top` points from the screen's top, which puts the row on the line of
-/// the back button; the page's own content starts no higher than `contentTop`, so the row never covers a heading.
-/// 50 is right for the catalog pages (Discover, a source's page, Live TV): re-measured on the user's R33 device
-/// photos (T459), their rows already center on the back pill here. Music's page passes its own 59: its back pill sits
-/// lower, and at 50 its row measured 9 points above the pill (R33 photo, T458).
-enum TVTopRowMetrics {
-    static let top: CGFloat = 50
-    static let contentTop: CGFloat = 130
 }
 
 /// Puts `row` in the top row's place. The page's own top inset is read first (it is 135 points on one page and 110 on
