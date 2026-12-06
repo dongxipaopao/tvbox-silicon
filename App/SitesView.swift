@@ -123,14 +123,14 @@ struct SitesView: View {
                     // Starting or clearing a search swaps the whole page at once: never as a fade.
                     .transaction(value: query) { $0.animation = nil }
                 }
-                // Picking opens on the current choice rather than the top of a long page.
+                // Picking opens on the first source (user 23:30, T459): the search is gone from the picker, so the
+                // first card takes the entry focus. Other platforms still open on the current choice.
                 #if os(tvOS)
-                // Opens on the first source, not the search: the page is its sources, and search sits at the top right.
-                .defaultFocus($focusedSite, picked ?? shown(groups).first(where: { !folded.contains($0.id) })?.sites.first?.key)
+                .defaultFocus($focusedSite, shown(groups).first(where: { !folded.contains($0.id) })?.sites.first?.key)
                 #else
                 .defaultFocus($focusedSite, picked)
-                #endif
                 .onAppear { if pick != nil, let picked { proxy.scrollTo(picked, anchor: .center) } }
+                #endif
                 #if os(iOS)
                 .sensoryFeedback(.selection, trigger: swipes)
                 #endif
@@ -151,7 +151,9 @@ struct SitesView: View {
             } else { EmptyResults(symbol: "square.grid.2x2", title: L10n.text("No Sources Yet"), message: L10n.text("Add a TVBox subscription in Settings."), fills: true) }
         }
         .screenBackdrop()
-        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: 92)
+        // The picker has no search at all (user 23:30, T459): hidden only made the magnifier invisible, and the
+        // focus engine still landed on it and trapped the remote. `hidden` drops the whole search entry here.
+        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: 92, hidden: pick != nil)
         .modifier(SitesTitle(picking: pick != nil))
         #if DEBUG
         // `-qaSection sites -qaQuery <text>` shows the Sources page's search.

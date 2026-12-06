@@ -27,9 +27,9 @@ extension View {
     /// Apple TV opens the page on its content, with a magnifier at the top right: only pressing it opens the keyboard
     /// (the system search line sat over the keyboard row and pushed the page down). Elsewhere it is `catalogSearchable`.
     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
-    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, inset: CGFloat? = nil, onSubmit: @escaping () -> Void = {}) -> some View {
+    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, inset: CGFloat? = nil, top: CGFloat = TVTopRowMetrics.top, onSubmit: @escaping () -> Void = {}) -> some View {
         #if os(tvOS)
-        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, onSubmit: onSubmit)) }
+        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, top: top, onSubmit: onSubmit)) }
         #else
         catalogSearchable(text: text, prompt: prompt)
         #endif
@@ -766,10 +766,11 @@ struct SearchQueryButton: View {
 
 /// Where every tvOS page's top row sits (T424): its top edge `top` points from the screen's top, which puts the row on the line of
 /// the back button; the page's own content starts no higher than `contentTop`, so the row never covers a heading.
-/// 59, not 50: measured on the user's R33 device photo (T458) the row's center sat 9 points above the system back
-/// pill's center; the estimate T451 worked from (about 3, from the simulator) understated it.
+/// 50 is right for the catalog pages (Discover, a source's page, Live TV): re-measured on the user's R33 device
+/// photos (T459), their rows already center on the back pill here. Music's page passes its own 59: its back pill sits
+/// lower, and at 50 its row measured 9 points above the pill (R33 photo, T458).
 enum TVTopRowMetrics {
-    static let top: CGFloat = 59
+    static let top: CGFloat = 50
     static let contentTop: CGFloat = 130
 }
 
@@ -778,6 +779,8 @@ enum TVTopRowMetrics {
 struct TVTopRowSlot<Row: View>: ViewModifier {
     let row: Row
     var hidden = false
+    /// The row's top edge from the screen's top; Music's page raises it to 59 (T458), the catalog pages keep 50.
+    var top: CGFloat = TVTopRowMetrics.top
     @State private var safeTop: CGFloat = 0
     func body(content: Content) -> some View {
         content
@@ -788,7 +791,7 @@ struct TVTopRowSlot<Row: View>: ViewModifier {
             })
             .safeAreaInset(edge: .top, spacing: 0) {
                 row
-                    .offset(y: TVTopRowMetrics.top - safeTop)
+                    .offset(y: top - safeTop)
                     .frame(height: max(0, TVTopRowMetrics.contentTop - safeTop), alignment: .top)
                     .opacity(hidden ? 0 : 1).disabled(hidden)
                     .animation(.easeOut(duration: 0.2), value: hidden)
@@ -839,6 +842,8 @@ struct TVSearchEntry: ViewModifier {
     var external: Binding<Bool>? = nil
     /// A panel that sets its own side and top margin (the source popup): leading, magnifier and top use it instead of the page gutter.
     var inset: CGFloat? = nil
+    /// The lifted row's top edge from the screen's top: Music's page uses 59 (T458), everything else keeps the default.
+    var top: CGFloat = TVTopRowMetrics.top
     let onSubmit: () -> Void
     @State private var entering = false
     /// The page has scrolled down: the top row has left the screen with its content and is out of reach (T418).
@@ -874,7 +879,7 @@ struct TVSearchEntry: ViewModifier {
             content
                 .modifier(TVTopRowScroll(scrolled: $scrolled))
                 .preference(key: TVTopRowScrolledKey.self, value: scrolled)
-                .modifier(TVTopRowSlot(row: row, hidden: scrolled))
+                .modifier(TVTopRowSlot(row: row, hidden: scrolled, top: top))
                 .fullScreenCover(isPresented: $entering) { keyboard(dismiss: { entering = false }) }
         } else {
             content

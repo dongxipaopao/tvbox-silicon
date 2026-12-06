@@ -263,9 +263,9 @@ struct DiscoverLibraryView: View {
                     .accessibilityLabel(L10n.text("Switch Source"))
                     .accessibilityValue(sourceTitle)
                     .accessibilityIdentifier("discover.source")
-                    // Tight after the collapsed tab pill: the gap is about a quarter of the old 340's, as in the
-                    // approved mock (user 23:04, T457).
-                    .padding(.leading, 288)
+                    // A third of the R33 gap after the collapsed tab pill (user 23:33: the gap measured ~164px on the
+                    // device photo, so ~55px stays). Every source's capsule keeps this same gap (user 23:34).
+                    .padding(.leading, 225)
                 }
                 Spacer(minLength: 0)
                 Button { searchShown = true } label: {
@@ -283,7 +283,9 @@ struct DiscoverLibraryView: View {
                     .padding(.trailing, 50)
             }
             .frame(maxWidth: .infinity).focusSection()
-            .padding(.top, 50)
+            // 38, not 50: the 76-point circle sets the row's height, and at 50 the row's center measured ~12 points
+            // below the back pill's center on the R33 device photo (user 23:33).
+            .padding(.top, 38)
             .opacity(tvRowHidden ? 0 : 1).disabled(tvRowHidden)
         }
         // Back from anywhere below goes to the source button first; Back on it opens the source list.
@@ -2168,7 +2170,8 @@ struct DiscoverView: View {
                     .accessibilityIdentifier("discover.source")
                     // A source's page lifts its magnifier into the back pill's row (T416): this button takes the same row.
                     .opacity(isSite && rowScrolled ? 0 : 1).disabled(isSite && rowScrolled)
-                    .padding(.top, isSite ? 0 : 50).padding(.leading, 340)
+                    // The same gap after the tab pill as the TMDB page's capsule: 225 (user 23:34).
+                    .padding(.top, isSite ? 0 : 50).padding(.leading, 225)
                     // The section is only as wide as the button: a full-width one lay over the page's magnifier at the right
                     // end and Right from this button never reached it (T417).
                     .focusSection()
