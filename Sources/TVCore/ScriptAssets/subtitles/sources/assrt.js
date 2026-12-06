@@ -63,8 +63,10 @@ const subtitleSource = {
     },
 
     async search(hint, context) {
-        const byFile = !!hint.fileName && /[Ss]\d{1,2}[Ee]\d{1,4}|\d{3,4}p/.test(hint.fileName);
+        // A file name finds the episode of a series; a film is looked up by its title and year (a name like Eden.2024.2160p would match unrelated 1080p seasons).
+        const byFile = !!hint.fileName && hint.episode != null && /[Ss]\d{1,2}[Ee]\d{1,4}/.test(hint.fileName);
         let q = byFile ? hint.fileName : String(hint.title || '');
+        if (!byFile && hint.episode == null && hint.year && /^[\x00-\x7f]+$/.test(q)) q += ` ${hint.year}`;
         if (!byFile && hint.episode != null && /^[\x00-\x7f]+$/.test(q)) {
             q += ` S${String(hint.season ?? 1).padStart(2, '0')}E${String(hint.episode).padStart(2, '0')}`;
         }
@@ -73,7 +75,15 @@ const subtitleSource = {
         const response = await $http.get(api + '/sub/search', { query: { token: token(context), q, cnt: 15, pos: 0, is_file: byFile ? 1 : 0 } });
         const answer = body(response, 'Assrt search');
         const wanted = hint.episode != null ? { season: hint.season ?? 1, episode: hint.episode } : null;
-        return (answer.sub?.subs || []).map(sub => {
+        return (answer.sub?.subs || []).filter(sub => {
+            if (sub.id == null) return false;
+            if (hint.episode != null) return true;
+            const name = sub.videoname || sub.native_name || '';
+            const year = name.match(/\b(19|20)\d{2}\b/);
+            // A film: not a season's upload, and not another year's.
+            if (/\bS\d{1,2}\b|\bS\d{1,2}E\d{1,3}\b/i.test(name)) return false;
+            return !(hint.year && year && Math.abs(Number(year[0]) - hint.year) > 1);
+        }).map(sub => {
             const title = sub.videoname || sub.native_name || '';
             const found = episodeOf(title);
             return {

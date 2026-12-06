@@ -2548,3 +2548,5 @@
 "This video can't play. Press Up or Down for another." = "この動画は再生できません。上下キーで別の動画へ。";
 "%@ can't play, trying the next video" = "%@ は再生できません。次の動画を試します";
 "Shuffle Extension Playlists" = "拡張プレイリストをシャッフル";
+
+"The subtitle server is busy or failed (%@). Try again in a moment." = "字幕サーバが混み合っているか失敗しました（%@）。しばらくしてからもう一度お試しください。";

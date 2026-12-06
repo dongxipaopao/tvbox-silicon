@@ -95,6 +95,9 @@ public enum SubtitleLoadError: Error, Equatable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .tooLarge: L10n.text("The file is too large to be subtitles.")
+        case .http(let status) where status == 493 || status >= 500:
+            // Assrt's file host answers 493 with its "server hiccup, try later" page.
+            L10n.text("The subtitle server is busy or failed (%@). Try again in a moment.", String(status))
         case .http(let status): L10n.text("The server answered %@.", String(status))
         case .undecodable: L10n.text("The text couldn't be read. Try another encoding.")
         case .empty: L10n.text("No subtitles were found in the file.")

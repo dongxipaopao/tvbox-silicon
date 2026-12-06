@@ -2441,3 +2441,5 @@
 "This video can't play. Press Up or Down for another." = "This video can't play. Press Up or Down for another.";
 "%@ can't play, trying the next video" = "%@ can't play, trying the next video";
 "Shuffle Extension Playlists" = "Shuffle Extension Playlists";
+
+"The subtitle server is busy or failed (%@). Try again in a moment." = "The subtitle server is busy or failed (%@). Try again in a moment.";
