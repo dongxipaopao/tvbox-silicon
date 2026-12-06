@@ -25,6 +25,7 @@ struct PlaybackStartBadge: View {
     /// the card for five seconds, then fades it. Once per video.
     private func run() async {
         badge = nil; shown = false
+        Diagnostics.shared.record(.info, "player", "start badge watching picture=\(session.showsPicture) setting=\(showsPlaybackInfo)")
         var firstSeen: Date?
         var latest: PlaybackInfo.StartBadge?
         let began = Date()
@@ -37,6 +38,7 @@ struct PlaybackStartBadge: View {
             try? await Task.sleep(for: .milliseconds(500))
         }
         guard !Task.isCancelled, let latest else {
+            if Task.isCancelled { Diagnostics.shared.record(.info, "player", "start badge cancelled picture=\(session.showsPicture)") }
             if !Task.isCancelled {
                 Diagnostics.shared.record(.info, "player", "start badge not shown: picture=\(session.showsPicture) error=\(session.error != nil)")
             }
