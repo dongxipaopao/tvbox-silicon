@@ -1,0 +1,21 @@
+diff --git a/App/MusicPlaybackSession.swift b/App/MusicPlaybackSession.swift
+index 0af8f23b..42dd0b80 100644
+--- a/App/MusicPlaybackSession.swift
++++ b/App/MusicPlaybackSession.swift
+@@ -368,6 +368,16 @@ typealias MusicTrack = TVCore.MusicTrack
+         case .paused:
+             if cued { cued = false; loadCurrent(at: nil); return }
+             activateAudioSession(); player.play(); phase = .loading
++            // A song paused a while (backgrounded, or the system stopped the app) can come back with a dead item: the
++            // stream link expired or the item failed, so play() does nothing. If no sound starts, load it afresh.
++            let run = generation
++            Task { [weak self] in
++                try? await Task.sleep(for: .seconds(3))
++                guard let self, self.generation == run, self.phase == .loading, self.hasStream, self.track != nil else { return }
++                guard self.player.timeControlStatus != .playing, self.player.currentItem?.status != .readyToPlay || self.player.rate == 0 else { return }
++                Diagnostics.shared.record(.info, "music", "resume after pause made no sound, loading the song again")
++                self.loadCurrent(at: self.currentSeconds > 1 ? self.currentSeconds : nil)
++            }
+         case .failed: retry()
+         case .idle, .resolving: break
+         }
