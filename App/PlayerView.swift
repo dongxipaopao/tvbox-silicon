@@ -1465,7 +1465,10 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         children.append(UIAction(title: L10n.text("Search Online…"), image: UIImage(systemName: "magnifyingglass")) { [weak presenter] _ in
             guard let presenter else { return }
             let host = UIHostingController(rootView: TVSubtitleSearchView(subtitles: external))
-            host.modalPresentationStyle = .fullScreen
+            // Over the player, not instead of it: a full-screen modal took the player out of the window and the page
+            // under it showed through the dimming (T440). The video stays behind, dimmed.
+            host.modalPresentationStyle = .overFullScreen
+            host.view.backgroundColor = .clear
             present(host, over: presenter)
         })
         children.append(UIAction(title: L10n.text("Add Subtitles from Address…"), image: UIImage(systemName: "link")) { [weak presenter] _ in

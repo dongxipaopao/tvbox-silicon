@@ -26,7 +26,7 @@ struct TVSubtitleSearchView: View {
             }
             .padding(.horizontal, 90).padding(.vertical, 60)
         }
-        .background(Color.black.opacity(0.9).ignoresSafeArea())
+        .background(Color.black.opacity(0.88).ignoresSafeArea())
         .onAppear {
             let hint = subtitles.hint
             title = hint?.title ?? ""
