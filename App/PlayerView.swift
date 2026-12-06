@@ -38,6 +38,8 @@ struct PlaybackView: View {
     #endif
     @State private var showsEpisodes = false
     @State private var showsChannels = false
+    /// A UIKit sheet over the player (subtitle search, T432) gives this view a second onAppear when it closes; the video must not start again.
+    @State private var startedOnce = false
     #if os(tvOS)
     /// The controls' own info (the panel and the tags row, T429) follows the Show Video Tags switch in the "…" menu (T431); Show Video Info is the start badge's.
     @AppStorage(PlaybackTags.key) private var showsControlInfo = false
@@ -254,6 +256,8 @@ struct PlaybackView: View {
             showOnStart()
             ExternalDisplay.shared.attach(session.player)
             #else
+            guard !startedOnce else { return }
+            startedOnce = true
             startCatalogPlayback(session, channel: channel, store: store); showOnStart()
             #endif
         }
