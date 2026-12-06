@@ -2388,9 +2388,8 @@ private struct ContentSourceMenu: View {
             .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), leading: AnyView(
                 Button { choose(.library); dismiss() } label: { TMDBLogo(height: 18) }
                     .glassPill(selected: current == .library)
-                    .focused($focus, equals: "tmdb"),
-                inset: Self.panelInset
-            ))
+                    .focused($focus, equals: "tmdb")
+            ), inset: Self.panelInset)
             .task {
                 guard focus == nil else { return }
                 try? await Task.sleep(for: .milliseconds(250))
