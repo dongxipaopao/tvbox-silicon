@@ -1439,8 +1439,9 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         // First layer: episodes, speed, aspect ratio, subtitles, then "…" with everything else (nothing removed).
         // The subtitle bubble beside "…" is AVKit's own; our Subtitle Files document button goes inside "…" (user 19:16).
         // User 19:19: 选集, 画面比例, (字幕气泡), 调速, "…". AVKit draws its own subtitle bubble after all custom items, so ours run 选集, 画面比例, 调速, "…".
-        let first = episodeItem + pictureItem + speedItem
-        let more = subtitleItem + items
+        // User 16:06: the subtitle files are their own icon on the bar, after the speed, no longer inside "…" (T455).
+        let first = episodeItem + pictureItem + speedItem + subtitleItem
+        let more = items
         items = first + (more.isEmpty ? [] : [UIMenu(title: L10n.text("More"), image: UIImage(systemName: "ellipsis"), children: more)])
         controller.transportBarCustomMenuItems = items
     }
@@ -1462,6 +1463,8 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         // The video's own subtitles are in AVKit's Subtitles menu, not here: looking here, people took them for missing (#1524).
         var children: [UIMenuElement] = [UIMenu(title: ownSubtitles ? L10n.text(Self.ownSubtitlesNote) : "", options: .displayInline, children: files)]
         if !ownSubtitles { children.append(UIAction(title: L10n.text(Self.noOwnSubtitlesNote), attributes: [.disabled]) { _ in }) }
+        // Subtitle Settings ahead of Search Online (user 16:06).
+        children.append(Self.subtitleSettingsMenu())
         children.append(UIAction(title: L10n.text("Search Online…"), image: UIImage(systemName: "magnifyingglass")) { [weak presenter] _ in
             guard let presenter else { return }
             let host = UIHostingController(rootView: TVSubtitleSearchView(subtitles: external))
@@ -1474,7 +1477,6 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         children.append(UIAction(title: L10n.text("Add Subtitles from Address…"), image: UIImage(systemName: "link")) { [weak presenter] _ in
             if let presenter { askAddress(external, from: presenter) }
         })
-        children.append(Self.subtitleSettingsMenu())
         if let document = external.document {
             let timing = external.timing
             let shift = { (seconds: Double) in external.setTiming(SubtitleTiming(delay: timing.delay + seconds, scale: timing.scale)) }
