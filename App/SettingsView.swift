@@ -2351,6 +2351,7 @@ struct TVSettingsView: View {
     @AppStorage(BilibiliCastController.key) private var receivesCasts = true
     @AppStorage(PlayOnController.key) private var receivesPlayOn = true
     @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = true
+    @AppStorage(DetailAutoPlay.tvKey) private var autoPlaysTV = true
     @AppStorage(VideoEnhancement.hdrKey) private var convertsToHDR = false
     @AppStorage(ErrorReports.key) private var sendsErrorReports = true
     @AppStorage(TMDBMatch.key) private var looksUpTMDB = true
@@ -2424,6 +2425,9 @@ struct TVSettingsView: View {
                 TVSettingsToggle(title: L10n.text("Automatically skip intro and outro"), isOn: $skipsIntros)
                     .onAppear { skipsIntros = EpisodeSkipSettings.isAutomatic(defaults: store.playbackDefaults) }
                     .onChange(of: skipsIntros) { _, on in EpisodeSkipSettings.setAutomatic(on, defaults: store.playbackDefaults) }
+            }
+            TVSettingsSection(footer: L10n.text("With Play Automatically on, a video starts as soon as its page opens: where you stopped, or else its first episode.")) {
+                TVSettingsToggle(title: L10n.text("Play Automatically"), isOn: $autoPlaysTV)
             }
             TVSettingsSection(footer: L10n.text("Shows the video's format, resolution, frame rate and bitrate in a corner of the player.")) {
                 TVSettingsLink(title: L10n.text("Subtitle Style"), symbol: "textformat", tint: .gray) { SubtitleStyleView() }

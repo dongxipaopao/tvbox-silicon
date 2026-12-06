@@ -2508,6 +2508,9 @@ struct VideoDetailView: View {
     @AppStorage(WatchPage.fullScreenKey) private var startsFullScreen = false
     /// iPad's Play Automatically started this page's video already: coming back to the page doesn't start it again.
     @State private var autoPlayed = false
+    #if os(tvOS)
+    @AppStorage(DetailAutoPlay.tvKey) private var autoPlaysTV = true
+    #endif
     /// Playback began on the page with Start in Full Screen on: Full Screen once the picture shows.
     @State private var fullScreenOnStart = false
     /// The source's config center, open in the app (`ConfigCenterView`).
@@ -2639,6 +2642,14 @@ struct VideoDetailView: View {
             // once per visit to the page (#1168).
             if WatchPage.autoPlaysOnPad, !watchLayout, autoPlays, !autoPlayed, store.resumingHistoryID == nil, store.playing == nil,
                let detail,
+               let first = watchHistory?.continuation(in: detail.episodes) ?? activeEpisodes.first ?? detail.episodes.first {
+                autoPlayed = true
+                startRequest { await play(first) }
+            }
+            #endif
+            #if os(tvOS)
+            // Apple TV: the same, once per visit (T438): where the viewer stopped, else the first line's first episode.
+            if autoPlaysTV, !autoPlayed, store.resumingHistoryID == nil, store.playing == nil, let detail,
                let first = watchHistory?.continuation(in: detail.episodes) ?? activeEpisodes.first ?? detail.episodes.first {
                 autoPlayed = true
                 startRequest { await play(first) }
@@ -5816,4 +5827,11 @@ struct TVSourceSwitchScreen: View {
 
 #if DEBUG && !os(tvOS)
 @MainActor enum QASwitchOnce { static var opened = false }
+#endif
+
+#if os(tvOS)
+/// Apple TV's Play Automatically (Settings › Playback): a title's page starts the video as it opens.
+enum DetailAutoPlay {
+    static let tvKey = "detailPage.autoPlay.tv"
+}
 #endif
