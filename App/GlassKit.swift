@@ -1362,7 +1362,13 @@ struct ChipSkeletonRow: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 4).accessibilityHidden(true)
+        .padding(.vertical, 4)
+        // The fixed chip widths sum wider than a phone (524pt): unconstrained they stretch the loading VStack past the
+        // screen and shift the banner and poster skeleton with it (user 12-07 00:14, T463). Stay at the offered width,
+        // lead from the left, and clip the overflow like the real scrolling category bar.
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .clipped()
+        .accessibilityHidden(true)
     }
 }
 
