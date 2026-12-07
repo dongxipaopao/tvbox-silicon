@@ -8,7 +8,7 @@ import UniformTypeIdentifiers
 // subpages, with a symbol and title on the left and sections of rows on the right.
 
 /// A titled run of rows with an optional note under it.
-struct SettingsHomeGroup<Content: View>: View {
+struct SettingsGroup<Content: View>: View {
     var title: String? = nil
     var footer: String? = nil
     @ViewBuilder var content: Content
@@ -1627,12 +1627,12 @@ struct PlaybackSettingsView: View {
     @State private var playbackSpeed = PlaybackSpeed.standard
     var body: some View {
         SettingsPage(title: L10n.text("Player Settings"), symbol: "slider.horizontal.below.rectangle") {
-            SettingsHomeGroup {
+            SettingsGroup {
                 FormLink(symbol: "play.fill", tint: Brand.indigo, title: L10n.text("Play a URL")) { PlayURLView() }
                     .settingsAnchor(.playURL)
             }
             // Where people look for it first (#1488): the switch, and where each title's times are set.
-            SettingsHomeGroup(footer: SettingsNote.introOutro) {
+            SettingsGroup(footer: SettingsNote.introOutro) {
                 Toggle(isOn: $skipsIntros) {
                     FormLabel(symbol: "arrow.right.to.line", tint: .mint, title: L10n.text("Automatically skip intro and outro"))
                 }
@@ -1643,7 +1643,7 @@ struct PlaybackSettingsView: View {
             }
             // Few groups with short rows: one card per switch, each with its own long note, read as a stack of
             // fragments, and a long title pushed the switch's row to two lines.
-            SettingsHomeGroup(title: L10n.text("Gestures"), footer: L10n.text("Touch and hold the video to play at this speed. Slide sideways to change it, or slide down to keep it after you let go.")
+            SettingsGroup(title: L10n.text("Gestures"), footer: L10n.text("Touch and hold the video to play at this speed. Slide sideways to change it, or slide down to keep it after you let go.")
                           + " " + L10n.text("Slide up or down on the left of the video to change the brightness, or on the right to change the volume.")
                           + " " + L10n.text("Double-tap the video to play or pause. With Double-Tap to Skip on, a double tap on the left or right skips back or forward instead.")) {
                 // Off for those who'd rather a hold did nothing (#1149).
@@ -1670,7 +1670,7 @@ struct PlaybackSettingsView: View {
                 .settingsSwitch()
             }
             // The speed every video starts at, chosen here so it sticks across relaunches.
-            SettingsHomeGroup(title: L10n.text("Playback Speed"), footer: L10n.text("Each new title starts at this speed. A speed you pick in the player stays for that title's next episodes.")) {
+            SettingsGroup(title: L10n.text("Playback Speed"), footer: L10n.text("Each new title starts at this speed. A speed you pick in the player stays for that title's next episodes.")) {
                 Picker(selection: Binding(get: { playbackSpeed }, set: { playbackSpeed = $0; PlaybackSpeed.save($0) })) {
                     ForEach(PlaybackSpeed.speeds, id: \.self) { Text(PlaybackSpeed.speedLabel($0)).tag($0) }
                 } label: {
@@ -1681,7 +1681,7 @@ struct PlaybackSettingsView: View {
             }
             // The iPhone's video page, with the player at its top (#885, #1065); iPad's player opens full screen.
             if UIDevice.current.userInterfaceIdiom == .phone {
-                SettingsHomeGroup(title: L10n.text("Video Page"), footer: L10n.text("With Play Automatically on, a video starts as soon as its page opens: where you stopped, or else its first episode. With Start in Full Screen on, a video fills the screen as soon as it starts on its page.")) {
+                SettingsGroup(title: L10n.text("Video Page"), footer: L10n.text("With Play Automatically on, a video starts as soon as its page opens: where you stopped, or else its first episode. With Start in Full Screen on, a video fills the screen as soon as it starts on its page.")) {
                     Toggle(isOn: $autoPlays) {
                         FormLabel(symbol: "play.fill", tint: .pink, title: L10n.text("Play Automatically"))
                     }
@@ -1696,7 +1696,7 @@ struct PlaybackSettingsView: View {
             }
             else if WatchPage.autoPlaysOnPad {
                 // iPad's page opens the player full screen, so only Play Automatically applies (#1168).
-                SettingsHomeGroup(title: L10n.text("Video Page"), footer: L10n.text("With Play Automatically on, a video starts as soon as its page opens: where you stopped, or else its first episode.")) {
+                SettingsGroup(title: L10n.text("Video Page"), footer: L10n.text("With Play Automatically on, a video starts as soon as its page opens: where you stopped, or else its first episode.")) {
                     Toggle(isOn: $autoPlays) {
                         FormLabel(symbol: "play.fill", tint: .pink, title: L10n.text("Play Automatically"))
                     }
@@ -1706,7 +1706,7 @@ struct PlaybackSettingsView: View {
             }
             // The full-screen controls: which edge the lock is on (#1922), and Picture in Picture for those who
             // never want it (#1731).
-            SettingsHomeGroup(title: L10n.text("Controls"), footer: L10n.text("With Picture in Picture on, a video carries on in a small window when you leave the app.")) {
+            SettingsGroup(title: L10n.text("Controls"), footer: L10n.text("With Picture in Picture on, a video carries on in a small window when you leave the app.")) {
                 Picker(selection: Binding(get: { LockButtonSide.side(lockSide) }, set: { lockSide = $0.rawValue })) {
                     Text(L10n.text("Left")).tag(LockButtonSide.left)
                     Text(L10n.text("Right")).tag(LockButtonSide.right)
@@ -1720,7 +1720,7 @@ struct PlaybackSettingsView: View {
                 .settingsSwitch()
                 .accessibilityIdentifier("settings.pictureInPicture")
             }
-            SettingsHomeGroup(footer: SettingsNote.playbackInfo + " " + L10n.text("Video Tags are the short labels above the progress bar in full screen, such as 4K and H265.") + " " + L10n.text("The Info Badge appears at the top left for a few seconds when a video starts.")) {
+            SettingsGroup(footer: SettingsNote.playbackInfo + " " + L10n.text("Video Tags are the short labels above the progress bar in full screen, such as 4K and H265.") + " " + L10n.text("The Info Badge appears at the top left for a few seconds when a video starts.")) {
                 FormLink(symbol: "captions.bubble.fill", tint: .orange, title: L10n.text("Subtitle Style")) { SubtitleStyleView() }
                 FormLink(symbol: "text.magnifyingglass", tint: .orange, title: L10n.text("Subtitle Sources")) { SubtitleSourcesView() }
                 Toggle(isOn: $showsPlaybackInfo) {
@@ -1745,7 +1745,7 @@ struct PlaybackSettingsView: View {
             }
             // SDR to HDR (T270c).
             if VideoEnhancement.canConvertHDR {
-                SettingsHomeGroup(title: L10n.text("Picture"), footer: VideoEnhancement.note) {
+                SettingsGroup(title: L10n.text("Picture"), footer: VideoEnhancement.note) {
                     Toggle(isOn: $convertsToHDR) {
                         FormLabel(symbol: "sun.max", tint: .orange, title: L10n.text("SDR to HDR"))
                     }
@@ -1764,14 +1764,14 @@ struct PrivacySettingsView: View {
     @AppStorage(TMDBMatch.key) private var looksUpTMDB = true
     var body: some View {
         SettingsPage(title: L10n.text("Privacy"), symbol: "hand.raised.fill") {
-            SettingsHomeGroup(footer: SettingsNote.errorReports) {
+            SettingsGroup(footer: SettingsNote.errorReports) {
                 Toggle(isOn: $sendsErrorReports) {
                     FormLabel(symbol: "ladybug.fill", tint: .red, title: L10n.text("Send Error Reports"))
                 }
                 .settingsSwitch()
                 .onChange(of: sendsErrorReports) { _, on in if !on { ErrorReports.shared.discard() } }
             }
-            SettingsHomeGroup(footer: SettingsNote.tmdb) {
+            SettingsGroup(footer: SettingsNote.tmdb) {
                 Toggle(isOn: $looksUpTMDB) {
                     FormLabel(symbol: "film.stack.fill", tint: .teal, title: L10n.text("Look Up Titles on TMDB"))
                 }
@@ -2105,7 +2105,7 @@ struct LicensesView: View {
         #if os(tvOS)
         // Each paragraph is a row the remote can land on, which is how the page scrolls.
         SettingsPage(title: L10n.text("Open Source Licenses"), symbol: "doc.plaintext", subtitle: "Yingxia \(Brand.copyright)") {
-            SettingsHomeGroup {
+            SettingsGroup {
                 ForEach(Array(notices.components(separatedBy: "\n\n").enumerated()), id: \.offset) { _, paragraph in
                     Button {} label: {
                         // The file is wrapped for a terminal; proportional text reads better reflowed.
@@ -3197,7 +3197,7 @@ struct ProfilesView: View {
 
     var body: some View {
         SettingsPage(title: L10n.text("Profiles"), symbol: "person.2") {
-            SettingsHomeGroup(footer: L10n.text("Each profile has its own subscriptions, favorites, Continue Watching, followed shows and search history. Only the main profile syncs with iCloud; downloads, accounts and settings are shared.")) {
+            SettingsGroup(footer: L10n.text("Each profile has its own subscriptions, favorites, Continue Watching, followed shows and search history. Only the main profile syncs with iCloud; downloads, accounts and settings are shared.")) {
                 ForEach(profiles.all) { profile in
                     row(profile)
                         .contextMenu {
@@ -3215,7 +3215,7 @@ struct ProfilesView: View {
                         }
                 }
             }
-            SettingsHomeGroup {
+            SettingsGroup {
                 SettingsActionRow(title: L10n.text("Add Profile")) { name = ""; adding = true }
             }
         }
