@@ -65,7 +65,11 @@ import TVCore
                 // tvOS draws plain buttons and section links in the tint, so it keeps the neutral default.
                 .modifier(ThemeTint())
                 #endif
-                .task { Diagnostics.shared.record(.info, "app", "Application scene opened") }
+                .task {
+                    let info = Bundle.main.infoDictionary
+                    let version = (info?["CFBundleShortVersionString"] as? String) ?? "?", build = (info?["CFBundleVersion"] as? String) ?? "?"
+                    Diagnostics.shared.record(.info, "app", "Application scene opened version=\(version) build=\(build)")
+                }
                 .task { await ErrorReports.shared.start() }
                 .task {
                     LXSourceLibrary.shared.ensureBuiltIns()

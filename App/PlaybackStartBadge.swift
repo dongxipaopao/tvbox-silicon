@@ -17,7 +17,11 @@ struct PlaybackStartBadge: View {
     @AppStorage(StartBadgeSetting.key) private var showsPlaybackInfo = true
 
     var body: some View {
-        Group {
+        // A zero-size clear view keeps the stack from being empty: modifiers on a Group with no child (the badge is nil until
+        // the picture's size is known) are dropped by SwiftUI, so the task below never began (T482; no log held one
+        // "start badge watching" line).
+        ZStack(alignment: .topLeading) {
+            Color.clear.frame(width: 0, height: 0)
             if showsPlaybackInfo, let badge { card(badge).opacity(shown ? 1 : 0).transition(.opacity) }
         }
         .allowsHitTesting(false)
@@ -86,7 +90,6 @@ struct PlaybackStartBadge: View {
         // A light dark tint under the clear glass keeps the white text readable on a bright picture.
         .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous))
         .modifier(ClearGlass(shape: RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)))
-        .overlay(RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous).strokeBorder(.white.opacity(0.3), lineWidth: 1))
         .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
         .padding(.leading, Metrics.outerX).padding(.top, Metrics.outerY)
         .accessibilityElement(children: .ignore)

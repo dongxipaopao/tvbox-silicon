@@ -293,7 +293,9 @@ struct MusicBrowseShelves: View {
             }
             ForEach(shown) { section in
                 VStack(alignment: .leading, spacing: MusicBrowseMetrics.headerSpacing) {
-                    MusicSectionLink(title: section.title) { MusicCollectionsPage(title: section.title, collections: section.collections) }
+                    MusicSectionLink(title: section.title) {
+                        MusicCollectionsPage(title: section.title, collections: section.collections, columns: section.id == MusicBrowse.moreCharts ? 3 : nil)
+                    }
                     ScrollStrip(overlayArrows: true, arrowCenter: MusicBrowseMetrics.cover / 2) { tiles(section.collections) }
                 }
             }
@@ -407,6 +409,9 @@ struct MusicPlaylistTile: View {
 struct MusicCollectionsPage: View {
     let title: String
     let collections: [MusicCollection]
+    /// iPhone and iPad: a fixed count of covers to a line, spread evenly across the width (More Charts, T481); nil keeps
+    /// as many as fit.
+    var columns: Int? = nil
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -420,10 +425,23 @@ struct MusicCollectionsPage: View {
                 }
                 .focusSection()
                 #else
+                #if os(iOS)
+                if let columns {
+                    MusicImmersiveGrid(items: collections, minimum: MusicBrowseMetrics.cover, spacing: 14, rowSpacing: 20, fixedColumns: columns) { _, collection, side in
+                        MusicCollectionTile(collection: collection, size: side)
+                    }
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: MusicBrowseMetrics.cover, maximum: MusicBrowseMetrics.cover * 1.35), spacing: 20, alignment: .top)],
+                              alignment: .leading, spacing: 24) {
+                        ForEach(collections) { MusicCollectionTile(collection: $0) }
+                    }
+                }
+                #else
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: MusicBrowseMetrics.cover, maximum: MusicBrowseMetrics.cover * 1.35), spacing: 20, alignment: .top)],
                           alignment: .leading, spacing: 24) {
                     ForEach(collections) { MusicCollectionTile(collection: $0) }
                 }
+                #endif
                 #endif
             }
             .pageContainer()
