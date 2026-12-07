@@ -1,0 +1,37 @@
+diff --git a/App/MobilePlayer.swift b/App/MobilePlayer.swift
+index 03b8fb1c..81729e7f 100644
+--- a/App/MobilePlayer.swift
++++ b/App/MobilePlayer.swift
+@@ -225,6 +225,8 @@ struct MobilePlayerView: View {
+         // Played here again (the Lock Screen, say): the other device no longer has it to itself.
+         .onChange(of: session.paused) { _, paused in
+             guard !paused else { return }
++            // Playing again after a pause: a kept speed carries on (#4626).
++            if let boost, boost.locked { session.setBoost(Float(boost.rate)) }
+             playingOn = nil
+             // Played here again (the Lock Screen, say): the TV stops, as Play Here would.
+             if CastController.shared.device != nil { Task { await CastController.shared.stop() } }
+@@ -232,8 +234,11 @@ struct MobilePlayerView: View {
+         .onChange(of: nowPlayingState, initial: true) { nowPlaying.update(title: channel.name, session: session) }
+         .onChange(of: nowPlayingArtwork, initial: true) { _, artwork in nowPlaying.show(artwork, session: session) }
+         // Pausing ends the faster speed in the session; another episode or quality plays at the chosen one.
+-        .onChange(of: session.boost == nil) { _, ended in if ended { boost = nil; keyboardBoost = false } }
+-        .onChange(of: clock.item) { endBoost() }
++        .onChange(of: session.boost == nil) { _, ended in if ended, boost?.locked != true { boost = nil; keyboardBoost = false } }
++        // A kept speed carries into the next episode (#4626); one that wasn't kept ends here.
++        .onChange(of: clock.item) {
++            if let boost, boost.locked { session.setBoost(Float(boost.rate)) } else { endBoost() }
++        }
+         .onChange(of: store.resolvingEpisode?.name) { _, name in
+             if let name { askedEpisode = name; showEpisodeFailure(nil) }
+         }
+@@ -1086,7 +1091,8 @@ struct MobilePlayerView: View {
+             }
+             .pickerStyle(.inline)
+         } label: {
+-            Text(Self.speedLabel(speed))
++            // A kept boost is the speed playing, so the button says that (#4622).
++            Text(Self.speedLabel(session.boost ?? speed))
+                 .font(.system(size: 14, weight: .semibold)).monospacedDigit().foregroundStyle(.white)
+                 .lineLimit(1).fixedSize()
+                 .frame(minWidth: 36).padding(.horizontal, 6).frame(height: 36)
