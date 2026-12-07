@@ -324,7 +324,7 @@ struct PlaybackView: View {
         guard let catalog = store.catalog(for: channel), catalog.video.episodes.count > 1 else { return nil }
         let episodes = catalog.video.episodes
         var seen = Set<String>()
-        let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }.filter { store.offers(line: $0, of: catalog.video.id) }
+        let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }
         let store = store, channel = channel
         return EpisodeChoices(
             key: "\(catalog.video.id):\(episodes.count)",

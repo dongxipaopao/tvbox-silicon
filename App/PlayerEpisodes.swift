@@ -104,7 +104,7 @@ struct PlayerEpisodesSheet: View {
     private func content(_ catalog: PlaybackCatalog) -> some View {
         let episodes = catalog.video.episodes
         var seen = Set<String>()
-        let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }.filter { store.offers(line: $0, of: catalog.video.id) || $0 == playing.historyContext?.episode(in: episodes)?.flag }
+        let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }
         let current = playing.historyContext?.episode(in: episodes)
         let flag = selectedFlag.flatMap { flags.contains($0) ? $0 : nil } ?? current?.flag ?? flags.first ?? ""
         let items = episodes.filter { $0.flag == flag }

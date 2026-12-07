@@ -419,10 +419,6 @@ import TVCore
     var episodeError: String?
     /// The line (线路) the failed episode was on: its error shows only while that line is the one shown (T492).
     var episodeErrorFlag: String?
-    /// Lines a source refused for want of a drive sign-in, as "video id, line": hidden from the player's line lists
-    /// so a line that can't play without a sign-in isn't offered (T492).
-    var signInLines: Set<String> = []
-    func offers(line flag: String, of video: String) -> Bool { !signInLines.contains(video + "\u{0}" + flag) }
     func episodeError(on flag: String) -> String? { episodeError.flatMap { episodeErrorFlag == nil || episodeErrorFlag == flag ? $0 : nil } }
     var autoPlayNext: Bool {
         didSet { if persistsChanges { defaults.set(autoPlayNext, forKey: "autoPlayNextEpisode") } }
@@ -601,7 +597,7 @@ import TVCore
         playing = nil
         cancelEpisodeSelection(); cancelResume()
         nextAheadTask?.task.cancel(); nextAheadTask = nil; nextAhead = nil
-        playbackCatalog = nil; filesFolder = nil; watchPageScopes = []; episodeError = nil; episodeErrorFlag = nil; signInLines = []
+        playbackCatalog = nil; filesFolder = nil; watchPageScopes = []; episodeError = nil; episodeErrorFlag = nil
         // The main profile's last changes go up before iCloud stops listening to it.
         if profile.isMain { cloudSync?.flushPending() }
         Profiles.shared.select(target)
@@ -1416,12 +1412,17 @@ import TVCore
                 guard !Task.isCancelled, self.episodeRequest == request, self.playing == channel else { return }
                 Diagnostics.shared.failure("catalog", "episode \(catalog.client.reportContext) flag=\(episode.flag)", error)
                 var reason = error.localizedDescription
-                // A drive the viewer never signed in to: a plain word and the line out of the list, not the plugin's HTTP 500.
+                // A drive the viewer never signed in to: a plain word, not the plugin's HTTP 500. The line stays in the list: some drives play without a sign-in.
                 if catalog.client.site.isCatPawOpen, let provider = CatPawSignIn.provider(for: reason), provider != "ucToken" {
                     reason = L10n.text("This line needs a %@ sign-in. Sign in under Cloud Drive Accounts in Settings, or choose another line.", CatPawSignIn.driveName(provider))
-                    self.signInLines.insert(catalog.video.id + "\u{0}" + episode.flag)
                 }
                 self.episodeError = reason; self.episodeErrorFlag = episode.flag
+                // The message belongs to that try: it goes after 10 seconds, and the line list is never touched.
+                let shown = request
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .seconds(10))
+                    if let self, self.episodeRequest == shown, self.episodeError == reason { self.episodeError = nil; self.episodeErrorFlag = nil }
+                }
                 failed?(error.localizedDescription)
             }
         }

@@ -38,7 +38,7 @@ struct TVPlayerEpisodesPanel: View {
     private func content(_ catalog: PlaybackCatalog) -> some View {
         let episodes = catalog.video.episodes
         var seen = Set<String>()
-        let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }.filter { store.offers(line: $0, of: catalog.video.id) }
+        let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }
         let current = playing.historyContext?.episode(in: episodes)
         let flag = selectedFlag.flatMap { flags.contains($0) ? $0 : nil } ?? current?.flag ?? flags.first ?? ""
         let items = episodes.filter { $0.flag == flag }
@@ -53,11 +53,14 @@ struct TVPlayerEpisodesPanel: View {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(catalog.video.name).font(.headline).lineLimit(1)
                     Text("\(items.count)").font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-                    if let error = store.episodeError(on: flag) {
-                        Label(error, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                    }
                 }
                 .fixedSize()
+                .overlay(alignment: .bottomLeading) {
+                    if let error = store.episodeError(on: flag) {
+                        Label(error, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                            .fixedSize().offset(y: 26).allowsHitTesting(false)
+                    }
+                }
                 if flags.count > 1 {
                     ScrollViewReader { proxy in
                         ScrollView(.horizontal) {
