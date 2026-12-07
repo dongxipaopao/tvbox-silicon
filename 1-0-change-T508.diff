@@ -1,0 +1,68 @@
+diff --git a/Sources/TVCore/CloudStreams.swift b/Sources/TVCore/CloudStreams.swift
+index c4e1d2ed..16f4a477 100644
+--- a/Sources/TVCore/CloudStreams.swift
++++ b/Sources/TVCore/CloudStreams.swift
+@@ -497,7 +497,7 @@ actor CloudByteStream {
+ 
+     private func spill(_ index: Int, _ data: Data) {
+         guard let disk else { return }
+-        Task.detached(priority: .utility) { disk.write(index, data) }
++        disk.writeLater(index, data)
+     }
+ 
+     private func fromDisk(_ index: Int) async -> Data? {
+@@ -513,7 +513,7 @@ actor CloudByteStream {
+     /// Past the chunks memory holds ahead of the player, a few more are read onto the disk, up to what the setting
+     /// allows and about half an hour of playing. Only when memory's own window is full, and never on the last connection.
+     private func diskPrefetch(after index: Int) {
+-        guard let disk, diskAheadChunks > 0 else { return }
++        guard let disk, diskAheadChunks > 0, disk.pending < 3 else { return }
+         let memoryLast = min(chunks - 1, index + readAheadChunks)
+         let last = min(chunks - 1, index + diskAheadChunks)
+         guard memoryLast < last, index + 1 > memoryLast || (index + 1...memoryLast).allSatisfy({ cache[$0] != nil }) else { return }
+diff --git a/Sources/TVCore/StreamDiskCache.swift b/Sources/TVCore/StreamDiskCache.swift
+index 96a70aa7..70108779 100644
+--- a/Sources/TVCore/StreamDiskCache.swift
++++ b/Sources/TVCore/StreamDiskCache.swift
+@@ -17,8 +17,16 @@ public enum StreamCacheSetting {
+         guard want > 0 else { return 0 }
+         let attrs = try? FileManager.default.attributesOfFileSystem(forPath: NSTemporaryDirectory())
+         let free = (attrs?[.systemFreeSize] as? NSNumber)?.int64Value
++        #if os(tvOS)
++        // An Apple TV has little storage and no way for the viewer to see it fill: the read-ahead stays under 1 GB and leaves
++        // at least 4 GB free, so a big file cannot run the box out of room (T507).
++        let reserve = 4 * (1 << 30)
++        let room = free.map { Int(max(0, $0 - Int64(reserve))) } ?? 0
++        return min(min(want, 1 << 30), room)
++        #else
+         let room = free.map { Int($0 / 2) } ?? want
+         return min(want, max(0, room))
++        #endif
+     }
+ }
+ 
+@@ -89,6 +97,24 @@ final class StreamDiskCache: @unchecked Sendable {
+         return data
+     }
+ 
++    /// Chunks handed to `writeLater` that the disk has not taken yet; each holds 2 MB of memory until it has.
++    private var queued = 0
++    private let writer = DispatchQueue(label: "xiplayer.streamcache.write", qos: .utility)
++    var pending: Int { lock.lock(); defer { lock.unlock() }; return queued }
++
++    /// Writes on one background queue, and drops a chunk when too many wait (a slow disk must not pile chunks up in
++    /// memory); a dropped chunk is read from the network again if the player needs it.
++    func writeLater(_ index: Int, _ data: Data) {
++        lock.lock()
++        guard queued < 6 else { lock.unlock(); return }
++        queued += 1
++        lock.unlock()
++        writer.async { [self] in
++            write(index, data)
++            lock.lock(); queued -= 1; lock.unlock()
++        }
++    }
++
+     func write(_ index: Int, _ data: Data) {
+         guard !data.isEmpty, data.count <= limit else { return }
+         lock.lock()
