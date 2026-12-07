@@ -1,0 +1,93 @@
+diff --git a/App/DiscoverDetailView.swift b/App/DiscoverDetailView.swift
+index 3c22eaa5..124eb025 100644
+--- a/App/DiscoverDetailView.swift
++++ b/App/DiscoverDetailView.swift
+@@ -1400,9 +1400,16 @@ extension DiscoverDetailView {
+                 }.frame(width: 368).focusSection()
+                 VStack(alignment: .leading, spacing: 14) {
+                     // The synopsis itself opens the whole text: it replaced the Overview round button.
+-                    Button { tvOverviewShown = true } label: {
++                    // The text itself is not focusable (a focused plain button drew a light bubble under light text);
++                    // a small "Expand" button after it takes the focus and opens the whole text (T498).
++                    HStack(alignment: .lastTextBaseline, spacing: 14) {
+                         Text(details?.overview ?? item.overview).font(.system(size: 28)).lineLimit(2).lineSpacing(4).multilineTextAlignment(.leading)
+-                    }.buttonStyle(.plain).accessibilityIdentifier("discover.detail.synopsis")
++                            .accessibilityIdentifier("discover.detail.synopsis")
++                        Button { tvOverviewShown = true } label: {
++                            HStack(spacing: 6) { Text(L10n.text("Expand")); Image(systemName: "arrow.down") }
++                                .font(.system(size: 26, weight: .semibold))
++                        }.buttonStyle(TVExpandStyle()).accessibilityIdentifier("discover.detail.expand")
++                    }
+                     Text(metadata).font(.system(size: 26)).opacity(0.65).lineLimit(1)
+                     if let rating = details?.rating ?? item.rating {
+                         HStack(spacing: 10) {
+@@ -1792,3 +1799,20 @@ struct DiscoverTVActionStyle: ButtonStyle {
+ 
+ /// Details already fetched this session, so a title opened again shows at once.
+ @MainActor enum DiscoverDetailCache { static var values: [String: TMDBMatch.Details] = [:] }
++
++/// The synopsis "Expand" button: light text on the page; focused, a white capsule with dark text (readable on any backdrop).
++private struct TVExpandStyle: ButtonStyle {
++    func makeBody(configuration: Configuration) -> some View { Body(configuration: configuration) }
++    private struct Body: View {
++        let configuration: ButtonStyleConfiguration
++        @Environment(\.isFocused) private var focused
++        var body: some View {
++            configuration.label
++                .foregroundStyle(focused ? Color.black : Color.white.opacity(0.85))
++                .padding(.horizontal, 22).padding(.vertical, 8)
++                .background(Capsule().fill(Color.white.opacity(focused ? 0.95 : 0)))
++                .scaleEffect(focused ? 1.06 : 1)
++                .animation(.easeOut(duration: 0.15), value: focused)
++        }
++    }
++}
+diff --git a/App/SettingsView.swift b/App/SettingsView.swift
+index 89a3c0d9..08233332 100644
+--- a/App/SettingsView.swift
++++ b/App/SettingsView.swift
+@@ -2959,7 +2959,7 @@ struct TVSettingsWideSubpage<Content: View>: View {
+     var body: some View {
+         VStack(alignment: .leading, spacing: 0) {
+             Text(title).font(.system(size: 28, weight: .semibold)).foregroundStyle(.secondary)
+-                .padding(.top, 36).padding(.bottom, 8).padding(.leading, 52)
++                .padding(.top, 14).padding(.bottom, 8).padding(.leading, 52)
+                 .accessibilityAddTraits(.isHeader)
+             ScrollView {
+                 VStack(alignment: .leading, spacing: 48) { content }
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 283c67a6..517286d6 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2483,3 +2483,4 @@
+ "Max Video Cache" = "Max Video Cache";
+ "While a cloud video plays, the app reads further ahead than memory holds and keeps it on this device's disk, up to this size. It is temporary: it is emptied when playback ends, and the system may clear it sooner. Never more than half of the free space." = "While a cloud video plays, the app reads further ahead than memory holds and keeps it on this device's disk, up to this size. It is temporary: it is emptied when playback ends, and the system may clear it sooner. Never more than half of the free space.";
+ "Cache Progress Bar" = "Cache Progress Bar";
++"Expand" = "Expand";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 9ea66a2a..0f068522 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2590,3 +2590,4 @@
+ "Max Video Cache" = "動画キャッシュの上限";
+ "While a cloud video plays, the app reads further ahead than memory holds and keeps it on this device's disk, up to this size. It is temporary: it is emptied when playback ends, and the system may clear it sooner. Never more than half of the free space." = "クラウド動画の再生中、メモリより先まで読み込んで、このサイズまで本体のディスクに保存します。一時的なもので、再生が終わると削除され、システムが先に削除することもあります。空き容量の半分までです。";
+ "Cache Progress Bar" = "キャッシュの進行バー";
++"Expand" = "展開";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 2303edc7..5c527ac4 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2484,3 +2484,4 @@
+ "Max Video Cache" = "最大视频缓存";
+ "While a cloud video plays, the app reads further ahead than memory holds and keeps it on this device's disk, up to this size. It is temporary: it is emptied when playback ends, and the system may clear it sooner. Never more than half of the free space." = "播放网盘视频时，应用会比内存多往前读一段，存在本机磁盘上，最多到这个大小。这是临时的：播放结束就清空，系统也可能更早清掉。最多用掉剩余空间的一半。";
+ "Cache Progress Bar" = "缓存进度条";
++"Expand" = "展开";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index f7fd8741..58ed071a 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2479,3 +2479,4 @@
+ "Max Video Cache" = "最大影片快取";
+ "While a cloud video plays, the app reads further ahead than memory holds and keeps it on this device's disk, up to this size. It is temporary: it is emptied when playback ends, and the system may clear it sooner. Never more than half of the free space." = "播放網盤影片時，應用會比記憶體多往前讀一段，存在本機磁碟上，最多到這個大小。這是暫時的：播放結束就清空，系統也可能更早清掉。最多用掉剩餘空間的一半。";
+ "Cache Progress Bar" = "快取進度條";
++"Expand" = "展開";
