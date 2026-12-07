@@ -497,7 +497,7 @@ actor CloudByteStream {
 
     private func spill(_ index: Int, _ data: Data) {
         guard let disk else { return }
-        Task.detached(priority: .utility) { disk.write(index, data) }
+        disk.writeLater(index, data)
     }
 
     private func fromDisk(_ index: Int) async -> Data? {
@@ -513,7 +513,7 @@ actor CloudByteStream {
     /// Past the chunks memory holds ahead of the player, a few more are read onto the disk, up to what the setting
     /// allows and about half an hour of playing. Only when memory's own window is full, and never on the last connection.
     private func diskPrefetch(after index: Int) {
-        guard let disk, diskAheadChunks > 0 else { return }
+        guard let disk, diskAheadChunks > 0, disk.pending < 3 else { return }
         let memoryLast = min(chunks - 1, index + readAheadChunks)
         let last = min(chunks - 1, index + diskAheadChunks)
         guard memoryLast < last, index + 1 > memoryLast || (index + 1...memoryLast).allSatisfy({ cache[$0] != nil }) else { return }
