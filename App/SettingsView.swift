@@ -2803,6 +2803,8 @@ struct TVSettingsRowLabel<Accessory: View>: View {
     let title: String
     /// A line under the title, saying what the row is about.
     var detail: String? = nil
+    /// Let the small line wrap instead of cutting it to one line (T499).
+    var wrapsDetail = false
     var value: String? = nil
     var warning = false
     var busy = false
@@ -2822,7 +2824,7 @@ struct TVSettingsRowLabel<Accessory: View>: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 29, weight: .medium)).lineLimit(1)
-                if let detail { Text(detail).font(.system(size: 22)).foregroundStyle(.secondary).lineLimit(1) }
+                if let detail { Text(detail).font(.system(size: 22)).foregroundStyle(.secondary).lineLimit(wrapsDetail ? 3 : 1).fixedSize(horizontal: false, vertical: wrapsDetail) }
             }
             .layoutPriority(1)
             Spacer(minLength: 32)
@@ -2959,13 +2961,13 @@ struct TVSettingsWideSubpage<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(.system(size: 28, weight: .semibold)).foregroundStyle(.secondary)
-                .padding(.top, 14).padding(.bottom, 8).padding(.leading, 52)
+                .padding(.top, 14).padding(.bottom, 0).padding(.leading, 52)
                 .accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(alignment: .leading, spacing: 48) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .glassRowInsets()
-                    .padding(.vertical, 30)
+                    .padding(.top, 8).padding(.bottom, 30)
                     .padding(.horizontal, 24)
             }
             // Clipped at the scroll area's edge (no scrollClipDisabled): rows scrolling up used to be drawn over the
