@@ -138,7 +138,7 @@ struct MobilePlayerView: View {
                     }
                     .transition(PlaybackWaitContent.transition)
                 } else {
-                    waiting.view.playerBleed(true).transition(PlaybackWaitContent.transition)
+                    waitView(waiting).playerBleed(true).transition(PlaybackWaitContent.transition)
                 }
             }
             if pip.active { pipPlaceholder }
@@ -654,6 +654,13 @@ struct MobilePlayerView: View {
     }
 
     // MARK: Touch and hold
+
+    /// The wait, whose slow-loading hint opens the Episodes sheet, where the other lines are (#5117).
+    private func waitView(_ waiting: PlaybackWaitContent) -> some View {
+        var content = waiting
+        if PlayerEpisodesSheet.offered(for: channel, in: store) { content.openLines = { showsEpisodes = true } }
+        return content.view
+    }
 
     /// Only while a video with a timeline plays here.
     private var boosts: Bool { showsTransport && seekable && !session.paused && playingOn == nil && !pip.active }
