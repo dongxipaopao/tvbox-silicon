@@ -394,7 +394,7 @@ public struct MusicResolver: Sendable {
         var queue = ready + cooling
         // The other catalogs' channels for the song, looked up alongside the channels here: when this catalog's
         // channel answered first and its stream then gave no sound, the player had no other channel to move to (#4837).
-        let wider = companions.map { Task { await $0.find(track) } }
+        let wider = companions.map { finder in Task { await finder.find(track) } }
         defer { wider?.cancel() }
         var attempts: [MusicAttempt] = [], found: [Found] = [], order = 0
 
