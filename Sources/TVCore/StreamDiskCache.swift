@@ -15,8 +15,8 @@ public enum StreamCacheSetting {
     public static var limitBytes: Int {
         let want = gigabytes * (1 << 30)
         guard want > 0 else { return 0 }
-        let free = (try? StreamDiskCache.root.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-            .volumeAvailableCapacityForImportantUsage
+        let attrs = try? FileManager.default.attributesOfFileSystem(forPath: NSTemporaryDirectory())
+        let free = (attrs?[.systemFreeSize] as? NSNumber)?.int64Value
         let room = free.map { Int($0 / 2) } ?? want
         return min(want, max(0, room))
     }
