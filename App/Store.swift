@@ -293,7 +293,7 @@ import TVCore
     var playing: Channel? {
         // An episode of a listening source (audiobooks, radio, songs) plays in the music player instead (#289).
         didSet {
-            if oldValue != playing { failoverToken = UUID() }
+            if oldValue != playing { failoverToken = UUID(); episodeError = nil; episodeErrorFlag = nil }
             if let channel = playing, let queue = listeningQueue(for: channel) { playing = nil; listen(queue, from: channel) }
             // A live-list channel: remembered for the playlist's tile and the Live section (T425); anything else no-ops.
             if let channel = playing { rememberLiveLast(channel) }
@@ -417,6 +417,9 @@ import TVCore
     var filesFolder: CloudFilesFolder?
     var resolvingEpisode: Episode?
     var episodeError: String?
+    /// The line (线路) the failed episode was on: its error shows only while that line is the one shown (T492).
+    var episodeErrorFlag: String?
+    func episodeError(on flag: String) -> String? { episodeError.flatMap { episodeErrorFlag == nil || episodeErrorFlag == flag ? $0 : nil } }
     var autoPlayNext: Bool {
         didSet { if persistsChanges { defaults.set(autoPlayNext, forKey: "autoPlayNextEpisode") } }
     }
@@ -594,7 +597,7 @@ import TVCore
         playing = nil
         cancelEpisodeSelection(); cancelResume()
         nextAheadTask?.task.cancel(); nextAheadTask = nil; nextAhead = nil
-        playbackCatalog = nil; filesFolder = nil; watchPageScopes = []; episodeError = nil
+        playbackCatalog = nil; filesFolder = nil; watchPageScopes = []; episodeError = nil; episodeErrorFlag = nil
         // The main profile's last changes go up before iCloud stops listening to it.
         if profile.isMain { cloudSync?.flushPending() }
         Profiles.shared.select(target)
@@ -1391,7 +1394,7 @@ import TVCore
               catalog.video.episodes.contains(episode) else { return }
         cancelEpisodeSelection()
         let request = episodeRequest
-        resolvingEpisode = episode; episodeError = nil
+        resolvingEpisode = episode; episodeError = nil; episodeErrorFlag = nil
         // The episode playing, on another line (one too slow to watch, say): it goes on from here, not from the start (#1300).
         PlaybackSession.current?.saveHistory()
         let resume = channel.historyContext.flatMap { context in playbackHistory.entries.first { $0.id == context.id } }
@@ -1408,7 +1411,7 @@ import TVCore
             } catch {
                 guard !Task.isCancelled, self.episodeRequest == request, self.playing == channel else { return }
                 Diagnostics.shared.failure("catalog", "episode \(catalog.client.reportContext) flag=\(episode.flag)", error)
-                self.episodeError = error.localizedDescription
+                self.episodeError = error.localizedDescription; self.episodeErrorFlag = episode.flag
                 failed?(error.localizedDescription)
             }
         }

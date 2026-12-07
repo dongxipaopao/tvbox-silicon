@@ -132,7 +132,7 @@ struct PlayerEpisodesSheet: View {
                         .contentMargins(.horizontal, 16, for: .scrollContent).scrollClipDisabled()
                         .padding(.horizontal, -16)
                 }
-                if let error = store.episodeError {
+                if let error = store.episodeError(on: flag) {
                     Label(error, systemImage: "exclamationmark.triangle.fill")
                         .font(.footnote).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

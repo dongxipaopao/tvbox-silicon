@@ -48,12 +48,12 @@ struct TVPlayerEpisodesPanel: View {
         let backdrops = tmdb.episodeBackdrops.isEmpty ? [catalog.video.poster].compactMap { $0 } : tmdb.episodeBackdrops
         return VStack(alignment: .leading, spacing: 14) {
             // The lines (线路), when there are several, beside the title: the tab is a compact strip, as in other players.
-            if flags.count > 1 || store.episodeError != nil {
+            if flags.count > 1 || store.episodeError(on: flag) != nil {
             HStack(alignment: .center, spacing: 28) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text(catalog.video.name).font(.headline).lineLimit(1)
                     Text("\(items.count)").font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
-                    if let error = store.episodeError {
+                    if let error = store.episodeError(on: flag) {
                         Label(error, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
