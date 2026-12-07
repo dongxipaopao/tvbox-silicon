@@ -271,10 +271,8 @@ struct DiscoverLibraryView: View {
                     .padding(.leading, 225)
                 }
                 Spacer(minLength: 0)
-                Button { searchShown = true } label: {
-                    Image(systemName: "text.magnifyingglass").font(.system(size: 28))
-                        .frame(width: 76, height: 76).glassSurface(.regular, in: Circle())
-                }.tileButton()
+                Button { searchShown = true } label: { Image(systemName: "text.magnifyingglass") }
+                    .glassRoundIcon(side: 76)
                     .focused($tvFocus, equals: .search)
                     .onMoveCommand { direction in
                         if direction == .down, heroShown, !featured.isEmpty {

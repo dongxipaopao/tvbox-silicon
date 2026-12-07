@@ -771,8 +771,32 @@ private struct TVChipStyle: ButtonStyle {
     }
 }
 
+/// A round glass button for an icon alone (the Discover magnifier): on focus it turns white with a dark glyph and grows, like
+/// the chips beside it, so the focus is plain to see (T506). The old tile style only scaled it by 5%.
+private struct TVRoundIconStyle: ButtonStyle {
+    let side: CGFloat
+    func makeBody(configuration: Configuration) -> some View { Plate(configuration: configuration, side: side) }
+    private struct Plate: View {
+        let configuration: ButtonStyleConfiguration
+        let side: CGFloat
+        @Environment(\.isFocused) private var focused
+        var body: some View {
+            configuration.label
+                .font(.system(size: 28, weight: .semibold))
+                .foregroundStyle(focused ? Color.black : Color.white)
+                .frame(width: side, height: side)
+                .glassSurface(focused ? .regular.tint(.white.opacity(0.9)).interactive() : .regular.interactive(), in: Circle())
+                .scaleEffect(configuration.isPressed ? 0.97 : focused ? 1.12 : 1)
+                .shadow(color: .black.opacity(focused ? 0.35 : 0), radius: 16, y: 10)
+                .animation(.easeOut(duration: 0.18), value: focused)
+        }
+    }
+}
+
 extension View {
     /// A Liquid Glass capsule that turns white on focus, like the chips.
+    func glassRoundIcon(side: CGFloat = 76) -> some View { buttonStyle(TVRoundIconStyle(side: side)) }
+
     /// `lift` is how much it grows on focus; 1 keeps a wide pill (the search field) its own size. `selected` gives it the
     /// chosen chip's lighter glass, for a button that stays on (倒序).
     func glassPill(lift: CGFloat = 1.06, selected: Bool = false) -> some View { buttonStyle(TVChipStyle(selected: selected, lift: lift)) }
