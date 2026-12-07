@@ -102,6 +102,11 @@ typealias MusicTrack = TVCore.MusicTrack
     /// Opens a TVBox episode in the video player at a second: its stream has a picture (`true`), or this player
     /// can't play it and the video player, with more ways to play, might. The last is whether Now Playing was open.
     @ObservationIgnored var handOffSource: ((Channel, Double, Bool, Bool) -> Void)?
+    /// The music video found for the song playing (#T504); nil until one is found, so the MV button shows only for a hit.
+    private(set) var mv: MusicMVSource?
+    @ObservationIgnored private var mvTask: Task<Void, Never>?
+    @ObservationIgnored private var mvFound: [String: MusicMVSource?] = [:]
+    @ObservationIgnored private var mvResumes = false
     /// An audiobook's chapter that didn't play, at a second: true when the store asks its source for the chapters again
     /// and plays on from them (#1840).
     @ObservationIgnored var renewAudiobook: ((MusicSourceEpisode, Double) -> Bool)?
@@ -413,13 +418,57 @@ typealias MusicTrack = TVCore.MusicTrack
     func stop() {
         saveResumePoint(force: true)
         generation = UUID()
-        task?.cancel(); startWatch?.cancel(); lyricsTask?.cancel()
+        task?.cancel(); startWatch?.cancel(); lyricsTask?.cancel(); mvTask?.cancel(); mv = nil
         tearDownItem()
         queue = nil; selection = nil; attempts = []; phase = .idle; failureDetail = nil; notice = nil; presentsPlayer = false; cued = false
         sourceStream = nil; givenStream = nil
         position = 0; duration = nil; seekingTo = nil; lyrics = nil; lyricsFor = nil
         dropPrepared()
         library.flush()
+    }
+
+    // MARK: - Music videos (#T504)
+
+    /// Looks the song's MV up once playback of it is under way, off the track change's path: a song that starts or
+    /// is skipped through never waits for it. Answers are kept for the session, misses too.
+    private func refreshMV(for track: MusicTrack) {
+        mvTask?.cancel()
+        mv = nil
+        if let known = mvFound[track.id] { mv = known; return }
+        let id = track.id
+        mvTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1.5))
+            guard !Task.isCancelled else { return }
+            let found = await MusicMVResolver().resolve(track)
+            guard !Task.isCancelled, let self, self.track?.id == id else { return }
+            if self.mvFound.count > 60 { self.mvFound.removeAll() }
+            self.mvFound[id] = .some(found)
+            self.mv = found
+        }
+    }
+
+    /// The video's address and headers, ready to play. Bilibili's is resolved to a plain file, which AVPlayer opens.
+    func mvStream() async -> (url: URL, headers: [String: String])? {
+        switch mv {
+        case .direct(let url, _): return (url, [:])
+        case .bilibili(let bvid, let title):
+            guard let channel = try? await BilibiliHome.channel(bvid: bvid, title: title, quality: 32),
+                  ["http", "https"].contains(channel.url.scheme?.lowercased() ?? "") else { return nil }
+            return (channel.url, channel.headers)
+        case nil: return nil
+        }
+    }
+
+    /// The music pauses while the video plays; leaving the video puts it back where it was.
+    func willPlayMV() {
+        mvResumes = isPlaying
+        pause()
+    }
+
+    func didEndMV() {
+        guard mvResumes else { return }
+        mvResumes = false
+        if phase == .paused { toggle() }
     }
 
     // MARK: - The next song, ready early (#834)
@@ -480,6 +529,7 @@ typealias MusicTrack = TVCore.MusicTrack
         position = resumeAt ?? 0; duration = track.duration; seekingTo = nil
         lyrics = nil; lyricsLoading = false; lyricsFor = nil; recordedPlay = false
         lyricsOffset = savedLyricsOffset(for: track.id)
+        refreshMV(for: track)
         cache = MusicStreamCache(); recovery = MusicRecovery()
         requestedAt = Date()
         phase = .resolving

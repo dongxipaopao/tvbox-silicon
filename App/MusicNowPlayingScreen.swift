@@ -17,6 +17,7 @@ struct MusicNowPlayingScreen: View {
     @State private var showsChannels = false
     @State private var showsSongInfo = false
     @State private var showsSkip = false
+    @State private var mvPlayback: MusicMVPlayback?
     /// The artist or album page a tap on the artist name, or the menu's album, opens over this screen.
     @State private var page: MusicPagePick?
     @Namespace private var cover
@@ -80,6 +81,7 @@ struct MusicNowPlayingScreen: View {
         }
         #endif
         .sheet(isPresented: $showsChannels) { MusicChannelsView() }
+        .fullScreenCover(item: $mvPlayback) { MusicMVCover(playback: $0) }
         .sheet(isPresented: $showsSongInfo) { MusicSongInfoView() }
         .sheet(item: $page) { MusicPageSheet(pick: $0).preferredColorScheme(.dark) }
         .sheet(isPresented: $showsSkip) { EpisodeSkipSettingsView(session: music, book: true).preferredColorScheme(.dark) }
@@ -260,6 +262,14 @@ struct MusicNowPlayingScreen: View {
             Spacer()
             playMode(music)
             Spacer()
+            // Only for a song whose music video was found.
+            if music.mv != nil {
+                Button { Task { mvPlayback = await MusicMVPlayback.start(music) } } label: {
+                    Image(systemName: "play.tv").font(.body.weight(.semibold)).foregroundStyle(.secondary).frame(width: 40, height: 40)
+                }
+                .buttonStyle(.plain).accessibilityLabel(L10n.text("Music Video"))
+                Spacer()
+            }
             MusicRoutePicker().frame(width: 40, height: 40)
             Spacer()
             toggle(.queue, symbol: "list.bullet", label: "Up Next")

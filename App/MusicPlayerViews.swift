@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 import TVCore
 import UniformTypeIdentifiers
@@ -1110,3 +1111,63 @@ struct MusicExtensionsSection: View {
     }
 }
 #endif
+
+
+// MARK: - Music video (#T504)
+
+/// A music video ready to play over Now Playing.
+struct MusicMVPlayback: Identifiable {
+    let id = UUID()
+    let url: URL
+    let headers: [String: String]
+
+    /// Resolves the song's video and pauses the music for it; nil when the address could not be had.
+    @MainActor static func start(_ music: MusicPlaybackSession) async -> MusicMVPlayback? {
+        guard let stream = await music.mvStream() else { return nil }
+        music.willPlayMV()
+        return MusicMVPlayback(url: stream.url, headers: stream.headers)
+    }
+}
+
+/// The video full screen. Leaving it, by the close button or the remote's Menu button, puts the music back.
+struct MusicMVCover: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let playback: MusicMVPlayback
+
+    var body: some View {
+        MusicMVPlayerController(playback: playback)
+            .ignoresSafeArea()
+            .background(Color.black.ignoresSafeArea())
+            #if os(iOS)
+            .overlay(alignment: .topLeading) {
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark").font(.body.weight(.bold)).foregroundStyle(.white)
+                        .frame(width: 40, height: 40).background(.black.opacity(0.5), in: Circle())
+                }
+                .padding(16).accessibilityLabel(L10n.text("Close"))
+            }
+            #endif
+            .onDisappear { store.music.didEndMV() }
+    }
+}
+
+private struct MusicMVPlayerController: UIViewControllerRepresentable {
+    let playback: MusicMVPlayback
+
+    func makeUIViewController(context: Context) -> AVPlayerViewController {
+        let options: [String: Any]? = playback.headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": playback.headers]
+        let player = AVPlayer(playerItem: AVPlayerItem(asset: AVURLAsset(url: playback.url, options: options)))
+        let controller = AVPlayerViewController()
+        controller.player = player
+        player.play()
+        return controller
+    }
+
+    func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
+
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
+        controller.player?.pause()
+        controller.player = nil
+    }
+}

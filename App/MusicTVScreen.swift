@@ -16,15 +16,17 @@ struct MusicPlayerScreen: View {
     @State private var page: MusicPagePick?
     /// The queue panel on the left, opened by Left while the bar is hidden.
     @State private var queueOpen = false
+    @State private var mvPlayback: MusicMVPlayback?
 
     var body: some View {
         let music = store.music
         // Read here so the transport bar is rebuilt whenever what it lists changes.
         let revision = [String(music.queue?.index ?? -1), String(music.queue?.tracks.count ?? 0), String(music.attempts.count),
-                        music.selection?.candidate.id ?? "", String(music.lyrics != nil), String(music.lyricsOffset), String(showsLyrics)]
+                        music.selection?.candidate.id ?? "", String(music.lyrics != nil), String(music.lyricsOffset), String(showsLyrics), String(music.mv != nil)]
             .joined(separator: "|")
         ZStack {
             MusicNativePlayer(store: store, showsLyrics: $showsLyrics, revision: revision, openPage: { page = $0 },
+                              openMV: { Task { mvPlayback = await MusicMVPlayback.start(music) } },
                               queueOpen: queueOpen, openQueue: { if (music.queue?.tracks.count ?? 0) > 1 { queueOpen = true } })
                 .ignoresSafeArea()
             if queueOpen {
@@ -33,6 +35,7 @@ struct MusicPlayerScreen: View {
             }
         }
             .fullScreenCover(item: $page) { MusicPageSheet(pick: $0) }
+            .fullScreenCover(item: $mvPlayback) { MusicMVCover(playback: $0) }
             .onChange(of: music.track == nil) { _, gone in if gone { dismiss() } }
     }
 }
@@ -93,6 +96,7 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
     @Binding var showsLyrics: Bool
     let revision: String
     let openPage: (MusicPagePick) -> Void
+    let openMV: () -> Void
     /// The queue panel is open: AVKit's controls give way to it, as the video player's do to its lists.
     let queueOpen: Bool
     let openQueue: () -> Void
@@ -293,6 +297,10 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
                 items.append(UIMenu(title: first, image: Self.micWithChevron(), children: artistActions))
             } else {
                 items.append(contentsOf: artistActions)
+            }
+            // Beside the artist: the song's music video, only when one was found.
+            if music.mv != nil {
+                items.append(UIAction(title: L10n.text("Music Video"), image: UIImage(systemName: "play.tv")) { _ in openMV() })
             }
             if let album = track.album, !album.isEmpty {
                 items.append(UIAction(title: album, image: UIImage(systemName: "square.stack")) { _ in openPage(.album(title: album, artist: track.artists.first)) })
