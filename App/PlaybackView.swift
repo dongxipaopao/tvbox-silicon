@@ -1937,7 +1937,7 @@ extension PlaybackSession {
         var matroska = false
         /// Every byte passes through the plugin runtime.
         var pluginProxy = false
-        #if os(macOS)
+        #if os(macOS) || os(tvOS)
         var adapter: HLSProxy?
         #endif
     }
@@ -2118,7 +2118,7 @@ extension PlaybackSession {
     /// The local HLS adapter, or repackager, of a stream that won't play after all.
     fileprivate static func stopAdapter(_ prepared: Prepared) {
         Remux.stop(prepared.url)
-        #if os(macOS)
+        #if os(macOS) || os(tvOS)
         if let adapter = prepared.adapter { Task { await adapter.stop() } }
         #endif
     }
@@ -2232,7 +2232,7 @@ extension PlaybackSession {
         // Let go of the finished episode's stream; the queued one's becomes the session's.
         if let url = playing?.url { CENCStreams.stop(url) }
         if let automatic { CloudStreams.stop(automatic); Remux.stop(automatic) }
-        #if os(macOS)
+        #if os(macOS) || os(tvOS)
         if let proxy { Task { await proxy.stop() } }
         proxy = upcoming.prepared.adapter
         #endif
