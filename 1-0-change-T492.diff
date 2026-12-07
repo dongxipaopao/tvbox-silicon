@@ -1,0 +1,114 @@
+diff --git a/App/PlayerEpisodes.swift b/App/PlayerEpisodes.swift
+index 0902809b..386878f7 100644
+--- a/App/PlayerEpisodes.swift
++++ b/App/PlayerEpisodes.swift
+@@ -104,7 +104,7 @@ struct PlayerEpisodesSheet: View {
+     private func content(_ catalog: PlaybackCatalog) -> some View {
+         let episodes = catalog.video.episodes
+         var seen = Set<String>()
+-        let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }
++        let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }.filter { store.offers(line: $0, of: catalog.video.id) || $0 == playing.historyContext?.episode(in: episodes)?.flag }
+         let current = playing.historyContext?.episode(in: episodes)
+         let flag = selectedFlag.flatMap { flags.contains($0) ? $0 : nil } ?? current?.flag ?? flags.first ?? ""
+         let items = episodes.filter { $0.flag == flag }
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index 032209e1..3d9d8f07 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -324,7 +324,7 @@ struct PlaybackView: View {
+         guard let catalog = store.catalog(for: channel), catalog.video.episodes.count > 1 else { return nil }
+         let episodes = catalog.video.episodes
+         var seen = Set<String>()
+-        let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }
++        let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }.filter { store.offers(line: $0, of: catalog.video.id) }
+         let store = store, channel = channel
+         return EpisodeChoices(
+             key: "\(catalog.video.id):\(episodes.count)",
+diff --git a/App/Store.swift b/App/Store.swift
+index 69201588..806f5399 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -419,6 +419,10 @@ import TVCore
+     var episodeError: String?
+     /// The line (线路) the failed episode was on: its error shows only while that line is the one shown (T492).
+     var episodeErrorFlag: String?
++    /// Lines a source refused for want of a drive sign-in, as "video id, line": hidden from the player's line lists
++    /// so a line that can't play without a sign-in isn't offered (T492).
++    var signInLines: Set<String> = []
++    func offers(line flag: String, of video: String) -> Bool { !signInLines.contains(video + "\u{0}" + flag) }
+     func episodeError(on flag: String) -> String? { episodeError.flatMap { episodeErrorFlag == nil || episodeErrorFlag == flag ? $0 : nil } }
+     var autoPlayNext: Bool {
+         didSet { if persistsChanges { defaults.set(autoPlayNext, forKey: "autoPlayNextEpisode") } }
+@@ -597,7 +601,7 @@ import TVCore
+         playing = nil
+         cancelEpisodeSelection(); cancelResume()
+         nextAheadTask?.task.cancel(); nextAheadTask = nil; nextAhead = nil
+-        playbackCatalog = nil; filesFolder = nil; watchPageScopes = []; episodeError = nil; episodeErrorFlag = nil
++        playbackCatalog = nil; filesFolder = nil; watchPageScopes = []; episodeError = nil; episodeErrorFlag = nil; signInLines = []
+         // The main profile's last changes go up before iCloud stops listening to it.
+         if profile.isMain { cloudSync?.flushPending() }
+         Profiles.shared.select(target)
+@@ -1411,7 +1415,13 @@ import TVCore
+             } catch {
+                 guard !Task.isCancelled, self.episodeRequest == request, self.playing == channel else { return }
+                 Diagnostics.shared.failure("catalog", "episode \(catalog.client.reportContext) flag=\(episode.flag)", error)
+-                self.episodeError = error.localizedDescription; self.episodeErrorFlag = episode.flag
++                var reason = error.localizedDescription
++                // A drive the viewer never signed in to: a plain word and the line out of the list, not the plugin's HTTP 500.
++                if catalog.client.site.isCatPawOpen, let provider = CatPawSignIn.provider(for: reason), provider != "ucToken" {
++                    reason = L10n.text("This line needs a %@ sign-in. Sign in under Cloud Drive Accounts in Settings, or choose another line.", CatPawSignIn.driveName(provider))
++                    self.signInLines.insert(catalog.video.id + "\u{0}" + episode.flag)
++                }
++                self.episodeError = reason; self.episodeErrorFlag = episode.flag
+                 failed?(error.localizedDescription)
+             }
+         }
+diff --git a/App/TVPlayerEpisodes.swift b/App/TVPlayerEpisodes.swift
+index 08db9e75..e853cb02 100644
+--- a/App/TVPlayerEpisodes.swift
++++ b/App/TVPlayerEpisodes.swift
+@@ -38,7 +38,7 @@ struct TVPlayerEpisodesPanel: View {
+     private func content(_ catalog: PlaybackCatalog) -> some View {
+         let episodes = catalog.video.episodes
+         var seen = Set<String>()
+-        let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }
++        let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }.filter { store.offers(line: $0, of: catalog.video.id) }
+         let current = playing.historyContext?.episode(in: episodes)
+         let flag = selectedFlag.flatMap { flags.contains($0) ? $0 : nil } ?? current?.flag ?? flags.first ?? ""
+         let items = episodes.filter { $0.flag == flag }
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 4364039a..be78a72a 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2478,3 +2478,4 @@
+ "Software update, open source licenses" = "Software update, open source licenses";
+ "Show Info Badge at Start" = "Show Info Badge at Start";
+ "The Info Badge appears at the top left for a few seconds when a video starts." = "The Info Badge appears at the top left for a few seconds when a video starts.";
++"This line needs a %@ sign-in. Sign in under Cloud Drive Accounts in Settings, or choose another line." = "This line needs a %@ sign-in. Sign in under Cloud Drive Accounts in Settings, or choose another line.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 02b3b53a..5c1a46de 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2585,3 +2585,4 @@
+ "Software update, open source licenses" = "ソフトウェアアップデート、オープンソースライセンス";
+ "Show Info Badge at Start" = "再生開始時に情報バッジを表示";
+ "The Info Badge appears at the top left for a few seconds when a video starts." = "再生開始後、数秒間だけ左上に情報バッジを表示します。";
++"This line needs a %@ sign-in. Sign in under Cloud Drive Accounts in Settings, or choose another line." = "この回線には%@のサインインが必要です。設定のクラウドドライブアカウントでサインインするか、別の回線を選んでください。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index cf079614..d3005f4c 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2479,3 +2479,4 @@
+ "Software update, open source licenses" = "软件更新、开源许可";
+ "Show Info Badge at Start" = "起播时显示参数徽章";
+ "The Info Badge appears at the top left for a few seconds when a video starts." = "起播后参数徽章会在左上角显示几秒。";
++"This line needs a %@ sign-in. Sign in under Cloud Drive Accounts in Settings, or choose another line." = "这条线路需要先登录%@。请到设置里的网盘账号登录，或换一条线路。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 451f2de0..43338bd2 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2474,3 +2474,4 @@
+ "Software update, open source licenses" = "軟體更新、開源授權";
+ "Show Info Badge at Start" = "起播時顯示參數徽章";
+ "The Info Badge appears at the top left for a few seconds when a video starts." = "起播後參數徽章會在左上角顯示幾秒。";
++"This line needs a %@ sign-in. Sign in under Cloud Drive Accounts in Settings, or choose another line." = "這條線路需要先登入%@。請到設定裡的網盤帳號登入，或換一條線路。";
