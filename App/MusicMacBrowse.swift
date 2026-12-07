@@ -251,6 +251,9 @@ struct MusicBrowseShelves: View {
                     MusicCollectionTile(collection: collection, size: side, firstFocusIn: first ? focusScope : nil, pageFocus: pageFocus)
                 }
                 .padding(.horizontal, MusicBrowseMetrics.inset)
+                // The shelves' rows keep 24 pt above and below their covers for the focus lift; the wall had none, so the
+                // lifted cover covered the heading and the row above (T504).
+                .padding(.vertical, 24)
                 .focusSection()
             }
             #else
