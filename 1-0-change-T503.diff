@@ -1,0 +1,36 @@
+diff --git a/App/MusicMacBrowse.swift b/App/MusicMacBrowse.swift
+index 4d0d2215..646244cd 100644
+--- a/App/MusicMacBrowse.swift
++++ b/App/MusicMacBrowse.swift
+@@ -246,7 +246,7 @@ struct MusicBrowseShelves: View {
+             #if os(tvOS)
+             VStack(alignment: .leading, spacing: 0) {
+                 WatchNowTVHeading(title: L10n.text("Extension Playlists"), gutter: MusicBrowseMetrics.inset)
+-                MusicImmersiveGrid(items: items, minimum: WatchNowTVCover.musicSide, spacing: DiscoverLayout.spacing, rowSpacing: 30, fixedColumns: 5) { index, collection, side in
++                MusicImmersiveGrid(items: items, minimum: WatchNowTVCover.musicSide, spacing: DiscoverLayout.spacing, rowSpacing: 30, fixedColumns: nil, exactSide: true) { index, collection, side in
+                     let first = index == 0 && shown.isEmpty && importedPlaylists.isEmpty
+                     MusicCollectionTile(collection: collection, size: side, firstFocusIn: first ? focusScope : nil, pageFocus: pageFocus)
+                 }
+@@ -768,16 +768,19 @@ private struct MusicImmersiveGrid<Tile: View>: View {
+     let spacing: CGFloat
+     let rowSpacing: CGFloat
+     let fixedColumns: Int?
++    /// Apple TV: every cover is exactly `minimum` wide, as on the shelves above, and as many fit a line as the width allows
++    /// (the wall's covers had grown to fill five columns, much larger than the shelves' (T503)).
++    var exactSide = false
+     @ViewBuilder let tile: (Int, MusicCollection, CGFloat) -> Tile
+     @State private var width: CGFloat = 0
+ 
+     private var count: Int { fixedColumns ?? max(1, Int((width + spacing) / (minimum + spacing))) }
+-    private var side: CGFloat { max(40, floor((width - spacing * CGFloat(count - 1)) / CGFloat(count))) }
++    private var side: CGFloat { exactSide ? minimum : max(40, floor((width - spacing * CGFloat(count - 1)) / CGFloat(count))) }
+ 
+     var body: some View {
+-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: count), alignment: .center, spacing: rowSpacing) {
++        LazyVGrid(columns: Array(repeating: exactSide ? GridItem(.fixed(minimum), spacing: spacing, alignment: .top) : GridItem(.flexible(), spacing: spacing, alignment: .top), count: count), alignment: exactSide ? .leading : .center, spacing: rowSpacing) {
+             ForEach(Array(items.enumerated()), id: \.element.id) { index, collection in
+-                tile(index, collection, side).frame(maxWidth: .infinity, alignment: .top)
++                tile(index, collection, side).frame(maxWidth: exactSide ? nil : .infinity, alignment: .top)
+             }
+         }
+         .frame(maxWidth: .infinity)
