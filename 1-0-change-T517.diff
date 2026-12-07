@@ -1,0 +1,29 @@
+diff --git a/App/VideoEnhancement.swift b/App/VideoEnhancement.swift
+index b677a928..4fcdfecd 100644
+--- a/App/VideoEnhancement.swift
++++ b/App/VideoEnhancement.swift
+@@ -118,6 +118,9 @@ private protocol EnhancementEngine: AnyObject, Sendable {
+         let tracks = try await asset.loadTracks(withMediaType: .video)
+         for track in tracks {
+             for format in try await track.load(.formatDescriptions) {
++                // Dolby Vision entries (dvh1, dvhe) are HDR whatever transfer they name: profile 5 has no HDR10 picture
++                // at all, and its frames drawn as plain video come out green.
++                if CMFormatDescriptionGetMediaSubType(format) == kCMVideoCodecType_DolbyVisionHEVC { return true }
+                 let transfer = CMFormatDescriptionGetExtension(format, extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
+                 if transfer == kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String
+                     || transfer == kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String { return true }
+@@ -184,7 +187,13 @@ private protocol EnhancementEngine: AnyObject, Sendable {
+             sourceHDR = nil
+             if let inspectedItem {
+                 inspectingHDR = Task { [weak self] in
+-                    let hdr = try? await Self.containsHDRVideo(inspectedItem.asset)
++                    var hdr = try? await Self.containsHDRVideo(inspectedItem.asset)
++                    // A file played through the repackager: its plan says what the picture is, and an HLS asset often
++                    // shows no format description yet. Dolby Vision (profiles 5, 7 as 8.1, 8) or any HDR plan is HDR.
++                    if hdr != true, let url = (inspectedItem.asset as? AVURLAsset)?.url,
++                       Remux.hdrPicture(url) != nil || Remux.isDolbyVision(url) || Remux.droppedDolbyVision(url) != nil {
++                        hdr = true
++                    }
+                     guard !Task.isCancelled, let self, self.inspectedItem === inspectedItem else { return }
+                     self.sourceHDR = hdr
+                     self.refresh()
