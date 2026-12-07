@@ -267,8 +267,15 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
         }
         // The song's artist and album: each opens its page over the player.
         if let track = music.track {
-            for artist in track.artists where !artist.isEmpty {
-                items.append(UIAction(title: artist, image: UIImage(systemName: "music.mic")) { _ in openPage(.artist(artist)) })
+            // Several singers: one entry with the first name that opens a submenu of them all, not a line each (T489).
+            let artists = track.artists.filter { !$0.isEmpty }
+            let artistActions: [UIMenuElement] = artists.map { artist in
+                UIAction(title: artist, image: UIImage(systemName: "music.mic")) { _ in openPage(.artist(artist)) }
+            }
+            if artists.count > 1, let first = artists.first {
+                items.append(UIMenu(title: first, image: UIImage(systemName: "music.mic"), children: artistActions))
+            } else {
+                items.append(contentsOf: artistActions)
             }
             if let album = track.album, !album.isEmpty {
                 items.append(UIAction(title: album, image: UIImage(systemName: "square.stack")) { _ in openPage(.album(title: album, artist: track.artists.first)) })

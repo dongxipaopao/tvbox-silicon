@@ -136,7 +136,16 @@ struct MusicNowPlayingScreen: View {
             Menu {
                 if let track = music.track {
                     // The song's artist and album, each opening its page (the artist's songs and albums; the album's songs).
-                    ForEach(track.artists.filter { !$0.isEmpty }, id: \.self) { artist in
+                    // One artist: a plain item. Several: one line with the first name that opens a submenu of them all,
+                    // so six singers do not stretch the menu six lines (T489).
+                    let artists = track.artists.filter { !$0.isEmpty }
+                    if artists.count > 1, let first = artists.first {
+                        Menu {
+                            ForEach(artists, id: \.self) { artist in
+                                Button { page = .artist(artist) } label: { Label(artist, systemImage: "music.mic") }
+                            }
+                        } label: { Label(first, systemImage: "music.mic") }
+                    } else if let artist = artists.first {
                         Button { page = .artist(artist) } label: { Label(artist, systemImage: "music.mic") }
                     }
                     if let album = track.album, !album.isEmpty {
