@@ -34,6 +34,11 @@ import UniformTypeIdentifiers
 
     private(set) var entries: [Entry] = []
     private(set) var selected: String?
+    /// Whether a downloaded subtitle the viewer chose outranks the video's own: automatic track picks never put it away.
+    static let priorityKey = "externalSubtitlePriority"
+    static var priority: Bool { UserDefaults.standard.object(forKey: priorityKey) as? Bool ?? true }
+    /// The viewer chose the file that is showing (not an automatic pick).
+    private(set) var pinned = false
     private(set) var timing = SubtitleTiming()
     /// A file or address the viewer added that couldn't be read, for an alert.
     var importFailure: String?
@@ -183,6 +188,7 @@ import UniformTypeIdentifiers
         searching?.cancel(); searching = nil
         hashing?.cancel(); hashing = nil; fileHash = nil; hashTarget = nil; video = nil
         online = SubtitleSearchProgress(); onlineState = .idle; sources = []
+        pinned = false
         if selected != nil { selected = nil; show() }
     }
 
@@ -196,6 +202,7 @@ import UniformTypeIdentifiers
 
     private func choose(_ id: String?) {
         automatic = false
+        pinned = id != nil
         guard id != selected else { return }
         selected = id
         if id != nil { Task { await self.nativeOff() } }
@@ -206,8 +213,21 @@ import UniformTypeIdentifiers
     func nativeChosen() {
         automatic = false
         guard selected != nil else { return }
-        selected = nil
+        selected = nil; pinned = false
         show()
+    }
+
+    /// The system picked one of the video's own tracks by itself (language preference, a reloaded item). A file the
+    /// viewer chose stays on, and the track steps aside; the viewer's own pick in the menu arrives as `nativeChosen`
+    /// and wins, so the answer waits a moment for it.
+    func nativePickedAutomatically() {
+        guard pinned, Self.priority, selected != nil else { nativeChosen(); return }
+        let active = generation
+        Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let self, self.generation == active, self.pinned, self.selected != nil else { return }
+            await self.nativeOff()
+        }
     }
 
     func retry(_ id: String) {

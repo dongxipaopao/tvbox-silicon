@@ -12,6 +12,7 @@ struct SubtitleSourcesView: View {
     @State private var adding = false
     @State private var failure: String?
     @AppStorage(SubtitleSearchPolicy.timeLimitKey) private var timeLimit = SubtitleSearchPolicy.defaultTimeLimit
+    @AppStorage(ExternalSubtitles.priorityKey) private var downloadedFirst = true
 
     var body: some View {
         page
@@ -25,6 +26,9 @@ struct SubtitleSourcesView: View {
                 ForEach(items) { item in
                     TVSettingsLink(title: item.name, value: status(item), warning: item.enabled && missingKey(item)) { SubtitleSourcePage(item: item) }
                 }
+            }
+            TVSettingsSection(footer: Self.priorityNote) {
+                TVSettingsToggle(title: L10n.text("Downloaded Subtitles First"), isOn: $downloadedFirst)
             }
             TVSettingsSection(footer: Self.timeLimitNote) {
                 TVSettingsAction(title: L10n.text("Search Time Limit"), value: Self.seconds(timeLimit)) {
@@ -55,6 +59,11 @@ struct SubtitleSourcesView: View {
                 }
             } footer: {
                 Text(Self.note)
+            }
+            Section {
+                Toggle(L10n.text("Downloaded Subtitles First"), isOn: $downloadedFirst)
+            } footer: {
+                Text(Self.priorityNote)
             }
             Section {
                 Picker(L10n.text("Search Time Limit"), selection: $timeLimit) {
@@ -89,6 +98,7 @@ struct SubtitleSourcesView: View {
     }
 
     static let note = L10n.text("Search Online in the player's subtitle menu asks the sources that are on. Most need a free key from their site.")
+    static let priorityNote = L10n.text("Once you choose a downloaded subtitle, the video's own subtitles and automatic track picks never switch it off or show over it. Only turning it off yourself, or choosing a built-in track in the player menu, does.")
     static let timeLimitNote = L10n.text("How long Search Online waits for the sources. Results show as each source answers, so a longer limit only waits longer for slow ones.")
     static func seconds(_ value: Double) -> String { L10n.text("%@ seconds", String(Int(value))) }
     static let addNote = L10n.text("A source script reaches only the sites it lists, and can't read your files or other sources' keys.")

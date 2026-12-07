@@ -1938,6 +1938,8 @@
 "Channel List" = "频道列表";
 "Line %@" = "线路 %@";
 "Line %@ didn't play. Trying line %@." = "线路 %1$@ 无法播放，正在尝试线路 %2$@。";
+"Downloaded Subtitles First" = "下载字幕优先";
+"Once you choose a downloaded subtitle, the video's own subtitles and automatic track picks never switch it off or show over it. Only turning it off yourself, or choosing a built-in track in the player menu, does." = "选中下载的字幕后，视频自带字幕和自动选轨都不会把它关掉，也不会叠在它上面。只有你自己关闭，或在播放菜单里选内置字幕才会切换。";
 "Search Time Limit" = "搜索时限";
 "%@ seconds" = "%@ 秒";
 "How long Search Online waits for the sources. Results show as each source answers, so a longer limit only waits longer for slow ones." = "在线搜索等待各字幕来源的时长。每个来源一有结果就会显示，所以时限加长只是多等慢的来源。";

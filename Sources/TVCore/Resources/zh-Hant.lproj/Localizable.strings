@@ -1938,6 +1938,8 @@
 "Channel List" = "頻道列表";
 "Line %@" = "線路 %@";
 "Line %@ didn't play. Trying line %@." = "線路 %1$@ 無法播放，正在嘗試線路 %2$@。";
+"Downloaded Subtitles First" = "下載字幕優先";
+"Once you choose a downloaded subtitle, the video's own subtitles and automatic track picks never switch it off or show over it. Only turning it off yourself, or choosing a built-in track in the player menu, does." = "選中下載的字幕後，影片自帶字幕和自動選軌都不會把它關掉，也不會疊在它上面。只有你自己關閉，或在播放選單裡選內建字幕才會切換。";
 "Search Time Limit" = "搜尋時限";
 "%@ seconds" = "%@ 秒";
 "How long Search Online waits for the sources. Results show as each source answers, so a longer limit only waits longer for slow ones." = "線上搜尋等待各字幕來源的時間。每個來源一有結果就會顯示，所以時限加長只是多等較慢的來源。";

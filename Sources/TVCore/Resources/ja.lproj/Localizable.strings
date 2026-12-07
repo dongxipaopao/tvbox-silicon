@@ -1938,6 +1938,8 @@
 "Channel List" = "チャンネル一覧";
 "Line %@" = "ライン %@";
 "Line %@ didn't play. Trying line %@." = "ライン %1$@ を再生できません。ライン %2$@ を試しています。";
+"Downloaded Subtitles First" = "ダウンロード字幕を優先";
+"Once you choose a downloaded subtitle, the video's own subtitles and automatic track picks never switch it off or show over it. Only turning it off yourself, or choosing a built-in track in the player menu, does." = "ダウンロードした字幕を選ぶと、動画内蔵の字幕や自動のトラック選択で切り替わったり重なったりしません。自分でオフにするか、プレーヤーのメニューで内蔵トラックを選んだ時だけ切り替わります。";
 "Search Time Limit" = "検索の制限時間";
 "%@ seconds" = "%@ 秒";
 "How long Search Online waits for the sources. Results show as each source answers, so a longer limit only waits longer for slow ones." = "オンライン検索が各ソースを待つ時間です。結果はソースが応答するたびに表示されるため、長くしても遅いソースを長く待つだけです。";

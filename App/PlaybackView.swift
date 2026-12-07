@@ -836,7 +836,7 @@ import IOKit.pwr_mgt
         externalSubtitles.player = player
         externalSubtitles.changed = { [weak self] in self?.followSubtitleDelay() }
         externalSubtitles.fileChosen = { [weak self] in self?.subtitleChoice = nil }
-        subtitles.nativeChosen = { [weak self] in self?.externalSubtitles.nativeChosen() }
+        subtitles.nativeChosen = { [weak self] in self?.externalSubtitles.nativePickedAutomatically() }
         subtitles.clockChanged = { [weak self] in self?.followSubtitleDelay() }
         followSubtitleDelay()
     }
@@ -927,6 +927,9 @@ import IOKit.pwr_mgt
     /// the Audio group's picks come through the same call and are left alone.
     func chooseNativeSubtitle(_ option: AVMediaSelectionOption?, in group: AVMediaSelectionGroup) {
         guard group.options.contains(where: { $0.mediaType == .subtitle || $0.mediaType == .closedCaption }) else { return }
+        // "Off" from AVKit's menu while a downloaded subtitle the viewer chose is up is not a wish to turn it off: AVKit only
+        // knows its own tracks, and reports Off whenever they are off (also after `nativeOff` steps the track aside).
+        if option == nil, externalSubtitles.pinned, ExternalSubtitles.priority { return }
         choseSubtitle(option)
         externalSubtitles.nativeChosen()
     }
@@ -935,7 +938,8 @@ import IOKit.pwr_mgt
     /// Returns whether it found the track there.
     @discardableResult
     private func restoreSubtitleChoice(_ item: AVPlayerItem, channel: Channel) async -> Bool {
-        guard let choice = subtitleChoice, choice.scope == channel.skipScope || choice.language != nil,
+        // A downloaded subtitle the viewer chose outranks the track remembered from an earlier episode.
+        guard !(externalSubtitles.pinned && ExternalSubtitles.priority), let choice = subtitleChoice, choice.scope == channel.skipScope || choice.language != nil,
               let group = try? await item.asset.loadMediaSelectionGroup(for: .legible), subtitleChoice == choice else { return false }
         let options = group.options.filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
         guard let index = choice.index(among: options.map { ($0.displayName, $0.extendedLanguageTag) }, in: channel.skipScope) else { return false }
@@ -1505,7 +1509,7 @@ import IOKit.pwr_mgt
                         // The track picked in the last episode, in place of a subtitle file that came on by itself.
                         guard let self, await self.restoreSubtitleChoice(item, channel: channel),
                               self.generation == activeGeneration, self.item === item else { return }
-                        self.externalSubtitles.nativeChosen()
+                        self.externalSubtitles.nativePickedAutomatically()
                     }
                     self.checkingPicture = Self.repackagable(url)
                     self.restorePositionIfNeeded(item)
