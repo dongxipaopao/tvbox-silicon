@@ -2585,3 +2585,4 @@
 "Software update, open source licenses" = "ソフトウェアアップデート、オープンソースライセンス";
 "Show Info Badge at Start" = "再生開始時に情報バッジを表示";
 "The Info Badge appears at the top left for a few seconds when a video starts." = "再生開始後、数秒間だけ左上に情報バッジを表示します。";
+"This line needs a %@ sign-in. Sign in under Cloud Drive Accounts in Settings, or choose another line." = "この回線には%@のサインインが必要です。設定のクラウドドライブアカウントでサインインするか、別の回線を選んでください。";

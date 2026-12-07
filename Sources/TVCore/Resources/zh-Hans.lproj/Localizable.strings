@@ -2479,3 +2479,4 @@
 "Software update, open source licenses" = "软件更新、开源许可";
 "Show Info Badge at Start" = "起播时显示参数徽章";
 "The Info Badge appears at the top left for a few seconds when a video starts." = "起播后参数徽章会在左上角显示几秒。";
+"This line needs a %@ sign-in. Sign in under Cloud Drive Accounts in Settings, or choose another line." = "这条线路需要先登录%@。请到设置里的网盘账号登录，或换一条线路。";

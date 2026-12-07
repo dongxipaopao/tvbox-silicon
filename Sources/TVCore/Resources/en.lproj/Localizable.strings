@@ -2478,3 +2478,4 @@
 "Software update, open source licenses" = "Software update, open source licenses";
 "Show Info Badge at Start" = "Show Info Badge at Start";
 "The Info Badge appears at the top left for a few seconds when a video starts." = "The Info Badge appears at the top left for a few seconds when a video starts.";
+"This line needs a %@ sign-in. Sign in under Cloud Drive Accounts in Settings, or choose another line." = "This line needs a %@ sign-in. Sign in under Cloud Drive Accounts in Settings, or choose another line.";
