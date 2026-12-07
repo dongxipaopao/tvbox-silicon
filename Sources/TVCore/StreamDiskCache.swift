@@ -101,6 +101,8 @@ final class StreamDiskCache: @unchecked Sendable {
     private var queued = 0
     private let writer = DispatchQueue(label: "xiplayer.streamcache.write", qos: .utility)
     var pending: Int { lock.lock(); defer { lock.unlock() }; return queued }
+    /// Test seam: runs on the writer queue before each queued write, so a test can stand in for a slow disk.
+    var beforeWrite: (@Sendable () -> Void)?
 
     /// Writes on one background queue, and drops a chunk when too many wait (a slow disk must not pile chunks up in
     /// memory); a dropped chunk is read from the network again if the player needs it.
@@ -110,6 +112,7 @@ final class StreamDiskCache: @unchecked Sendable {
         queued += 1
         lock.unlock()
         writer.async { [self] in
+            beforeWrite?()
             write(index, data)
             lock.lock(); queued -= 1; lock.unlock()
         }
