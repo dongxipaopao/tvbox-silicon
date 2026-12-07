@@ -2959,18 +2959,20 @@ struct TVSettingsWideSubpage<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(.system(size: 28, weight: .semibold)).foregroundStyle(.secondary)
-                .padding(.top, 36).padding(.bottom, 8).padding(.leading, 28)
+                .padding(.top, 36).padding(.bottom, 8).padding(.leading, 52)
                 .accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(alignment: .leading, spacing: 48) { content }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .glassRowInsets()
                     .padding(.vertical, 30)
+                    .padding(.horizontal, 24)
             }
-            .scrollClipDisabled()
+            // Clipped at the scroll area's edge (no scrollClipDisabled): rows scrolling up used to be drawn over the
+            // title line above. The side padding leaves room for a focused row's growth (T497).
             .tvFocusSection()
         }
-        .padding(.horizontal, Layout.gutter)
+        .padding(.horizontal, Layout.gutter - 24)
         .screenBackdrop()
         .screenTitle("")
     }
