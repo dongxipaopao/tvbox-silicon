@@ -1803,7 +1803,7 @@ struct DiscoverTVActionStyle: ButtonStyle {
 /// The synopsis "Expand" button: light text on the page; focused, a white capsule with dark text (readable on any backdrop).
 private struct TVExpandStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { Body(configuration: configuration) }
-    private struct Body: View {
+    struct Body: View {
         let configuration: ButtonStyleConfiguration
         @Environment(\.isFocused) private var focused
         var body: some View {

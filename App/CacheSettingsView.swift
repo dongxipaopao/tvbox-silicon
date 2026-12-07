@@ -19,11 +19,19 @@ struct CacheSettingsView: View {
                 Picker(selection: $videoCacheGB) {
                     ForEach(StreamCacheSetting.choices, id: \.self) { Text($0 == 0 ? L10n.text("Off") : "\($0) GB").tag($0) }
                 } label: {
+                    #if os(tvOS)
+                    Label(L10n.text("Max Video Cache"), systemImage: "internaldrive")
+                    #else
                     FormLabel(symbol: "internaldrive", tint: Brand.cyan, title: L10n.text("Max Video Cache"))
+                    #endif
                 }
                 .accessibilityIdentifier("cache.videoReadAhead")
                 Toggle(isOn: $showsCacheBar) {
+                    #if os(tvOS)
+                    Label(L10n.text("Cache Progress Bar"), systemImage: "chart.bar.fill")
+                    #else
                     FormLabel(symbol: "chart.bar.fill", tint: Brand.cyan, title: L10n.text("Cache Progress Bar"))
+                    #endif
                 }
                 .settingsSwitch()
             }
