@@ -417,7 +417,7 @@ struct DiscoverLibraryView: View {
         case .hero:
             if !featured.isEmpty {
                 #if os(tvOS)
-                DiscoverHeroCarousel(items: featured, state: heroState, width: width, tvFocus: $tvFocus).padding(.bottom, -15)
+                DiscoverHeroCarousel(items: featured, state: heroState, width: width, tvFocus: $tvFocus, hasSourceButton: onSwitchSource != nil).padding(.bottom, -15)
                 #else
                 DiscoverHeroCarousel(items: featured, state: heroState, width: width).padding(.bottom, -15)
                 #endif
@@ -937,13 +937,16 @@ private struct DiscoverHeroCarousel: View {
     #endif
     #if os(tvOS)
     var tvFocus: FocusState<DiscoverTVFocus?>.Binding
+    /// Up from the page dots: the source button when there is one (T505).
+    var hasSourceButton = false
     #endif
     var body: some View {
         let height = DiscoverLayout.heroHeight(width)
         let selectedID = state.id ?? items.first?.key
         ZStack(alignment: .bottom) {
             #if os(tvOS)
-            DiscoverTVHeroPager(items: items, details: state.details, selection: Binding(get: { selectedID }, set: { state.id = $0 }), focus: tvFocus)
+            DiscoverTVHeroPager(items: items, details: state.details, selection: Binding(get: { selectedID }, set: { state.id = $0 }), focus: tvFocus,
+                              upTarget: hasSourceButton ? .source : .search)
                 .frame(width: width, height: height)
             #elseif os(iOS)
             DiscoverNativeHeroPager(items: items, details: state.details, dark: state.paint?.isDark ?? true, selection: Binding(get: { selectedID }, set: { state.id = $0 }),

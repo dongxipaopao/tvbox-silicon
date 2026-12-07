@@ -44,6 +44,8 @@ struct DiscoverTVHeroPager: View {
     @Environment(\.openRoute) private var openRoute
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var focus: FocusState<DiscoverTVFocus?>.Binding
+    /// Where Up from the dots goes: the source button when the page has one, else the magnifier (T505).
+    var upTarget: DiscoverTVFocus = .search
     private var focusedPage: Int? {
         if case .page(let index) = focus.wrappedValue { return index }
         return nil
@@ -98,7 +100,7 @@ struct DiscoverTVHeroPager: View {
                         .buttonStyle(DiscoverTVDotStyle())
                         .focused(focus, equals: .page(page))
                         .onMoveCommand { direction in
-                            if direction == .up { focus.wrappedValue = .search }
+                            if direction == .up { focus.wrappedValue = upTarget }
                         }
                         .prefersDefaultFocus(page == index, in: pagesScope)
                         .accessibilityLabel(items[page].name)
