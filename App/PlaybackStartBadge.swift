@@ -18,7 +18,10 @@ struct PlaybackStartBadge: View {
             if showsPlaybackInfo, let badge { card(badge).opacity(shown ? 1 : 0).transition(.opacity) }
         }
         .allowsHitTesting(false)
-        .task(id: channel) { await run() }
+        // Keyed on the video's identity, not the whole channel: the channel value also carries subtitles, skips and the
+        // resume position, which change while a video starts, and every change cancelled this task and began it again
+        // (T479; the logs of 195 plays held no "shown" line).
+        .task(id: channel.id) { await run() }
     }
 
     /// Reads the playing item until its size, bitrate and sound are known (or a few seconds pass once the size is), shows
