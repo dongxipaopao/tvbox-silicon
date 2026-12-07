@@ -195,7 +195,7 @@ private struct WatchNowTVHero: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
         .background {
             // No TMDB backdrop: the page is tinted by the title's own cover, blurred, so show that cover itself too.
-            if state.paints[entry.id] != nil, details?.backdrop == nil, let poster = entry.context.poster {
+            if state.paints[entry.id] != nil, details?.backdrop == nil, state.searched[entry.id] == nil, let poster = entry.context.poster {
                 WatchNowTVHeroArt(url: poster, headers: entry.context.posterHeaders ?? [:])
                     .id(entry.id).transition(.opacity)
             }
@@ -586,20 +586,24 @@ struct WatchNowTVCategoryRail: View {
     var scrollY: CGFloat = 0
     var paints: [String: DiscoverPaint] = [:]
     var details: [String: TMDBMatch.Details] = [:]
+    /// A TMDB backdrop found by searching the title and year, for titles with no match kept on this device (T509).
+    var searched: [String: URL] = [:]
     var paint: DiscoverPaint? { selected.flatMap { paints[$0] } }
 
     /// Artwork for each title, two at a time, the shown one first: on Apple TV the TMDB backdrop this device already has
-    /// for it (from its page), else its own poster, blurred; on iPhone the TMDB cover, else its own. Never a new TMDB lookup.
+    /// for it (from its page), else one found by a TMDB search for its name and year, else its own poster, blurred; on
+    /// iPhone the TMDB cover, else its own.
     func load(_ entries: [PlaybackHistoryEntry]) async {
         if selected == nil || !entries.contains(where: { $0.id == selected }) { selected = entries.first?.id }
         let missing = entries.filter { paints[$0.id] == nil }
-        await withTaskGroup(of: (String, TMDBMatch.Details?, DiscoverPaint?).self) { group in
+        await withTaskGroup(of: (String, TMDBMatch.Details?, URL?, DiscoverPaint?).self) { group in
             var remaining = missing.makeIterator()
             func enqueue(_ entry: PlaybackHistoryEntry) {
                 group.addTask {
                     let details = await Self.knownDetails(entry.context)
                     #if os(tvOS)
-                    let paint: DiscoverPaint? = if let backdrop = details?.backdrop {
+                    let found = details == nil ? await Self.searchedBackdrop(entry.context) : nil
+                    let paint: DiscoverPaint? = if let backdrop = details?.backdrop ?? found {
                         await DiscoverPainter.shared.paint(backdrop)
                     } else if let poster = entry.context.poster {
                         await DiscoverPainter.shared.paint(poster, headers: entry.context.posterHeaders ?? [:], soft: true)
@@ -612,17 +616,41 @@ struct WatchNowTVCategoryRail: View {
                         await DiscoverPainter.shared.paint(poster, headers: entry.context.posterHeaders ?? [:])
                     } else { nil }
                     #endif
-                    return (entry.id, details, paint)
+                    #if os(tvOS)
+                    return (entry.id, details, found, paint)
+                    #else
+                    return (entry.id, details, nil, paint)
+                    #endif
                 }
             }
             for _ in 0..<2 { if let entry = remaining.next() { enqueue(entry) } }
-            for await (id, details, paint) in group {
+            for await (id, details, found, paint) in group {
                 guard !Task.isCancelled else { group.cancelAll(); break }
                 if let details { self.details[id] = details }
+                if let found { searched[id] = found }
                 if let paint { paints[id] = paint }
                 if let entry = remaining.next() { enqueue(entry) }
             }
         }
+    }
+
+    /// Titles with no match on this device: TMDB's search for the name, taking its backdrop only when a result has the
+    /// same name and the same year (a title with no year needs exactly one such result). Anything less sure gives nothing,
+    /// and the hero falls back to the title's own cover. A title the viewer said is not on TMDB is never searched.
+    nonisolated static func searchedBackdrop(_ context: PlaybackHistoryContext) async -> URL? {
+        guard TMDBMatch.enabled else { return nil }
+        let key = TMDBMatchStore.key(source: context.sourceKey, video: context.videoID)
+        if case .some(.none) = await TMDBMatchStore.shared.choice(for: key) { return nil }
+        func plain(_ text: String) -> String {
+            String(text.folding(options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive], locale: nil).unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) })
+        }
+        let name = plain(context.videoName)
+        guard name.count >= 2, let results = try? await TMDBMatch.search(context.videoName) else { return nil }
+        let same = results.filter { plain($0.name) == name || ($0.originalName.map(plain) ?? "") == name }
+        let year = context.year.flatMap { Int($0.prefix(4)) }
+        let sure = year.map { wanted in same.filter { $0.year == wanted } } ?? (same.count == 1 ? same : [])
+        guard let first = sure.first(where: { $0.backdrop != nil }), sure.count == 1 || sure.dropFirst().allSatisfy({ $0.backdrop == nil || $0.id == first.id }) else { return nil }
+        return first.backdrop
     }
 
     /// The details the title's page found: the work the viewer chose for it, else a match kept on this device.
