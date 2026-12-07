@@ -1,0 +1,37 @@
+diff --git a/App/PlaybackStartBadge.swift b/App/PlaybackStartBadge.swift
+index 552e0803..4aab4e12 100644
+--- a/App/PlaybackStartBadge.swift
++++ b/App/PlaybackStartBadge.swift
+@@ -15,6 +15,13 @@ struct PlaybackStartBadge: View {
+     /// Settings > Show Info Badge at Start (T479): on, it comes at the start of every video; off, never. Its own switch,
+     /// apart from Show Video Info, which rules the panel with the controls.
+     @AppStorage(StartBadgeSetting.key) private var showsPlaybackInfo = true
++    #if os(iOS)
++    @Environment(\.verticalSizeClass) private var verticalSizeClass
++    /// iPhone landscape (T487): the card sits the same distance from the left and top edges, outside the side safe area.
++    private var landscape: Bool { verticalSizeClass == .compact }
++    #else
++    private var landscape: Bool { false }
++    #endif
+ 
+     var body: some View {
+         // A zero-size clear view keeps the stack from being empty: modifiers on a Group with no child (the badge is nil until
+@@ -25,6 +32,9 @@ struct PlaybackStartBadge: View {
+             if showsPlaybackInfo, let badge { card(badge).opacity(shown ? 1 : 0).transition(.opacity) }
+         }
+         .allowsHitTesting(false)
++        #if os(iOS)
++        .ignoresSafeArea(.container, edges: landscape ? [.leading, .top] : [])
++        #endif
+         // Keyed on the video's identity, not the whole channel: the channel value also carries subtitles, skips and the
+         // resume position, which change while a video starts, and every change cancelled this task and began it again
+         // (T479; the logs of 195 plays held no "shown" line).
+@@ -91,7 +101,7 @@ struct PlaybackStartBadge: View {
+         .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous))
+         .modifier(ClearGlass(shape: RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)))
+         .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
+-        .padding(.leading, Metrics.outerX).padding(.top, Metrics.outerY)
++        .padding(.leading, landscape ? 20 : Metrics.outerX).padding(.top, landscape ? 20 : Metrics.outerY)
+         .accessibilityElement(children: .ignore)
+         .accessibilityLabel([badge.resolution, badge.range, badge.detail, badge.audio, badge.channels].compactMap { $0 }.joined(separator: " "))
+         .accessibilityIdentifier("player.startBadge")
