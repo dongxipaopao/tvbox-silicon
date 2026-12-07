@@ -648,7 +648,7 @@ struct FormSettingsView: View {
         store.sourceGroups(includeHidden: false).first { $0.kind == .hidden }?.sites.count ?? 0
     }
     private var version: String? {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap { $0.isEmpty ? nil : L10n.text("Version %@", $0) }
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap { $0.isEmpty ? nil : L10n.text("Version %@", updates.displayVersion) }
     }
 
     var body: some View {
@@ -2744,8 +2744,9 @@ struct TVSettingsLayout<Hero: View, List: View>: View {
 
 /// The app as the left column of Settings: its icon, name, version and credit.
 private struct TVSettingsHero: View {
+    @Environment(Updates.self) private var updates
     private var version: String? {
-        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap { $0.isEmpty ? nil : L10n.text("Version %@", $0) }
+        (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).flatMap { $0.isEmpty ? nil : L10n.text("Version %@", updates.displayVersion) }
     }
     var body: some View {
         VStack(spacing: 34) {
