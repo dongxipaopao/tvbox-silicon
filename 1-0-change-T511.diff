@@ -1,0 +1,37 @@
+diff --git a/App/CacheSettingsView.swift b/App/CacheSettingsView.swift
+index 0c8af4a5..03573f3d 100644
+--- a/App/CacheSettingsView.swift
++++ b/App/CacheSettingsView.swift
+@@ -19,11 +19,19 @@ struct CacheSettingsView: View {
+                 Picker(selection: $videoCacheGB) {
+                     ForEach(StreamCacheSetting.choices, id: \.self) { Text($0 == 0 ? L10n.text("Off") : "\($0) GB").tag($0) }
+                 } label: {
++                    #if os(tvOS)
++                    Label(L10n.text("Max Video Cache"), systemImage: "internaldrive")
++                    #else
+                     FormLabel(symbol: "internaldrive", tint: Brand.cyan, title: L10n.text("Max Video Cache"))
++                    #endif
+                 }
+                 .accessibilityIdentifier("cache.videoReadAhead")
+                 Toggle(isOn: $showsCacheBar) {
++                    #if os(tvOS)
++                    Label(L10n.text("Cache Progress Bar"), systemImage: "chart.bar.fill")
++                    #else
+                     FormLabel(symbol: "chart.bar.fill", tint: Brand.cyan, title: L10n.text("Cache Progress Bar"))
++                    #endif
+                 }
+                 .settingsSwitch()
+             }
+diff --git a/App/DiscoverDetailView.swift b/App/DiscoverDetailView.swift
+index 124eb025..1d4e4d4d 100644
+--- a/App/DiscoverDetailView.swift
++++ b/App/DiscoverDetailView.swift
+@@ -1803,7 +1803,7 @@ struct DiscoverTVActionStyle: ButtonStyle {
+ /// The synopsis "Expand" button: light text on the page; focused, a white capsule with dark text (readable on any backdrop).
+ private struct TVExpandStyle: ButtonStyle {
+     func makeBody(configuration: Configuration) -> some View { Body(configuration: configuration) }
+-    private struct Body: View {
++    struct Body: View {
+         let configuration: ButtonStyleConfiguration
+         @Environment(\.isFocused) private var focused
+         var body: some View {
