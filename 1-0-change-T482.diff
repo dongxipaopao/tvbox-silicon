@@ -1,0 +1,92 @@
+diff --git a/App/MusicMacBrowse.swift b/App/MusicMacBrowse.swift
+index 3ab351b7..658db335 100644
+--- a/App/MusicMacBrowse.swift
++++ b/App/MusicMacBrowse.swift
+@@ -293,7 +293,9 @@ struct MusicBrowseShelves: View {
+             }
+             ForEach(shown) { section in
+                 VStack(alignment: .leading, spacing: MusicBrowseMetrics.headerSpacing) {
+-                    MusicSectionLink(title: section.title) { MusicCollectionsPage(title: section.title, collections: section.collections) }
++                    MusicSectionLink(title: section.title) {
++                        MusicCollectionsPage(title: section.title, collections: section.collections, columns: section.id == MusicBrowse.moreCharts ? 3 : nil)
++                    }
+                     ScrollStrip(overlayArrows: true, arrowCenter: MusicBrowseMetrics.cover / 2) { tiles(section.collections) }
+                 }
+             }
+@@ -407,6 +409,9 @@ struct MusicPlaylistTile: View {
+ struct MusicCollectionsPage: View {
+     let title: String
+     let collections: [MusicCollection]
++    /// iPhone and iPad: a fixed count of covers to a line, spread evenly across the width (More Charts, T481); nil keeps
++    /// as many as fit.
++    var columns: Int? = nil
+     var body: some View {
+         ScrollView {
+             VStack(alignment: .leading, spacing: 18) {
+@@ -420,11 +425,24 @@ struct MusicCollectionsPage: View {
+                 }
+                 .focusSection()
+                 #else
++                #if os(iOS)
++                if let columns {
++                    MusicImmersiveGrid(items: collections, minimum: MusicBrowseMetrics.cover, spacing: 14, rowSpacing: 20, fixedColumns: columns) { _, collection, side in
++                        MusicCollectionTile(collection: collection, size: side)
++                    }
++                } else {
++                    LazyVGrid(columns: [GridItem(.adaptive(minimum: MusicBrowseMetrics.cover, maximum: MusicBrowseMetrics.cover * 1.35), spacing: 20, alignment: .top)],
++                              alignment: .leading, spacing: 24) {
++                        ForEach(collections) { MusicCollectionTile(collection: $0) }
++                    }
++                }
++                #else
+                 LazyVGrid(columns: [GridItem(.adaptive(minimum: MusicBrowseMetrics.cover, maximum: MusicBrowseMetrics.cover * 1.35), spacing: 20, alignment: .top)],
+                           alignment: .leading, spacing: 24) {
+                     ForEach(collections) { MusicCollectionTile(collection: $0) }
+                 }
+                 #endif
++                #endif
+             }
+             .pageContainer()
+         }
+diff --git a/App/PlaybackStartBadge.swift b/App/PlaybackStartBadge.swift
+index 3e8be62e..552e0803 100644
+--- a/App/PlaybackStartBadge.swift
++++ b/App/PlaybackStartBadge.swift
+@@ -17,7 +17,11 @@ struct PlaybackStartBadge: View {
+     @AppStorage(StartBadgeSetting.key) private var showsPlaybackInfo = true
+ 
+     var body: some View {
+-        Group {
++        // A zero-size clear view keeps the stack from being empty: modifiers on a Group with no child (the badge is nil until
++        // the picture's size is known) are dropped by SwiftUI, so the task below never began (T482; no log held one
++        // "start badge watching" line).
++        ZStack(alignment: .topLeading) {
++            Color.clear.frame(width: 0, height: 0)
+             if showsPlaybackInfo, let badge { card(badge).opacity(shown ? 1 : 0).transition(.opacity) }
+         }
+         .allowsHitTesting(false)
+@@ -86,7 +90,6 @@ struct PlaybackStartBadge: View {
+         // A light dark tint under the clear glass keeps the white text readable on a bright picture.
+         .background(Color.black.opacity(0.22), in: RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous))
+         .modifier(ClearGlass(shape: RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous)))
+-        .overlay(RoundedRectangle(cornerRadius: Metrics.corner, style: .continuous).strokeBorder(.white.opacity(0.3), lineWidth: 1))
+         .shadow(color: .black.opacity(0.2), radius: 8, y: 2)
+         .padding(.leading, Metrics.outerX).padding(.top, Metrics.outerY)
+         .accessibilityElement(children: .ignore)
+diff --git a/App/TVBoxApp.swift b/App/TVBoxApp.swift
+index 59a97e44..0a88178a 100644
+--- a/App/TVBoxApp.swift
++++ b/App/TVBoxApp.swift
+@@ -65,7 +65,11 @@ import TVCore
+                 // tvOS draws plain buttons and section links in the tint, so it keeps the neutral default.
+                 .modifier(ThemeTint())
+                 #endif
+-                .task { Diagnostics.shared.record(.info, "app", "Application scene opened") }
++                .task {
++                    let info = Bundle.main.infoDictionary
++                    let version = (info?["CFBundleShortVersionString"] as? String) ?? "?", build = (info?["CFBundleVersion"] as? String) ?? "?"
++                    Diagnostics.shared.record(.info, "app", "Application scene opened version=\(version) build=\(build)")
++                }
+                 .task { await ErrorReports.shared.start() }
+                 .task {
+                     LXSourceLibrary.shared.ensureBuiltIns()
