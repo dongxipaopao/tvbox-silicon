@@ -1,0 +1,24 @@
+diff --git a/App/BilibiliViews.swift b/App/BilibiliViews.swift
+index 31061aae..dd93c957 100644
+--- a/App/BilibiliViews.swift
++++ b/App/BilibiliViews.swift
+@@ -2272,7 +2272,8 @@ struct BilibiliEntryView: View {
+                     EmptyResults(symbol: "film", title: L10n.text("No Videos"), message: L10n.text("Nothing to show here yet."))
+                 }
+                 LazyVGrid(columns: SiteBrowseView.bilibiliColumns, spacing: Layout.gridRowSpacing) {
+-                    ForEach(Array(videos.enumerated()), id: \.element.id) { index, video in
++                    // By position, not by video ID: the list only grows, and two cards sharing an ID (a feed repeating one) left a blank cell (T510).
++                    ForEach(Array(videos.enumerated()), id: \.offset) { index, video in
+                         Button { Task { await open(video) } } label: { cardLabel(video) }
+                             .cardButton()
+                             .accessibilityIdentifier("bilibili.card.\(index)")
+@@ -2346,7 +2347,8 @@ struct BilibiliEntryView: View {
+         do {
+             let page = try await (category == .subscriptions && creator != nil ? BilibiliHome.creatorBatch(mid: creator!) : BilibiliHome.batch(category))
+             guard mine == token else { return }
+-            videos = page.videos
++            var seen = Set<String>()
++            videos = page.videos.filter { seen.insert($0.id).inserted }
+             #if DEBUG
+             // QA only: `-qaBilibiliPageLimit N` keeps the page's first N cards, so a test reaches the list's end
+             // (and the full-screen feed's next-page fetch) without walking a whole page. Paging stays off while set.
