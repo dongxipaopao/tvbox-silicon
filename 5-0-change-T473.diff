@@ -1,0 +1,430 @@
+diff --git a/App/MusicNowPlayingScreen.swift b/App/MusicNowPlayingScreen.swift
+index 716eb6e3..6ca85e25 100644
+--- a/App/MusicNowPlayingScreen.swift
++++ b/App/MusicNowPlayingScreen.swift
+@@ -15,6 +15,7 @@ struct MusicNowPlayingScreen: View {
+     @State private var panel: Panel?
+     @State private var tint = Color(white: 0.24)
+     @State private var showsChannels = false
++    @State private var showsSongInfo = false
+     @State private var showsSkip = false
+     /// The artist or album page a tap on the artist name, or the menu's album, opens over this screen.
+     @State private var page: MusicPagePick?
+@@ -79,6 +80,7 @@ struct MusicNowPlayingScreen: View {
+         }
+         #endif
+         .sheet(isPresented: $showsChannels) { MusicChannelsView() }
++        .sheet(isPresented: $showsSongInfo) { MusicSongInfoView() }
+         .sheet(item: $page) { MusicPageSheet(pick: $0).preferredColorScheme(.dark) }
+         .sheet(isPresented: $showsSkip) { EpisodeSkipSettingsView(session: music, book: true).preferredColorScheme(.dark) }
+     }
+@@ -150,6 +152,10 @@ struct MusicNowPlayingScreen: View {
+                 // A book's intro and outro, for all its chapters (#1486); never a song's.
+                 if music.canSkip { SkipTimesMenuButton(session: music) { showsSkip = true } }
+                 SleepTimerMenu(item: music.sleepItem)
++                // The song's audio specs and where it plays from, at the bottom of the menu as Yingxia shows it (T473).
++                if music.track != nil {
++                    Button { showsSongInfo = true } label: { Label(L10n.text("Song Info"), systemImage: "info.circle") }
++                }
+                 Button(role: .destructive) { music.stop() } label: { Label(L10n.text("Stop"), systemImage: "xmark") }
+             } label: {
+                 Image(systemName: "ellipsis").font(.body.weight(.bold))
+diff --git a/App/MusicSongInfoView.swift b/App/MusicSongInfoView.swift
+new file mode 100644
+index 00000000..925ec12d
+--- /dev/null
++++ b/App/MusicSongInfoView.swift
+@@ -0,0 +1,214 @@
++#if os(iOS)
++import Foundation
++import SwiftUI
++import TVCore
++
++struct MusicSongInfoView: View {
++    @Environment(Store.self) private var store
++    @Environment(\.dismiss) private var dismiss
++
++    private let columns = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
++
++    var body: some View {
++        let music = store.music
++        let track = music.track
++        let selection = currentSelection(for: music)
++        let format = selection?.probe.format
++
++        NavigationStack {
++            ScrollView {
++                VStack(alignment: .leading, spacing: 18) {
++                    trackHeader(track)
++
++                    VStack(alignment: .leading, spacing: 10) {
++                        sectionHeading("Audio Details", symbol: "waveform")
++                        LazyVGrid(columns: columns, spacing: 10) {
++                            specTile("Audio Format", value: format?.codec.name, symbol: "waveform")
++                            specTile("File Size", value: fileSize(selection?.probe.byteLength), symbol: "externaldrive")
++                            specTile("Sample Rate", value: sampleRate(format?.sampleRate), symbol: "waveform")
++                            if format?.isLossless == true {
++                                specTile("Bit Depth", value: format?.bitDepth.map { "\($0)-bit" }, symbol: "number")
++                            } else {
++                                specTile("Bitrate", value: format?.bitrate.map { "\($0) kbps" }, symbol: "number")
++                            }
++                        }
++                        HStack(spacing: 10) {
++                            statusTile("Completeness", value: completeness(selection?.probe.completeness), symbol: "checkmark.seal")
++                            statusTile("Lossy fallback", value: selection.map { L10n.text($0.degraded ? "Yes" : "No") }, symbol: "waveform")
++                        }
++                    }
++
++                    detailSection("Track Details", symbol: "music.note.list") {
++                        detailRow("Album", value: track?.album, symbol: "square.stack")
++                        Divider().padding(.leading, 32)
++                        detailRow("Duration", value: duration(track: track, selection: selection), symbol: "clock")
++                    }
++
++                    detailSection("Source", symbol: "antenna.radiowaves.left.and.right") {
++                        detailRow("Source", value: selection?.candidate.name, symbol: "antenna.radiowaves.left.and.right")
++                        if let selection,
++                           let credit = CloudMusic.current?.channel(selection.candidate.provider)?.credit {
++                            Divider().padding(.leading, 32)
++                            detailRow("Source Credit", value: credit, symbol: "quote.bubble")
++                        }
++                    }
++                }
++                .padding(20)
++                .frame(maxWidth: 620, alignment: .leading)
++                .frame(maxWidth: .infinity)
++            }
++            .scrollIndicators(.hidden)
++            .navigationTitle(L10n.text("Song Info"))
++            .toolbar {
++                ToolbarItem(placement: .cancellationAction) {
++                    Button { dismiss() } label: { Image(systemName: "xmark") }
++                        .accessibilityLabel(L10n.text("Close"))
++                }
++            }
++        }
++        #if os(macOS)
++        .frame(width: 620, height: 560)
++        #else
++        .presentationDetents([.medium, .large])
++        .presentationDragIndicator(.visible)
++        #endif
++    }
++
++    private func trackHeader(_ track: TVCore.MusicTrack?) -> some View {
++        HStack(spacing: 15) {
++            MusicArtwork(url: track?.artwork, size: 72)
++            VStack(alignment: .leading, spacing: 5) {
++                Text(display(track?.title))
++                    .font(.title2.weight(.semibold))
++                    .lineLimit(2)
++                    .fixedSize(horizontal: false, vertical: true)
++                Text(display(track?.artistLine))
++                    .font(.subheadline)
++                    .foregroundStyle(.secondary)
++                    .lineLimit(2)
++            }
++            .frame(maxWidth: .infinity, alignment: .leading)
++        }
++        .padding(14)
++        .background(.quaternary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
++    }
++
++    private func sectionHeading(_ title: String, symbol: String) -> some View {
++        Label(L10n.text(title), systemImage: symbol)
++            .font(.headline)
++            .foregroundStyle(.primary)
++            .padding(.horizontal, 2)
++    }
++
++    private func specTile(_ title: String, value: String?, symbol: String) -> some View {
++        VStack(alignment: .leading, spacing: 7) {
++            Image(systemName: symbol)
++                .font(.system(size: 14, weight: .semibold))
++                .foregroundStyle(.secondary)
++            Text(L10n.text(title))
++                .font(.caption)
++                .foregroundStyle(.secondary)
++                .lineLimit(1)
++            Text(display(value))
++                .font(.body.weight(.semibold))
++                .lineLimit(2)
++                .fixedSize(horizontal: false, vertical: true)
++        }
++        .frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
++        .padding(12)
++        .background(.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
++    }
++
++    private func statusTile(_ title: String, value: String?, symbol: String) -> some View {
++        HStack(spacing: 9) {
++            Image(systemName: symbol)
++                .font(.system(size: 14, weight: .semibold))
++                .foregroundStyle(.secondary)
++            VStack(alignment: .leading, spacing: 2) {
++                Text(L10n.text(title))
++                    .font(.caption)
++                    .foregroundStyle(.secondary)
++                    .lineLimit(1)
++                Text(display(value))
++                    .font(.subheadline.weight(.semibold))
++                    .lineLimit(1)
++            }
++            Spacer(minLength: 0)
++        }
++        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
++        .padding(.horizontal, 12)
++        .background(.quaternary, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
++    }
++
++    private func detailSection<Content: View>(
++        _ title: String,
++        symbol: String,
++        @ViewBuilder content: () -> Content
++    ) -> some View {
++        VStack(alignment: .leading, spacing: 10) {
++            sectionHeading(title, symbol: symbol)
++            VStack(spacing: 0, content: content)
++                .padding(.horizontal, 13)
++                .background(.quaternary, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
++        }
++    }
++
++    private func detailRow(_ title: String, value: String?, symbol: String) -> some View {
++        HStack(spacing: 10) {
++            Image(systemName: symbol)
++                .font(.system(size: 13, weight: .medium))
++                .foregroundStyle(.secondary)
++                .frame(width: 22)
++            Text(L10n.text(title))
++                .font(.callout)
++                .foregroundStyle(.secondary)
++                .lineLimit(1)
++                .fixedSize(horizontal: true, vertical: false)
++            Spacer(minLength: 12)
++            Text(display(value))
++                .font(.callout.weight(.medium))
++                .multilineTextAlignment(.trailing)
++                .lineLimit(2)
++                .fixedSize(horizontal: false, vertical: true)
++                .frame(maxWidth: .infinity, alignment: .trailing)
++        }
++        .padding(.vertical, 9)
++    }
++
++    private func currentSelection(for music: MusicPlaybackSession) -> MusicPlaybackSelection? {
++        guard let track = music.track, let selection = music.selection,
++              selection.track.id == track.id else { return nil }
++        return selection
++    }
++
++    private func display(_ value: String?) -> String {
++        value.flatMap { $0.isEmpty ? nil : $0 } ?? L10n.text("Unavailable")
++    }
++
++    private func fileSize(_ bytes: Int?) -> String? {
++        guard let bytes, bytes > 0 else { return nil }
++        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
++    }
++
++    private func sampleRate(_ rate: Int?) -> String? {
++        guard let rate, rate > 0 else { return nil }
++        let khz = Double(rate) / 1000
++        return khz.formatted(.number.precision(.fractionLength(0...2))) + " kHz"
++    }
++
++    private func duration(track: TVCore.MusicTrack?, selection: MusicPlaybackSelection?) -> String? {
++        guard let seconds = selection?.probe.duration ?? track?.duration,
++              seconds.isFinite, seconds > 0 else { return nil }
++        return EpisodeSkipSettings.formatTime(seconds)
++    }
++
++    private func completeness(_ value: MusicCompleteness?) -> String? {
++        guard let value else { return nil }
++        return switch value {
++        case .complete: L10n.text("Complete")
++        case .preview: L10n.text("Preview")
++        case .unknown: L10n.text("Unknown")
++        }
++    }
++}
++#endif
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 3dd6b057..1190ded9 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2446,3 +2446,24 @@
+ 
+ "The subtitle server is busy or failed (%@). Try again in a moment." = "The subtitle server is busy or failed (%@). Try again in a moment.";
+ "Subtitle Settings" = "Subtitle Settings";
++
++// Song Info sheet (T473)
++"Song Info" = "Song Info";
++"Track" = "Track";
++"Audio Details" = "Audio Details";
++"Track Details" = "Track Details";
++"Audio Format" = "Audio Format";
++"File Size" = "File Size";
++"Sample Rate" = "Sample Rate";
++"Bit Depth" = "Bit Depth";
++"Bitrate" = "Bitrate";
++"Duration" = "Duration";
++"Completeness" = "Completeness";
++"Complete" = "Complete";
++"Preview" = "Preview";
++"Unknown" = "Unknown";
++"Unavailable" = "Unavailable";
++"Lossy fallback" = "Lossy fallback";
++"Source Credit" = "Source Credit";
++"Yes" = "Yes";
++"No" = "No";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 41e929a5..28ca8931 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2553,3 +2553,24 @@
+ 
+ "The subtitle server is busy or failed (%@). Try again in a moment." = "字幕サーバが混み合っているか失敗しました（%@）。しばらくしてからもう一度お試しください。";
+ "Subtitle Settings" = "字幕設定";
++
++// Song Info sheet (T473)
++"Song Info" = "曲情報";
++"Track" = "曲の情報";
++"Audio Details" = "オーディオ情報";
++"Track Details" = "曲の情報";
++"Audio Format" = "音声形式";
++"File Size" = "ファイルサイズ";
++"Sample Rate" = "サンプルレート";
++"Bit Depth" = "ビット深度";
++"Bitrate" = "ビットレート";
++"Duration" = "長さ";
++"Completeness" = "収録状態";
++"Complete" = "フルバージョン";
++"Preview" = "試聴版";
++"Unknown" = "不明";
++"Unavailable" = "利用不可";
++"Lossy fallback" = "非可逆音質へのフォールバック";
++"Source Credit" = "提供元のクレジット";
++"Yes" = "はい";
++"No" = "いいえ";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 40224e5c..a2d2cea0 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2447,3 +2447,24 @@
+ 
+ "The subtitle server is busy or failed (%@). Try again in a moment." = "字幕服务器繁忙或出错（%@），请稍后重试。";
+ "Subtitle Settings" = "字幕设置";
++
++// Song Info sheet (T473)
++"Song Info" = "歌曲信息";
++"Track" = "曲目信息";
++"Audio Details" = "音频规格";
++"Track Details" = "曲目信息";
++"Audio Format" = "音频格式";
++"File Size" = "文件大小";
++"Sample Rate" = "采样率";
++"Bit Depth" = "位深";
++"Bitrate" = "比特率";
++"Duration" = "时长";
++"Completeness" = "完整度";
++"Complete" = "完整版";
++"Preview" = "试听片段";
++"Unknown" = "未知";
++"Unavailable" = "不可用";
++"Lossy fallback" = "有损降级";
++"Source Credit" = "来源署名";
++"Yes" = "是";
++"No" = "否";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 29f0d5c7..bff8fb7d 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2442,3 +2442,24 @@
+ 
+ "The subtitle server is busy or failed (%@). Try again in a moment." = "字幕伺服器忙碌或出錯（%@），請稍後重試。";
+ "Subtitle Settings" = "字幕設定";
++
++// Song Info sheet (T473)
++"Song Info" = "歌曲資訊";
++"Track" = "曲目資訊";
++"Audio Details" = "音訊規格";
++"Track Details" = "曲目資訊";
++"Audio Format" = "音訊格式";
++"File Size" = "檔案大小";
++"Sample Rate" = "取樣率";
++"Bit Depth" = "位元深度";
++"Bitrate" = "位元率";
++"Duration" = "長度";
++"Completeness" = "完整性";
++"Complete" = "完整版";
++"Preview" = "試聽片段";
++"Unknown" = "未知";
++"Unavailable" = "無法使用";
++"Lossy fallback" = "有損降級";
++"Source Credit" = "來源署名";
++"Yes" = "是";
++"No" = "否";
+diff --git a/TVBox.xcodeproj/project.pbxproj b/TVBox.xcodeproj/project.pbxproj
+index b8d8c923..07ae727c 100644
+--- a/TVBox.xcodeproj/project.pbxproj
++++ b/TVBox.xcodeproj/project.pbxproj
+@@ -166,8 +166,10 @@
+ 		556C5D64B9A97EFB038F0747 /* MusicDownloadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F678BCB59DDEA3AD1329B11 /* MusicDownloadsView.swift */; };
+ 		55C41E0E739A11AA44235092 /* MusicTVPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF5733BA144503E76421BCFD /* MusicTVPlayer.swift */; };
+ 		56A6EE507B32FD9A832FB255 /* MusicNowPlayingScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0131105AAF88C36366936A /* MusicNowPlayingScreen.swift */; };
++		4E62962EB4B02CEFEA3D5FB2 /* MusicSongInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D68CAEC486617DB78F6E26C /* MusicSongInfoView.swift */; };
+ 		57564C01CEC3BA2D6EC610C8 /* DiscoverTVLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDA3D261D268813DF5C90B82 /* DiscoverTVLayout.swift */; };
+ 		57920B216F4A81A901A757C8 /* MusicNowPlayingScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0131105AAF88C36366936A /* MusicNowPlayingScreen.swift */; };
++		301486FD7D72F0F9F5F629B8 /* MusicSongInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D68CAEC486617DB78F6E26C /* MusicSongInfoView.swift */; };
+ 		57ACF4B5018DE98046D60BA3 /* WebSniffer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D5F41819EAA3AFE7BD6E5AD /* WebSniffer.swift */; };
+ 		57AD4A892698CD195F736933 /* PlayerChannels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4764F84335D39C05AED00CE9 /* PlayerChannels.swift */; };
+ 		58345E4F9A5FDF757CFB320A /* WatchNowPhone.swift in Sources */ = {isa = PBXBuildFile; fileRef = B70E10B1B4ED09D544D6F679 /* WatchNowPhone.swift */; };
+@@ -325,6 +327,7 @@
+ 		B46BA76AB9687CE1727B05D9 /* unidbg.txt in Resources */ = {isa = PBXBuildFile; fileRef = 995F5F0DB35FE66B4F90B4FF /* unidbg.txt */; };
+ 		B54790B99E4F16ED4117A3F1 /* MediaBadgeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8E4F8CACD4EF5F02FF77528D /* MediaBadgeViews.swift */; };
+ 		B5B9BEFC49D2638D3A92F9C0 /* MusicNowPlayingScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2B0131105AAF88C36366936A /* MusicNowPlayingScreen.swift */; };
++		B37DF33310CD629E0B26E27B /* MusicSongInfoView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D68CAEC486617DB78F6E26C /* MusicSongInfoView.swift */; };
+ 		B5DCC83D47D5AEB70A55028D /* RuntimeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2075419FEF0E1C161A31A9F0 /* RuntimeView.swift */; };
+ 		B5FD9C25661DB2D0930B2A3B /* CloudPosterViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F975966BD8829710491AF56 /* CloudPosterViews.swift */; };
+ 		B60CAF5EDCF535BBCFB484FF /* PlayerChannels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4764F84335D39C05AED00CE9 /* PlayerChannels.swift */; };
+@@ -478,6 +481,7 @@
+ 		2A16B4FE6CB6B1946969D5BE /* AccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccountView.swift; sourceTree = "<group>"; };
+ 		2ACBC18014BA7190EBA2EDD7 /* MacUpdater.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MacUpdater.swift; sourceTree = "<group>"; };
+ 		2B0131105AAF88C36366936A /* MusicNowPlayingScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicNowPlayingScreen.swift; sourceTree = "<group>"; };
++		2D68CAEC486617DB78F6E26C /* MusicSongInfoView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicSongInfoView.swift; sourceTree = "<group>"; };
+ 		2D1010816125FBC3792AF838 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
+ 		30744245D01C4D31B1F3ABD8 /* SubtitleSourcesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtitleSourcesView.swift; sourceTree = "<group>"; };
+ 		31D1816B8ED53D49478FD843 /* MoreView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MoreView.swift; sourceTree = "<group>"; };
+@@ -763,6 +767,7 @@
+ 				FBED9BDC96E5249DBA0BFDB0 /* MusicMiniPlayer.swift */,
+ 				9D10D9BAFE11E31196C70422 /* MusicNowPlayingPanels.swift */,
+ 				2B0131105AAF88C36366936A /* MusicNowPlayingScreen.swift */,
++				2D68CAEC486617DB78F6E26C /* MusicSongInfoView.swift */,
+ 				D7F15799E2A2FB8B88DCF8E4 /* MusicPlaybackSession.swift */,
+ 				B2CD4FD12F4DD3AAE1F8592A /* MusicPlayerViews.swift */,
+ 				A4E18FFBEC57A458AA99025D /* MusicPlaylistViews.swift */,
+@@ -1342,6 +1347,7 @@
+ 				DF91C748F93013B4CF944A64 /* MusicMiniPlayer.swift in Sources */,
+ 				224B543BAFC40C8B7BACF9A5 /* MusicNowPlayingPanels.swift in Sources */,
+ 				56A6EE507B32FD9A832FB255 /* MusicNowPlayingScreen.swift in Sources */,
++				4E62962EB4B02CEFEA3D5FB2 /* MusicSongInfoView.swift in Sources */,
+ 				198C4FA14FB456BCAC7CBB23 /* MusicPlaybackSession.swift in Sources */,
+ 				D7EE47673EE419672D2347C5 /* MusicPlayerViews.swift in Sources */,
+ 				3A22BAB93FEFE89FD385DB58 /* MusicPlaylistViews.swift in Sources */,
+@@ -1467,6 +1473,7 @@
+ 				5FD81EA27FB5E3FEFB92C731 /* MusicMiniPlayer.swift in Sources */,
+ 				858FA22A2D9276C2596DCED9 /* MusicNowPlayingPanels.swift in Sources */,
+ 				57920B216F4A81A901A757C8 /* MusicNowPlayingScreen.swift in Sources */,
++				301486FD7D72F0F9F5F629B8 /* MusicSongInfoView.swift in Sources */,
+ 				B2DB0FA87761427C0C95FE91 /* MusicPlaybackSession.swift in Sources */,
+ 				05392A45E74A244DECCD26BB /* MusicPlayerViews.swift in Sources */,
+ 				8229B24F58423BB1D4B33A62 /* MusicPlaylistViews.swift in Sources */,
+@@ -1594,6 +1601,7 @@
+ 				22F9E199DA029BC80E87C06B /* MusicMiniPlayer.swift in Sources */,
+ 				E691C693ADA5C3F13E48A0B5 /* MusicNowPlayingPanels.swift in Sources */,
+ 				B5B9BEFC49D2638D3A92F9C0 /* MusicNowPlayingScreen.swift in Sources */,
++				B37DF33310CD629E0B26E27B /* MusicSongInfoView.swift in Sources */,
+ 				697B344C9CEF446CDD596DDB /* MusicPlaybackSession.swift in Sources */,
+ 				455119517E0FFF07B799E98C /* MusicPlayerViews.swift in Sources */,
+ 				4CB7F9A005FA6FAC3BD2C962 /* MusicPlaylistViews.swift in Sources */,
