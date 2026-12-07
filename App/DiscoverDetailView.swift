@@ -38,6 +38,11 @@ struct DiscoverDetailView: View {
     #if os(tvOS)
     @State private var tvScrolled = false
     @State private var tvOverviewShown = false
+    /// The title page opens with Play focused, even while it still says Loading (T476): left to geometry the
+    /// top-right magnifier wins, and the hero's prefersDefaultFocus does not reach it from outside the hero's scope.
+    @FocusState private var tvInitialFocus: TVInitialFocus?
+    @State private var tvInitialFocusSet = false
+    private enum TVInitialFocus: Hashable { case play }
     #endif
     private var details: TMDBMatch.Details? { model.details }
     private var dark: Bool { model.paint?.isDark ?? true }
@@ -141,6 +146,12 @@ struct DiscoverDetailView: View {
                     .accessibilityIdentifier("discover.detail.search")
                     .focusSection()
                     .padding(.top, 50).padding(.trailing, 50)
+            }
+            // Once per page: coming back from the player, a sheet or the search leaves the focus alone.
+            .onAppear {
+                guard !tvInitialFocusSet else { return }
+                tvInitialFocusSet = true
+                DispatchQueue.main.async { tvInitialFocus = .play }
             }
         #else
         GeometryReader { geometry in
@@ -1462,6 +1473,7 @@ extension DiscoverDetailView {
     /// The hero's Play, as on the iPhone: the first episode on its best source once that address is resolved; a
     /// disabled "Loading" before; an explanation with Try Again when no source had it. No subscription: Add Subscription.
     @ViewBuilder private var tvPlayButton: some View {
+        Group {
         if store.subscription == nil {
             Button { tvFindSources() } label: {
                 Label(L10n.text("Add Subscription"), systemImage: "plus").frame(maxWidth: .infinity)
@@ -1494,6 +1506,10 @@ extension DiscoverDetailView {
                 tvPlayRetry { topPlayRetryTick += 1 }
             }
         }
+        }
+        #if os(tvOS)
+        .focused($tvInitialFocus, equals: .play)
+        #endif
     }
 
     private func tvPlayRetry(action: @escaping () -> Void) -> some View {

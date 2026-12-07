@@ -308,15 +308,19 @@ struct DiscoverLibraryView: View {
             }
         })
         .onChange(of: tvFocus) { _, focus in if focus != .source, menuBackedOut { menuBackedOut = false } }
-        // Entering the page lands on the magnifier, once.
+        // Entering the page lands on the source capsule (the magnifier when there is no source switch), once (T476).
+        // defaultFocus makes the engine's own first pick that button, so nothing moves afterwards and the page
+        // does not shift when a later correction lands.
+        .defaultFocus($tvFocus, onSwitchSource != nil ? DiscoverTVFocus.source : DiscoverTVFocus.search)
         .task {
             guard !tvDefaultFocused else { return }
             try? await Task.sleep(for: .milliseconds(500))
             guard !tvDefaultFocused else { return }
             tvDefaultFocused = true
-            // The engine's first focus is the row's leading item (the source capsule); landing there used to skip
-            // this correction (user 23:03, T457). The magnifier is the default wherever the engine started.
-            tvFocus = .search
+            // Dong, T476: the source capsule is the default, not the magnifier. Only set it when focus is not
+            // already there or on the page's own items he moved to (no focus yet, or the magnifier the engine picked).
+            let target: DiscoverTVFocus = onSwitchSource != nil ? .source : .search
+            if tvFocus == nil || tvFocus == .search { tvFocus = target }
         }
         #else
         .toolbar {
