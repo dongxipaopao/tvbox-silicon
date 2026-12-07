@@ -2351,6 +2351,10 @@ private struct ContentSourceMenu: View {
     @State private var chip: String?
     /// A playlist the viewer long-pressed to remove; asked once before it goes.
     @State private var removing: SubscriptionEntry?
+    /// Live playlists the viewer hid from this list (their addresses, JSON); long-press one to hide it, and the
+    /// "Hidden" group at the bottom brings it back.
+    @AppStorage("discover.hiddenLives") private var hiddenJSON = ""
+    @State private var showHidden = false
     #if os(tvOS)
     @FocusState private var focus: String?
     /// The sub-source each group last had chosen, so coming back to a group lands on it: [group id: DiscoverContent.saved].
@@ -2428,6 +2432,26 @@ private struct ContentSourceMenu: View {
     }
     #endif
 
+    private var hiddenSet: Set<String> {
+        Set((try? JSONDecoder().decode([String].self, from: Data(hiddenJSON.utf8))) ?? [])
+    }
+    private func setHidden(_ url: String, _ hide: Bool) {
+        var set = hiddenSet
+        if hide { set.insert(url) } else { set.remove(url) }
+        hiddenJSON = (try? String(data: JSONEncoder().encode(set.sorted()), encoding: .utf8)) ?? ""
+    }
+    /// The long-press menu of a live playlist: hide it (or show it again), and remove it when it is a subscription of its own.
+    @ViewBuilder private func liveMenu(url: String, entry: SubscriptionEntry?) -> some View {
+        if hiddenSet.contains(url) {
+            Button { setHidden(url, false) } label: { Label(L10n.text("Show Again"), systemImage: "eye") }
+        } else {
+            Button { setHidden(url, true) } label: { Label(L10n.text("Hide"), systemImage: "eye.slash") }
+        }
+        if let entry {
+            Button(role: .destructive) { removing = entry } label: { Label(L10n.text("Remove Playlist"), systemImage: "trash") }
+        }
+    }
+
     private var removeTitle: String { removing.map { L10n.text("Remove the playlist %@?", $0.title) } ?? "" }
     private var removeBinding: Binding<Bool> { Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }) }
     @ViewBuilder private var removeButtons: some View {
@@ -2456,7 +2480,7 @@ private struct ContentSourceMenu: View {
     private func items(of group: SourceGroup) -> [TVItem] {
         var seen = Set<URL>()
         let siteItems = group.sites.filter { matches($0.name) }.map { TVItem(id: "s:" + $0.key, name: $0.name, symbol: "play.rectangle", pick: .site($0.key)) }
-        let liveItems = lives(of: group).filter { matches(store.liveName($0)) && seen.insert($0.url).inserted }
+        let liveItems = lives(of: group).filter { matches(store.liveName($0)) && !hiddenSet.contains($0.url.absoluteString) && seen.insert($0.url).inserted }
             .map { TVItem(id: "l:" + $0.url.absoluteString, name: store.liveName($0), symbol: "dot.radiowaves.left.and.right", pick: .live($0.url.absoluteString), entry: store.ownLiveEntry($0)) }
         return siteItems + liveItems
     }
@@ -2484,10 +2508,14 @@ private struct ContentSourceMenu: View {
         let shownGroups = typed.isEmpty ? groups.filter { $0.id == active } : groups
         let list: [TVItem] = {
             var seen = Set<String>()
-            let own = typed.isEmpty ? [] : ownLives.filter { matches(store.liveName($0)) }
+            let own = typed.isEmpty ? [] : ownLives.filter { matches(store.liveName($0)) && !hiddenSet.contains($0.url.absoluteString) }
                 .map { TVItem(id: "l:" + $0.url.absoluteString, name: store.liveName($0), symbol: "dot.radiowaves.left.and.right", pick: .live($0.url.absoluteString), entry: store.ownLiveEntry($0)) }
             return (own + shownGroups.flatMap { items(of: $0) }).filter { seen.insert($0.id).inserted }
         }()
+        var seenHidden = Set<URL>()
+        let hiddenItems: [TVItem] = !typed.isEmpty ? [] : (ownLives + groups.flatMap { lives(of: $0) })
+            .filter { hiddenSet.contains($0.url.absoluteString) && seenHidden.insert($0.url).inserted }
+            .map { TVItem(id: "h:" + $0.url.absoluteString, name: store.liveName($0), symbol: "eye.slash", pick: .live($0.url.absoluteString), entry: store.ownLiveEntry($0)) }
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -2520,17 +2548,36 @@ private struct ContentSourceMenu: View {
                             }
                             .glassRow()
                             .focused($focus, equals: item.id)
-                            .contextMenu {
-                                if let entry = item.entry {
-                                    Button(role: .destructive) { removing = entry } label: { Label(L10n.text("Remove Playlist"), systemImage: "trash") }
-                                }
-                            }
+                            .contextMenu { if case .live(let url) = item.pick { liveMenu(url: url, entry: item.entry) } }
                             .accessibilityAddTraits(current == item.pick ? .isSelected : [])
                             // Left or right past the list's edge switches the group; between the three columns it moves as usual.
                             .onMoveCommand { direction in
                                 guard typed.isEmpty else { return }
                                 if direction == .left, index % 3 == 0 { shift(-1, in: groups, from: active) }
                                 else if direction == .right, index % 3 == 2 || index == list.count - 1 { shift(1, in: groups, from: active) }
+                            }
+                        }
+                    }
+                    // Playlists the viewer hid: folded away here, a long press brings one back.
+                    if !hiddenItems.isEmpty {
+                        Button { showHidden.toggle() } label: {
+                            Label(L10n.text("Hidden: %lld", hiddenItems.count), systemImage: showHidden ? "chevron.up" : "chevron.down")
+                        }
+                        .glassPill()
+                        if showHidden {
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9), GridItem(.flexible())], spacing: 9) {
+                                ForEach(hiddenItems, id: \.id) { item in
+                                    Button { choose(item.pick); dismiss() } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: item.symbol).frame(width: 28)
+                                            Text(item.name).lineLimit(1)
+                                            Spacer(minLength: 8)
+                                        }
+                                        .font(.system(size: 30, weight: .medium)).padding(.horizontal, 28).padding(.vertical, 18)
+                                    }
+                                    .glassRow()
+                                    .contextMenu { if case .live(let url) = item.pick { liveMenu(url: url, entry: item.entry) } }
+                                }
                             }
                         }
                     }
@@ -2572,11 +2619,13 @@ private struct ContentSourceMenu: View {
         // The live chip shows every playlist aggregated; the group chips show on-demand sources only.
         let liveMode = typed.isEmpty && active == Self.liveChip
         let sites = liveMode ? [] : shownGroups.flatMap(\.sites).filter { matches($0.name) }
-        let liveList = (liveMode || !typed.isEmpty) ? allLives.filter { matches(store.liveName($0)) } : []
+        let liveList = (liveMode || !typed.isEmpty) ? allLives.filter { matches(store.liveName($0)) && !hiddenSet.contains($0.url.absoluteString) } : []
+        let hiddenList = liveMode ? allLives.filter { hiddenSet.contains($0.url.absoluteString) } : []
         #else
         let sites = shownGroups.flatMap(\.sites).filter { matches($0.name) }
         var seen = Set<URL>()
-        let liveList = (ownLives + shownGroups.flatMap { lives(of: $0) }).filter { matches(store.liveName($0)) && seen.insert($0.url).inserted }
+        let liveList = (ownLives + shownGroups.flatMap { lives(of: $0) }).filter { matches(store.liveName($0)) && !hiddenSet.contains($0.url.absoluteString) && seen.insert($0.url).inserted }
+        let hiddenList: [LiveSource] = []
         #endif
         NavigationStack {
             ScrollView {
@@ -2642,11 +2691,7 @@ private struct ContentSourceMenu: View {
                             ForEach(liveList, id: \.url) { source in
                                 card(store.liveName(source), symbol: "dot.radiowaves.left.and.right",
                                      selected: current == .live(source.url.absoluteString), pick: .live(source.url.absoluteString))
-                                    .contextMenu {
-                                        if let entry = store.ownLiveEntry(source) {
-                                            Button(role: .destructive) { removing = entry } label: { Label(L10n.text("Remove Playlist"), systemImage: "trash") }
-                                        }
-                                    }
+                                    .contextMenu { liveMenu(url: source.url.absoluteString, entry: store.ownLiveEntry(source)) }
                             }
                         }
                         #else
@@ -2654,14 +2699,33 @@ private struct ContentSourceMenu: View {
                         ForEach(liveList, id: \.url) { source in
                             row(store.liveName(source), symbol: "dot.radiowaves.left.and.right",
                                 selected: current == .live(source.url.absoluteString), pick: .live(source.url.absoluteString))
-                                .contextMenu {
-                                    if let entry = store.ownLiveEntry(source) {
-                                        Button(role: .destructive) { removing = entry } label: { Label(L10n.text("Remove Playlist"), systemImage: "trash") }
-                                    }
-                                }
+                                .contextMenu { liveMenu(url: source.url.absoluteString, entry: store.ownLiveEntry(source)) }
                         }
                         #endif
                     }
+                    #if os(iOS)
+                    // Playlists the viewer hid: folded away here, a long press brings one back.
+                    if !hiddenList.isEmpty {
+                        Button { withAnimation { showHidden.toggle() } } label: {
+                            HStack {
+                                Text(L10n.text("Hidden: %lld", hiddenList.count)).font(.footnote.weight(.semibold))
+                                Spacer()
+                                Image(systemName: showHidden ? "chevron.up" : "chevron.down").font(.footnote)
+                            }
+                            .foregroundStyle(.secondary).padding(.top, 6).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if showHidden {
+                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                                ForEach(hiddenList, id: \.url) { source in
+                                    card(store.liveName(source), symbol: "eye.slash",
+                                         selected: current == .live(source.url.absoluteString), pick: .live(source.url.absoluteString))
+                                        .contextMenu { liveMenu(url: source.url.absoluteString, entry: store.ownLiveEntry(source)) }
+                                }
+                            }
+                        }
+                    }
+                    #endif
                 }
                 .padding(.horizontal, 16).padding(.vertical, 8)
             }
