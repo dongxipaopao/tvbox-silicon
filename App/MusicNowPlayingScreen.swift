@@ -15,6 +15,7 @@ struct MusicNowPlayingScreen: View {
     @State private var panel: Panel?
     @State private var tint = Color(white: 0.24)
     @State private var showsChannels = false
+    @State private var showsSongInfo = false
     @State private var showsSkip = false
     /// The artist or album page a tap on the artist name, or the menu's album, opens over this screen.
     @State private var page: MusicPagePick?
@@ -79,6 +80,7 @@ struct MusicNowPlayingScreen: View {
         }
         #endif
         .sheet(isPresented: $showsChannels) { MusicChannelsView() }
+        .sheet(isPresented: $showsSongInfo) { MusicSongInfoView() }
         .sheet(item: $page) { MusicPageSheet(pick: $0).preferredColorScheme(.dark) }
         .sheet(isPresented: $showsSkip) { EpisodeSkipSettingsView(session: music, book: true).preferredColorScheme(.dark) }
     }
@@ -150,6 +152,10 @@ struct MusicNowPlayingScreen: View {
                 // A book's intro and outro, for all its chapters (#1486); never a song's.
                 if music.canSkip { SkipTimesMenuButton(session: music) { showsSkip = true } }
                 SleepTimerMenu(item: music.sleepItem)
+                // The song's audio specs and where it plays from, at the bottom of the menu as Yingxia shows it (T473).
+                if music.track != nil {
+                    Button { showsSongInfo = true } label: { Label(L10n.text("Song Info"), systemImage: "info.circle") }
+                }
                 Button(role: .destructive) { music.stop() } label: { Label(L10n.text("Stop"), systemImage: "xmark") }
             } label: {
                 Image(systemName: "ellipsis").font(.body.weight(.bold))

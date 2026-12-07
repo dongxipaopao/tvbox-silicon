@@ -2442,3 +2442,24 @@
 
 "The subtitle server is busy or failed (%@). Try again in a moment." = "字幕伺服器忙碌或出錯（%@），請稍後重試。";
 "Subtitle Settings" = "字幕設定";
+
+// Song Info sheet (T473)
+"Song Info" = "歌曲資訊";
+"Track" = "曲目資訊";
+"Audio Details" = "音訊規格";
+"Track Details" = "曲目資訊";
+"Audio Format" = "音訊格式";
+"File Size" = "檔案大小";
+"Sample Rate" = "取樣率";
+"Bit Depth" = "位元深度";
+"Bitrate" = "位元率";
+"Duration" = "長度";
+"Completeness" = "完整性";
+"Complete" = "完整版";
+"Preview" = "試聽片段";
+"Unknown" = "未知";
+"Unavailable" = "無法使用";
+"Lossy fallback" = "有損降級";
+"Source Credit" = "來源署名";
+"Yes" = "是";
+"No" = "否";

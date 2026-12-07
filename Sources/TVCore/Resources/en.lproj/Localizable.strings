@@ -2446,3 +2446,24 @@
 
 "The subtitle server is busy or failed (%@). Try again in a moment." = "The subtitle server is busy or failed (%@). Try again in a moment.";
 "Subtitle Settings" = "Subtitle Settings";
+
+// Song Info sheet (T473)
+"Song Info" = "Song Info";
+"Track" = "Track";
+"Audio Details" = "Audio Details";
+"Track Details" = "Track Details";
+"Audio Format" = "Audio Format";
+"File Size" = "File Size";
+"Sample Rate" = "Sample Rate";
+"Bit Depth" = "Bit Depth";
+"Bitrate" = "Bitrate";
+"Duration" = "Duration";
+"Completeness" = "Completeness";
+"Complete" = "Complete";
+"Preview" = "Preview";
+"Unknown" = "Unknown";
+"Unavailable" = "Unavailable";
+"Lossy fallback" = "Lossy fallback";
+"Source Credit" = "Source Credit";
+"Yes" = "Yes";
+"No" = "No";
