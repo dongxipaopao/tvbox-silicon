@@ -1,0 +1,30 @@
+diff --git a/App/MusicPlayerViews.swift b/App/MusicPlayerViews.swift
+index be9ad951..d809db13 100644
+--- a/App/MusicPlayerViews.swift
++++ b/App/MusicPlayerViews.swift
+@@ -797,18 +797,13 @@ private struct TVLXSourceRow: View {
+             }
+             .glassRow()
+             .accessibilityValue(L10n.text(isOn ? "On" : "Off"))
+-            Button { model.enabled(source).wrappedValue.toggle() } label: {
+-                // The knob sits in the middle of the capsule both ways: centred by a ZStack, moved sideways by an offset (T500).
+-                ZStack {
+-                    Capsule().fill(isOn ? Color.green : Color.gray.opacity(0.45))
+-                    Circle().fill(.white).frame(width: 40, height: 40).offset(x: isOn ? 18 : -18)
+-                }
+-                .frame(width: 84, height: 48)
+-                .animation(.smooth, value: isOn)
+-                .padding(.horizontal, 12).padding(.vertical, 14)
+-            }
+-            .glassRow()
+-            .accessibilityLabel(source.info.name).accessibilityValue(L10n.text(isOn ? "On" : "Off"))
++            // The system switch, as on any Apple TV settings page: its own knob, alignment and focus (T501).
++            Toggle(isOn: model.enabled(source)) { Text(source.info.name) }
++                .labelsHidden()
++                .tint(.green)
++                .fixedSize()
++                .padding(.horizontal, 6)
++                .accessibilityLabel(source.info.name).accessibilityValue(L10n.text(isOn ? "On" : "Off"))
+             icon("arrow.triangle.2.circlepath", label: L10n.text("Refresh “%@”", source.info.name), spinning: model.busy) { model.refresh(source) }
+                 .disabled(source.origin == nil || model.busy)
+             icon("trash", label: L10n.text("Remove “%@”", source.info.name), tint: Brand.rose) { confirmingRemove = true }
