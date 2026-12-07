@@ -2086,6 +2086,24 @@ private struct DoubanTitleView: View {
     }
 }
 
+extension Store {
+    /// The subscription a live playlist was added as on its own (an M3U or TXT address), if it was.
+    func ownLiveEntry(_ source: LiveSource) -> SubscriptionEntry? {
+        subscriptions.first { entry in
+            guard let document = documents[entry.address], document.sites.isEmpty, document.lives.count == 1 else { return false }
+            return document.lives[0].url == source.url
+        }
+    }
+    /// A live playlist's name as the viewer entered it in its subscription; the playlist's own name when none was.
+    func liveName(_ source: LiveSource) -> String {
+        if let entry = ownLiveEntry(source) {
+            let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !name.isEmpty { return name }
+        }
+        return source.name
+    }
+}
+
 /// Douban titles already matched to TMDB this session, so opening one again skips the lookup.
 @MainActor enum DoubanMatchCache { static var items: [String: TMDBCatalog.Item] = [:] }
 
@@ -2138,7 +2156,7 @@ struct DiscoverView: View {
         switch content {
         case .library: return "TMDB"
         case .site(let key): return sites.first { $0.key == key }?.name ?? "TMDB"
-        case .live(let url): return lives.first { $0.url.absoluteString == url }?.name ?? "TMDB"
+        case .live(let url): return lives.first { $0.url.absoluteString == url }.map { store.liveName($0) } ?? "TMDB"
         }
     }
 
@@ -2331,6 +2349,8 @@ private struct ContentSourceMenu: View {
     let choose: (DiscoverContent) -> Void
     @State private var query = ""
     @State private var chip: String?
+    /// A playlist the viewer long-pressed to remove; asked once before it goes.
+    @State private var removing: SubscriptionEntry?
     #if os(tvOS)
     @FocusState private var focus: String?
     /// The sub-source each group last had chosen, so coming back to a group lands on it: [group id: DiscoverContent.saved].
@@ -2408,12 +2428,20 @@ private struct ContentSourceMenu: View {
     }
     #endif
 
+    private var removeTitle: String { removing.map { L10n.text("Remove the playlist %@?", $0.title) } ?? "" }
+    private var removeBinding: Binding<Bool> { Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }) }
+    @ViewBuilder private var removeButtons: some View {
+        Button(L10n.text("Remove Playlist"), role: .destructive) { if let removing { store.removeSubscription(removing) }; removing = nil }
+        Button(L10n.text("Cancel"), role: .cancel) { removing = nil }
+    }
+    private var removeMessage: some View { Text(L10n.text("It was added as a subscription of its own, so the subscription is removed too.")) }
+
     private func heading(_ text: String) -> some View {
         Text(text).font(.footnote.weight(.semibold)).foregroundStyle(.secondary).padding(.top, 6)
     }
 
     #if os(tvOS)
-    private struct TVItem { let id: String; let name: String; let symbol: String; let pick: DiscoverContent }
+    private struct TVItem { let id: String; let name: String; let symbol: String; let pick: DiscoverContent; var entry: SubscriptionEntry? = nil }
     private func itemID(_ content: DiscoverContent) -> String {
         switch content {
         case .library: return "tmdb"
@@ -2428,8 +2456,8 @@ private struct ContentSourceMenu: View {
     private func items(of group: SourceGroup) -> [TVItem] {
         var seen = Set<URL>()
         let siteItems = group.sites.filter { matches($0.name) }.map { TVItem(id: "s:" + $0.key, name: $0.name, symbol: "play.rectangle", pick: .site($0.key)) }
-        let liveItems = lives(of: group).filter { matches($0.name) && seen.insert($0.url).inserted }
-            .map { TVItem(id: "l:" + $0.url.absoluteString, name: $0.name, symbol: "dot.radiowaves.left.and.right", pick: .live($0.url.absoluteString)) }
+        let liveItems = lives(of: group).filter { matches(store.liveName($0)) && seen.insert($0.url).inserted }
+            .map { TVItem(id: "l:" + $0.url.absoluteString, name: store.liveName($0), symbol: "dot.radiowaves.left.and.right", pick: .live($0.url.absoluteString), entry: store.ownLiveEntry($0)) }
         return siteItems + liveItems
     }
     /// Where focus lands when a group opens: its remembered sub-source, else the current one if it is in it, else the first.
@@ -2456,8 +2484,8 @@ private struct ContentSourceMenu: View {
         let shownGroups = typed.isEmpty ? groups.filter { $0.id == active } : groups
         let list: [TVItem] = {
             var seen = Set<String>()
-            let own = typed.isEmpty ? [] : ownLives.filter { matches($0.name) }
-                .map { TVItem(id: "l:" + $0.url.absoluteString, name: $0.name, symbol: "dot.radiowaves.left.and.right", pick: .live($0.url.absoluteString)) }
+            let own = typed.isEmpty ? [] : ownLives.filter { matches(store.liveName($0)) }
+                .map { TVItem(id: "l:" + $0.url.absoluteString, name: store.liveName($0), symbol: "dot.radiowaves.left.and.right", pick: .live($0.url.absoluteString), entry: store.ownLiveEntry($0)) }
             return (own + shownGroups.flatMap { items(of: $0) }).filter { seen.insert($0.id).inserted }
         }()
         NavigationStack {
@@ -2492,6 +2520,11 @@ private struct ContentSourceMenu: View {
                             }
                             .glassRow()
                             .focused($focus, equals: item.id)
+                            .contextMenu {
+                                if let entry = item.entry {
+                                    Button(role: .destructive) { removing = entry } label: { Label(L10n.text("Remove Playlist"), systemImage: "trash") }
+                                }
+                            }
                             .accessibilityAddTraits(current == item.pick ? .isSelected : [])
                             // Left or right past the list's edge switches the group; between the three columns it moves as usual.
                             .onMoveCommand { direction in
@@ -2515,6 +2548,7 @@ private struct ContentSourceMenu: View {
                 try? await Task.sleep(for: .milliseconds(250))
                 if let group = groups.first(where: { $0.id == active }) { focus = landing(group) }
             }
+            .confirmationDialog(removeTitle, isPresented: removeBinding, titleVisibility: .visible) { removeButtons } message: { removeMessage }
         }
     }
     #endif
@@ -2538,11 +2572,11 @@ private struct ContentSourceMenu: View {
         // The live chip shows every playlist aggregated; the group chips show on-demand sources only.
         let liveMode = typed.isEmpty && active == Self.liveChip
         let sites = liveMode ? [] : shownGroups.flatMap(\.sites).filter { matches($0.name) }
-        let liveList = (liveMode || !typed.isEmpty) ? allLives.filter { matches($0.name) } : []
+        let liveList = (liveMode || !typed.isEmpty) ? allLives.filter { matches(store.liveName($0)) } : []
         #else
         let sites = shownGroups.flatMap(\.sites).filter { matches($0.name) }
         var seen = Set<URL>()
-        let liveList = (ownLives + shownGroups.flatMap { lives(of: $0) }).filter { matches($0.name) && seen.insert($0.url).inserted }
+        let liveList = (ownLives + shownGroups.flatMap { lives(of: $0) }).filter { matches(store.liveName($0)) && seen.insert($0.url).inserted }
         #endif
         NavigationStack {
             ScrollView {
@@ -2606,15 +2640,25 @@ private struct ContentSourceMenu: View {
                         heading(L10n.text("Live Sources"))
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                             ForEach(liveList, id: \.url) { source in
-                                card(source.name, symbol: "dot.radiowaves.left.and.right",
+                                card(store.liveName(source), symbol: "dot.radiowaves.left.and.right",
                                      selected: current == .live(source.url.absoluteString), pick: .live(source.url.absoluteString))
+                                    .contextMenu {
+                                        if let entry = store.ownLiveEntry(source) {
+                                            Button(role: .destructive) { removing = entry } label: { Label(L10n.text("Remove Playlist"), systemImage: "trash") }
+                                        }
+                                    }
                             }
                         }
                         #else
                         heading(L10n.text("Live TV"))
                         ForEach(liveList, id: \.url) { source in
-                            row(source.name, symbol: "dot.radiowaves.left.and.right",
+                            row(store.liveName(source), symbol: "dot.radiowaves.left.and.right",
                                 selected: current == .live(source.url.absoluteString), pick: .live(source.url.absoluteString))
+                                .contextMenu {
+                                    if let entry = store.ownLiveEntry(source) {
+                                        Button(role: .destructive) { removing = entry } label: { Label(L10n.text("Remove Playlist"), systemImage: "trash") }
+                                    }
+                                }
                         }
                         #endif
                     }
@@ -2633,6 +2677,7 @@ private struct ContentSourceMenu: View {
             #if !os(tvOS)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(L10n.text("Done")) { dismiss() } } }
             #endif
+            .confirmationDialog(removeTitle, isPresented: removeBinding, titleVisibility: .visible) { removeButtons } message: { removeMessage }
         }
     }
 }
