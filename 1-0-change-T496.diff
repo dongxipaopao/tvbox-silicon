@@ -1,0 +1,79 @@
+diff --git a/App/DiscoverDetailView.swift b/App/DiscoverDetailView.swift
+index c72a9828..3c22eaa5 100644
+--- a/App/DiscoverDetailView.swift
++++ b/App/DiscoverDetailView.swift
+@@ -18,7 +18,6 @@ struct DiscoverDetailView: View {
+     @State private var onScreen = false
+     @State private var overviewShown = false
+     @State private var trailerShown = false
+-    @State private var searchShown = false
+     @State private var still: DiscoverStill?
+     @State private var episode: DiscoverEpisode?
+     /// Episode (1-based) the source page should play as soon as it has its list: Play, or a source picked for an episode.
+@@ -51,7 +50,6 @@ struct DiscoverDetailView: View {
+ 
+     var body: some View {
+         page
+-        .modifier(DiscoverSearchPresentation(isPresented: $searchShown))
+         .onAppear { onScreen = true; startSources() }
+         .onDisappear { onScreen = false; stopSources() }
+         .task(id: item.key) { await model.load(item) }
+@@ -138,15 +136,6 @@ struct DiscoverDetailView: View {
+     @ViewBuilder private var page: some View {
+         #if os(tvOS)
+         tvPage
+-            // The magnifier is fixed at the top right, on the top row; it never sits among the page's buttons.
+-            .overlay(alignment: .topTrailing) {
+-                Button { searchShown = true } label: { Image(systemName: "magnifyingglass") }
+-                    .glassPill()
+-                    .accessibilityLabel(L10n.text("Search Catalog"))
+-                    .accessibilityIdentifier("discover.detail.search")
+-                    .focusSection()
+-                    .padding(.top, 50).padding(.trailing, 50)
+-            }
+             // Once per page: coming back from the player, a sheet or the search leaves the focus alone.
+             .onAppear {
+                 guard !tvInitialFocusSet else { return }
+@@ -159,7 +148,7 @@ struct DiscoverDetailView: View {
+             let coverHeight = width < 600 ? width * 1.5 : min(760, width * 0.7)
+             ZStack(alignment: .top) {
+                 DiscoverDetailBackground(model: model, width: width, height: coverHeight,
+-                                         active: onScreen && scenePhase == .active && !trailerShown && !searchShown && still == nil && !overviewShown)
++                                         active: onScreen && scenePhase == .active && !trailerShown && still == nil && !overviewShown)
+                 ScrollViewReader { proxy in
+                 ScrollView {
+                     LazyVStack(alignment: .leading, spacing: 30) {
+@@ -207,9 +196,6 @@ struct DiscoverDetailView: View {
+         #endif
+         .toolbar {
+             ToolbarItemGroup(placement: .primaryAction) {
+-                Button { searchShown = true } label: { Image(systemName: "text.magnifyingglass") }
+-                    .accessibilityLabel(L10n.text("Search Catalog"))
+-                    .accessibilityIdentifier("discover.detail.search")
+                 #if !os(tvOS)
+                 ShareLink(item: details?.link ?? URL(string: "https://www.themoviedb.org/\(item.mediaType.rawValue)/\(item.id)")!) {
+                     Image(systemName: "square.and.arrow.up")
+@@ -1362,7 +1348,7 @@ extension DiscoverDetailView {
+     }
+ 
+     private var tvPlaysTrailer: Bool {
+-        onScreen && scenePhase == .active && !tvScrolled && !trailerShown && !searchShown && !tvOverviewShown && episode == nil && still == nil
++        onScreen && scenePhase == .active && !tvScrolled && !trailerShown && !tvOverviewShown && episode == nil && still == nil
+     }
+ 
+     private var tvBackdrop: some View {
+diff --git a/Sources/TVCore/StreamDiskCache.swift b/Sources/TVCore/StreamDiskCache.swift
+index 3a5dbbe2..96a70aa7 100644
+--- a/Sources/TVCore/StreamDiskCache.swift
++++ b/Sources/TVCore/StreamDiskCache.swift
+@@ -15,8 +15,8 @@ public enum StreamCacheSetting {
+     public static var limitBytes: Int {
+         let want = gigabytes * (1 << 30)
+         guard want > 0 else { return 0 }
+-        let free = (try? StreamDiskCache.root.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+-            .volumeAvailableCapacityForImportantUsage
++        let attrs = try? FileManager.default.attributesOfFileSystem(forPath: NSTemporaryDirectory())
++        let free = (attrs?[.systemFreeSize] as? NSNumber)?.int64Value
+         let room = free.map { Int($0 / 2) } ?? want
+         return min(want, max(0, room))
+     }
