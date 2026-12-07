@@ -2959,7 +2959,7 @@ struct TVSettingsWideSubpage<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(.system(size: 28, weight: .semibold)).foregroundStyle(.secondary)
-                .padding(.top, 36).padding(.bottom, 8).padding(.leading, 52)
+                .padding(.top, 14).padding(.bottom, 8).padding(.leading, 52)
                 .accessibilityAddTraits(.isHeader)
             ScrollView {
                 VStack(alignment: .leading, spacing: 48) { content }

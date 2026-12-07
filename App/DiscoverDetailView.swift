@@ -1400,9 +1400,16 @@ extension DiscoverDetailView {
                 }.frame(width: 368).focusSection()
                 VStack(alignment: .leading, spacing: 14) {
                     // The synopsis itself opens the whole text: it replaced the Overview round button.
-                    Button { tvOverviewShown = true } label: {
+                    // The text itself is not focusable (a focused plain button drew a light bubble under light text);
+                    // a small "Expand" button after it takes the focus and opens the whole text (T498).
+                    HStack(alignment: .lastTextBaseline, spacing: 14) {
                         Text(details?.overview ?? item.overview).font(.system(size: 28)).lineLimit(2).lineSpacing(4).multilineTextAlignment(.leading)
-                    }.buttonStyle(.plain).accessibilityIdentifier("discover.detail.synopsis")
+                            .accessibilityIdentifier("discover.detail.synopsis")
+                        Button { tvOverviewShown = true } label: {
+                            HStack(spacing: 6) { Text(L10n.text("Expand")); Image(systemName: "arrow.down") }
+                                .font(.system(size: 26, weight: .semibold))
+                        }.buttonStyle(TVExpandStyle()).accessibilityIdentifier("discover.detail.expand")
+                    }
                     Text(metadata).font(.system(size: 26)).opacity(0.65).lineLimit(1)
                     if let rating = details?.rating ?? item.rating {
                         HStack(spacing: 10) {
@@ -1792,3 +1799,20 @@ struct DiscoverTVActionStyle: ButtonStyle {
 
 /// Details already fetched this session, so a title opened again shows at once.
 @MainActor enum DiscoverDetailCache { static var values: [String: TMDBMatch.Details] = [:] }
+
+/// The synopsis "Expand" button: light text on the page; focused, a white capsule with dark text (readable on any backdrop).
+private struct TVExpandStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { Body(configuration: configuration) }
+    private struct Body: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isFocused) private var focused
+        var body: some View {
+            configuration.label
+                .foregroundStyle(focused ? Color.black : Color.white.opacity(0.85))
+                .padding(.horizontal, 22).padding(.vertical, 8)
+                .background(Capsule().fill(Color.white.opacity(focused ? 0.95 : 0)))
+                .scaleEffect(focused ? 1.06 : 1)
+                .animation(.easeOut(duration: 0.15), value: focused)
+        }
+    }
+}
