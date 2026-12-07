@@ -392,6 +392,10 @@ public struct MusicResolver: Sendable {
         }
         // A cooling channel is only asked when nothing else is left: one probe, after the others.
         var queue = ready + cooling
+        // The other catalogs' channels for the song, looked up alongside the channels here: when this catalog's
+        // channel answered first and its stream then gave no sound, the player had no other channel to move to (#4837).
+        let wider = companions.map { Task { await $0.find(track) } }
+        defer { wider?.cancel() }
         var attempts: [MusicAttempt] = [], found: [Found] = [], order = 0
 
         while !queue.isEmpty {
@@ -425,7 +429,9 @@ public struct MusicResolver: Sendable {
                 return nil
             }
             if let winner {
-                return selection(track, winner, degraded: preference.wantsLossless && !winner.probe.format.isLossless, attempts: attempts, untried: queue)
+                return selection(track, winner, degraded: preference.wantsLossless && !winner.probe.format.isLossless, attempts: attempts,
+                                 untried: await companionsUntried(after: queue, lookup: wider, track: track,
+                                                                  asked: Set(attempts.map(\.candidate.id)).union(excluding)))
             }
         }
         for candidate in queue {
@@ -434,12 +440,12 @@ public struct MusicResolver: Sendable {
         let usable = Self.usable(found, for: preference)
         var widerFailure: MusicProviderError?
         // Every channel failed: the same recording in another catalog may have one that works.
-        if usable.isEmpty, let companions, deadline.timeIntervalSinceNow > 2,
-           let wider = await companions.find(track), wider.ids.count > track.ids.count {
+        if usable.isEmpty, let wider, deadline.timeIntervalSinceNow > 2,
+           let widened = await wider.value, widened.ids.count > track.ids.count {
             var rest = self; rest.budget = deadline.timeIntervalSinceNow
             let tried = Set(attempts.map(\.candidate.id)).union(excluding)
             do {
-                var selection = try await rest.select(wider, preference: preference, excluding: tried, cache: cache)
+                var selection = try await rest.select(widened, preference: preference, excluding: tried, cache: cache)
                 selection.attempts = attempts.filter { attempt in if case .skipped = attempt.outcome { false } else { true } } + selection.attempts
                 return selection
             } catch { widerFailure = MusicProviderError(error) }
@@ -457,7 +463,27 @@ public struct MusicResolver: Sendable {
             if !channelsListed { throw MusicProviderError.noChannels }
             throw Self.summary(failures, budgetSpent: !queue.isEmpty)
         }
-        return selection(track, best, degraded: preference.wantsLossless && !best.probe.format.isLossless, attempts: attempts, untried: queue)
+        return selection(track, best, degraded: preference.wantsLossless && !best.probe.format.isLossless, attempts: attempts,
+                         untried: await companionsUntried(after: queue, lookup: wider, track: track,
+                                                          asked: Set(attempts.map(\.candidate.id)).union(excluding)))
+    }
+
+    /// The song's channels left untried, plus the other catalogs' channels when their lookup already answered. Waiting
+    /// for it would delay the start; a song still being looked up keeps its own catalog's channels only (#4837).
+    private func companionsUntried(after untried: [MusicCandidate], lookup: Task<MusicTrack?, Never>?, track: MusicTrack,
+                                   asked: Set<String>) async -> [MusicCandidate] {
+        guard let lookup else { return untried }
+        let answered: MusicTrack?? = await withTaskGroup(of: MusicTrack??.self) { group in
+            group.addTask { await lookup.value }
+            group.addTask { try? await Task.sleep(for: .milliseconds(120)); return nil }
+            let first = await group.next()!
+            group.cancelAll()
+            return first
+        }
+        guard let more = answered ?? nil, more.ids.count > track.ids.count else { return untried }
+        // candidates(for:) already lists them in the routes' priority order, as when the song is found everywhere.
+        let extra = candidates(for: more).filter { !asked.contains($0.id) && !untried.contains($0) }
+        return untried + extra
     }
 
     /// What can play: only lossless for lossless-only; for a lossy preference, lossy streams, with

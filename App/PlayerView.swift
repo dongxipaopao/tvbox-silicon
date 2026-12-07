@@ -2544,6 +2544,8 @@ extension Store {
         guard let store else { return false }
         return store.failoverFromPlayer(channel) { session?.lineSwitchFailed($0) }
     }
+    // A signed link the server refuses mid-episode (B站's ~20-minute expiry) is asked of the source again, once (T472).
+    session.renewLink = { [weak store] playing in await store?.renewedChannel(for: playing) }
 }
 
 /// The info panel in a corner of the picture (Settings → Show Video Info, off by default): the video and audio

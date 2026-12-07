@@ -1345,6 +1345,20 @@ import TVCore
         remember(catalog.video, client: catalog.client, for: next)
     }
 
+    /// A fresh link to the episode playing, from its source: a signed address the server refused (before or while it
+    /// played, as B站's mid-episode expiry) is asked of the source again. Nil when the episode is no longer in the
+    /// catalog on screen or the source won't answer (T472).
+    func renewedChannel(for channel: Channel) async -> Channel? {
+        guard let context = channel.historyContext, let catalog = catalog(for: channel),
+              let episode = catalog.video.episodes.first(where: { $0.id == context.episodeID && $0.flag == context.episodeFlag })
+                ?? catalog.video.episodes.first(where: { $0.id == context.episodeID }) else { return nil }
+        do { return try await catalog.client.playback(episode) }
+        catch {
+            if !(error is CancellationError) { Diagnostics.shared.failure("catalog", "renew episode \(catalog.client.reportContext) flag=\(episode.flag)", error) }
+            return nil
+        }
+    }
+
     func catalog(for channel: Channel) -> PlaybackCatalog? {
         guard let catalog = playbackCatalog, catalog.scope == channel.historyContext?.id else { return nil }
         return catalog
