@@ -1,0 +1,82 @@
+diff --git a/App/PlayerEpisodes.swift b/App/PlayerEpisodes.swift
+index 192348bb..0902809b 100644
+--- a/App/PlayerEpisodes.swift
++++ b/App/PlayerEpisodes.swift
+@@ -132,7 +132,7 @@ struct PlayerEpisodesSheet: View {
+                         .contentMargins(.horizontal, 16, for: .scrollContent).scrollClipDisabled()
+                         .padding(.horizontal, -16)
+                 }
+-                if let error = store.episodeError {
++                if let error = store.episodeError(on: flag) {
+                     Label(error, systemImage: "exclamationmark.triangle.fill")
+                         .font(.footnote).foregroundStyle(.secondary)
+                         .fixedSize(horizontal: false, vertical: true)
+diff --git a/App/Store.swift b/App/Store.swift
+index f484bdea..69201588 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -293,7 +293,7 @@ import TVCore
+     var playing: Channel? {
+         // An episode of a listening source (audiobooks, radio, songs) plays in the music player instead (#289).
+         didSet {
+-            if oldValue != playing { failoverToken = UUID() }
++            if oldValue != playing { failoverToken = UUID(); episodeError = nil; episodeErrorFlag = nil }
+             if let channel = playing, let queue = listeningQueue(for: channel) { playing = nil; listen(queue, from: channel) }
+             // A live-list channel: remembered for the playlist's tile and the Live section (T425); anything else no-ops.
+             if let channel = playing { rememberLiveLast(channel) }
+@@ -417,6 +417,9 @@ import TVCore
+     var filesFolder: CloudFilesFolder?
+     var resolvingEpisode: Episode?
+     var episodeError: String?
++    /// The line (线路) the failed episode was on: its error shows only while that line is the one shown (T492).
++    var episodeErrorFlag: String?
++    func episodeError(on flag: String) -> String? { episodeError.flatMap { episodeErrorFlag == nil || episodeErrorFlag == flag ? $0 : nil } }
+     var autoPlayNext: Bool {
+         didSet { if persistsChanges { defaults.set(autoPlayNext, forKey: "autoPlayNextEpisode") } }
+     }
+@@ -594,7 +597,7 @@ import TVCore
+         playing = nil
+         cancelEpisodeSelection(); cancelResume()
+         nextAheadTask?.task.cancel(); nextAheadTask = nil; nextAhead = nil
+-        playbackCatalog = nil; filesFolder = nil; watchPageScopes = []; episodeError = nil
++        playbackCatalog = nil; filesFolder = nil; watchPageScopes = []; episodeError = nil; episodeErrorFlag = nil
+         // The main profile's last changes go up before iCloud stops listening to it.
+         if profile.isMain { cloudSync?.flushPending() }
+         Profiles.shared.select(target)
+@@ -1391,7 +1394,7 @@ import TVCore
+               catalog.video.episodes.contains(episode) else { return }
+         cancelEpisodeSelection()
+         let request = episodeRequest
+-        resolvingEpisode = episode; episodeError = nil
++        resolvingEpisode = episode; episodeError = nil; episodeErrorFlag = nil
+         // The episode playing, on another line (one too slow to watch, say): it goes on from here, not from the start (#1300).
+         PlaybackSession.current?.saveHistory()
+         let resume = channel.historyContext.flatMap { context in playbackHistory.entries.first { $0.id == context.id } }
+@@ -1408,7 +1411,7 @@ import TVCore
+             } catch {
+                 guard !Task.isCancelled, self.episodeRequest == request, self.playing == channel else { return }
+                 Diagnostics.shared.failure("catalog", "episode \(catalog.client.reportContext) flag=\(episode.flag)", error)
+-                self.episodeError = error.localizedDescription
++                self.episodeError = error.localizedDescription; self.episodeErrorFlag = episode.flag
+                 failed?(error.localizedDescription)
+             }
+         }
+diff --git a/App/TVPlayerEpisodes.swift b/App/TVPlayerEpisodes.swift
+index 614223b1..08db9e75 100644
+--- a/App/TVPlayerEpisodes.swift
++++ b/App/TVPlayerEpisodes.swift
+@@ -48,12 +48,12 @@ struct TVPlayerEpisodesPanel: View {
+         let backdrops = tmdb.episodeBackdrops.isEmpty ? [catalog.video.poster].compactMap { $0 } : tmdb.episodeBackdrops
+         return VStack(alignment: .leading, spacing: 14) {
+             // The lines (线路), when there are several, beside the title: the tab is a compact strip, as in other players.
+-            if flags.count > 1 || store.episodeError != nil {
++            if flags.count > 1 || store.episodeError(on: flag) != nil {
+             HStack(alignment: .center, spacing: 28) {
+                 HStack(alignment: .firstTextBaseline, spacing: 12) {
+                     Text(catalog.video.name).font(.headline).lineLimit(1)
+                     Text("\(items.count)").font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
+-                    if let error = store.episodeError {
++                    if let error = store.episodeError(on: flag) {
+                         Label(error, systemImage: "exclamationmark.triangle.fill").font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                     }
+                 }
