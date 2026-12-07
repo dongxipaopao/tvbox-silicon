@@ -1,0 +1,193 @@
+diff --git a/App/ExternalSubtitles.swift b/App/ExternalSubtitles.swift
+index 124a3f34..14185feb 100644
+--- a/App/ExternalSubtitles.swift
++++ b/App/ExternalSubtitles.swift
+@@ -34,6 +34,11 @@ import UniformTypeIdentifiers
+ 
+     private(set) var entries: [Entry] = []
+     private(set) var selected: String?
++    /// Whether a downloaded subtitle the viewer chose outranks the video's own: automatic track picks never put it away.
++    static let priorityKey = "externalSubtitlePriority"
++    static var priority: Bool { UserDefaults.standard.object(forKey: priorityKey) as? Bool ?? true }
++    /// The viewer chose the file that is showing (not an automatic pick).
++    private(set) var pinned = false
+     private(set) var timing = SubtitleTiming()
+     /// A file or address the viewer added that couldn't be read, for an alert.
+     var importFailure: String?
+@@ -183,6 +188,7 @@ import UniformTypeIdentifiers
+         searching?.cancel(); searching = nil
+         hashing?.cancel(); hashing = nil; fileHash = nil; hashTarget = nil; video = nil
+         online = SubtitleSearchProgress(); onlineState = .idle; sources = []
++        pinned = false
+         if selected != nil { selected = nil; show() }
+     }
+ 
+@@ -196,6 +202,7 @@ import UniformTypeIdentifiers
+ 
+     private func choose(_ id: String?) {
+         automatic = false
++        pinned = id != nil
+         guard id != selected else { return }
+         selected = id
+         if id != nil { Task { await self.nativeOff() } }
+@@ -206,10 +213,23 @@ import UniformTypeIdentifiers
+     func nativeChosen() {
+         automatic = false
+         guard selected != nil else { return }
+-        selected = nil
++        selected = nil; pinned = false
+         show()
+     }
+ 
++    /// The system picked one of the video's own tracks by itself (language preference, a reloaded item). A file the
++    /// viewer chose stays on, and the track steps aside; the viewer's own pick in the menu arrives as `nativeChosen`
++    /// and wins, so the answer waits a moment for it.
++    func nativePickedAutomatically() {
++        guard pinned, Self.priority, selected != nil else { nativeChosen(); return }
++        let active = generation
++        Task { [weak self] in
++            try? await Task.sleep(for: .milliseconds(700))
++            guard let self, self.generation == active, self.pinned, self.selected != nil else { return }
++            await self.nativeOff()
++        }
++    }
++
+     func retry(_ id: String) {
+         if let candidate = entries.first(where: { $0.id == id })?.candidate { download(candidate); return }
+         guard let index = entries.firstIndex(where: { $0.id == id }), let subtitle = entries[index].subtitle else { return }
+diff --git a/App/PlaybackView.swift b/App/PlaybackView.swift
+index 172a9c6b..05d41875 100644
+--- a/App/PlaybackView.swift
++++ b/App/PlaybackView.swift
+@@ -836,7 +836,7 @@ import IOKit.pwr_mgt
+         externalSubtitles.player = player
+         externalSubtitles.changed = { [weak self] in self?.followSubtitleDelay() }
+         externalSubtitles.fileChosen = { [weak self] in self?.subtitleChoice = nil }
+-        subtitles.nativeChosen = { [weak self] in self?.externalSubtitles.nativeChosen() }
++        subtitles.nativeChosen = { [weak self] in self?.externalSubtitles.nativePickedAutomatically() }
+         subtitles.clockChanged = { [weak self] in self?.followSubtitleDelay() }
+         followSubtitleDelay()
+     }
+@@ -927,6 +927,9 @@ import IOKit.pwr_mgt
+     /// the Audio group's picks come through the same call and are left alone.
+     func chooseNativeSubtitle(_ option: AVMediaSelectionOption?, in group: AVMediaSelectionGroup) {
+         guard group.options.contains(where: { $0.mediaType == .subtitle || $0.mediaType == .closedCaption }) else { return }
++        // "Off" from AVKit's menu while a downloaded subtitle the viewer chose is up is not a wish to turn it off: AVKit only
++        // knows its own tracks, and reports Off whenever they are off (also after `nativeOff` steps the track aside).
++        if option == nil, externalSubtitles.pinned, ExternalSubtitles.priority { return }
+         choseSubtitle(option)
+         externalSubtitles.nativeChosen()
+     }
+@@ -935,7 +938,8 @@ import IOKit.pwr_mgt
+     /// Returns whether it found the track there.
+     @discardableResult
+     private func restoreSubtitleChoice(_ item: AVPlayerItem, channel: Channel) async -> Bool {
+-        guard let choice = subtitleChoice, choice.scope == channel.skipScope || choice.language != nil,
++        // A downloaded subtitle the viewer chose outranks the track remembered from an earlier episode.
++        guard !(externalSubtitles.pinned && ExternalSubtitles.priority), let choice = subtitleChoice, choice.scope == channel.skipScope || choice.language != nil,
+               let group = try? await item.asset.loadMediaSelectionGroup(for: .legible), subtitleChoice == choice else { return false }
+         let options = group.options.filter { !$0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) }
+         guard let index = choice.index(among: options.map { ($0.displayName, $0.extendedLanguageTag) }, in: channel.skipScope) else { return false }
+@@ -1505,7 +1509,7 @@ import IOKit.pwr_mgt
+                         // The track picked in the last episode, in place of a subtitle file that came on by itself.
+                         guard let self, await self.restoreSubtitleChoice(item, channel: channel),
+                               self.generation == activeGeneration, self.item === item else { return }
+-                        self.externalSubtitles.nativeChosen()
++                        self.externalSubtitles.nativePickedAutomatically()
+                     }
+                     self.checkingPicture = Self.repackagable(url)
+                     self.restorePositionIfNeeded(item)
+diff --git a/App/SubtitleSourcesView.swift b/App/SubtitleSourcesView.swift
+index f38f2926..6ab3a618 100644
+--- a/App/SubtitleSourcesView.swift
++++ b/App/SubtitleSourcesView.swift
+@@ -12,6 +12,7 @@ struct SubtitleSourcesView: View {
+     @State private var adding = false
+     @State private var failure: String?
+     @AppStorage(SubtitleSearchPolicy.timeLimitKey) private var timeLimit = SubtitleSearchPolicy.defaultTimeLimit
++    @AppStorage(ExternalSubtitles.priorityKey) private var downloadedFirst = true
+ 
+     var body: some View {
+         page
+@@ -26,6 +27,9 @@ struct SubtitleSourcesView: View {
+                     TVSettingsLink(title: item.name, value: status(item), warning: item.enabled && missingKey(item)) { SubtitleSourcePage(item: item) }
+                 }
+             }
++            TVSettingsSection(footer: Self.priorityNote) {
++                TVSettingsToggle(title: L10n.text("Downloaded Subtitles First"), isOn: $downloadedFirst)
++            }
+             TVSettingsSection(footer: Self.timeLimitNote) {
+                 TVSettingsAction(title: L10n.text("Search Time Limit"), value: Self.seconds(timeLimit)) {
+                     let limits = SubtitleSearchPolicy.timeLimits
+@@ -56,6 +60,11 @@ struct SubtitleSourcesView: View {
+             } footer: {
+                 Text(Self.note)
+             }
++            Section {
++                Toggle(L10n.text("Downloaded Subtitles First"), isOn: $downloadedFirst)
++            } footer: {
++                Text(Self.priorityNote)
++            }
+             Section {
+                 Picker(L10n.text("Search Time Limit"), selection: $timeLimit) {
+                     ForEach(SubtitleSearchPolicy.timeLimits, id: \.self) { Text(Self.seconds($0)).tag($0) }
+@@ -89,6 +98,7 @@ struct SubtitleSourcesView: View {
+     }
+ 
+     static let note = L10n.text("Search Online in the player's subtitle menu asks the sources that are on. Most need a free key from their site.")
++    static let priorityNote = L10n.text("Once you choose a downloaded subtitle, the video's own subtitles and automatic track picks never switch it off or show over it. Only turning it off yourself, or choosing a built-in track in the player menu, does.")
+     static let timeLimitNote = L10n.text("How long Search Online waits for the sources. Results show as each source answers, so a longer limit only waits longer for slow ones.")
+     static func seconds(_ value: Double) -> String { L10n.text("%@ seconds", String(Int(value))) }
+     static let addNote = L10n.text("A source script reaches only the sites it lists, and can't read your files or other sources' keys.")
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 517286d6..a5407d57 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -1938,6 +1938,8 @@
+ "Channel List" = "Channel List";
+ "Line %@" = "Line %@";
+ "Line %@ didn't play. Trying line %@." = "Line %@ didn't play. Trying line %@.";
++"Downloaded Subtitles First" = "Downloaded Subtitles First";
++"Once you choose a downloaded subtitle, the video's own subtitles and automatic track picks never switch it off or show over it. Only turning it off yourself, or choosing a built-in track in the player menu, does." = "Once you choose a downloaded subtitle, the video's own subtitles and automatic track picks never switch it off or show over it. Only turning it off yourself, or choosing a built-in track in the player menu, does.";
+ "Search Time Limit" = "Search Time Limit";
+ "%@ seconds" = "%@ seconds";
+ "How long Search Online waits for the sources. Results show as each source answers, so a longer limit only waits longer for slow ones." = "How long Search Online waits for the sources. Results show as each source answers, so a longer limit only waits longer for slow ones.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 0f068522..9cf84e9e 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -1938,6 +1938,8 @@
+ "Channel List" = "チャンネル一覧";
+ "Line %@" = "ライン %@";
+ "Line %@ didn't play. Trying line %@." = "ライン %1$@ を再生できません。ライン %2$@ を試しています。";
++"Downloaded Subtitles First" = "ダウンロード字幕を優先";
++"Once you choose a downloaded subtitle, the video's own subtitles and automatic track picks never switch it off or show over it. Only turning it off yourself, or choosing a built-in track in the player menu, does." = "ダウンロードした字幕を選ぶと、動画内蔵の字幕や自動のトラック選択で切り替わったり重なったりしません。自分でオフにするか、プレーヤーのメニューで内蔵トラックを選んだ時だけ切り替わります。";
+ "Search Time Limit" = "検索の制限時間";
+ "%@ seconds" = "%@ 秒";
+ "How long Search Online waits for the sources. Results show as each source answers, so a longer limit only waits longer for slow ones." = "オンライン検索が各ソースを待つ時間です。結果はソースが応答するたびに表示されるため、長くしても遅いソースを長く待つだけです。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 5c527ac4..15ac73ad 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -1938,6 +1938,8 @@
+ "Channel List" = "频道列表";
+ "Line %@" = "线路 %@";
+ "Line %@ didn't play. Trying line %@." = "线路 %1$@ 无法播放，正在尝试线路 %2$@。";
++"Downloaded Subtitles First" = "下载字幕优先";
++"Once you choose a downloaded subtitle, the video's own subtitles and automatic track picks never switch it off or show over it. Only turning it off yourself, or choosing a built-in track in the player menu, does." = "选中下载的字幕后，视频自带字幕和自动选轨都不会把它关掉，也不会叠在它上面。只有你自己关闭，或在播放菜单里选内置字幕才会切换。";
+ "Search Time Limit" = "搜索时限";
+ "%@ seconds" = "%@ 秒";
+ "How long Search Online waits for the sources. Results show as each source answers, so a longer limit only waits longer for slow ones." = "在线搜索等待各字幕来源的时长。每个来源一有结果就会显示，所以时限加长只是多等慢的来源。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 58ed071a..e97f2cde 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -1938,6 +1938,8 @@
+ "Channel List" = "頻道列表";
+ "Line %@" = "線路 %@";
+ "Line %@ didn't play. Trying line %@." = "線路 %1$@ 無法播放，正在嘗試線路 %2$@。";
++"Downloaded Subtitles First" = "下載字幕優先";
++"Once you choose a downloaded subtitle, the video's own subtitles and automatic track picks never switch it off or show over it. Only turning it off yourself, or choosing a built-in track in the player menu, does." = "選中下載的字幕後，影片自帶字幕和自動選軌都不會把它關掉，也不會疊在它上面。只有你自己關閉，或在播放選單裡選內建字幕才會切換。";
+ "Search Time Limit" = "搜尋時限";
+ "%@ seconds" = "%@ 秒";
+ "How long Search Online waits for the sources. Results show as each source answers, so a longer limit only waits longer for slow ones." = "線上搜尋等待各字幕來源的時間。每個來源一有結果就會顯示，所以時限加長只是多等較慢的來源。";
