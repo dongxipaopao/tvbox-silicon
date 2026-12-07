@@ -883,18 +883,6 @@ struct RecommendationsView: View {
                 // The sheet only where nothing can be pushed.
                 .contextMenu { sourceActions(site, switchSource: { if openRoute != nil { pickSource(site) } else { choosingSource = true } }) }
                 .accessibilityIdentifier("recommendations.open")
-                if withSwitch {
-                    // Watch Now asks for the switch beside the capsule (T471): the Sources page where it can be
-                    // pushed, the sheet where it cannot.
-                    Button {
-                        if openRoute != nil { pickSource(site) } else { choosingSource = true }
-                    } label: {
-                        Image(systemName: "arrow.left.arrow.right")
-                    }
-                    .glassPill()
-                    .accessibilityLabel(L10n.text("Recommendation Source"))
-                    .accessibilityIdentifier("recommendations.switch")
-                }
                 .sheet(isPresented: $choosingSource, onDismiss: { afterPicker?(); afterPicker = nil }) {
                     NavigationStack {
                         ScrollViewReader { proxy in
@@ -926,6 +914,18 @@ struct RecommendationsView: View {
                     }
                     .frame(width: 1000, height: 700)
                     .onExitCommand { choosingSource = false }
+                }
+                if withSwitch {
+                    // Watch Now asks for the switch beside the capsule (T471): the Sources page where it can be
+                    // pushed, the sheet where it cannot.
+                    Button {
+                        if openRoute != nil { pickSource(site) } else { choosingSource = true }
+                    } label: {
+                        Image(systemName: "arrow.left.arrow.right")
+                    }
+                    .glassPill()
+                    .accessibilityLabel(L10n.text("Recommendation Source"))
+                    .accessibilityIdentifier("recommendations.switch")
                 }
                 #endif
                 }
