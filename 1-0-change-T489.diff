@@ -1,0 +1,44 @@
+diff --git a/App/MusicNowPlayingScreen.swift b/App/MusicNowPlayingScreen.swift
+index 6ca85e25..11509813 100644
+--- a/App/MusicNowPlayingScreen.swift
++++ b/App/MusicNowPlayingScreen.swift
+@@ -136,7 +136,16 @@ struct MusicNowPlayingScreen: View {
+             Menu {
+                 if let track = music.track {
+                     // The song's artist and album, each opening its page (the artist's songs and albums; the album's songs).
+-                    ForEach(track.artists.filter { !$0.isEmpty }, id: \.self) { artist in
++                    // One artist: a plain item. Several: one line with the first name that opens a submenu of them all,
++                    // so six singers do not stretch the menu six lines (T489).
++                    let artists = track.artists.filter { !$0.isEmpty }
++                    if artists.count > 1, let first = artists.first {
++                        Menu {
++                            ForEach(artists, id: \.self) { artist in
++                                Button { page = .artist(artist) } label: { Label(artist, systemImage: "music.mic") }
++                            }
++                        } label: { Label(first, systemImage: "music.mic") }
++                    } else if let artist = artists.first {
+                         Button { page = .artist(artist) } label: { Label(artist, systemImage: "music.mic") }
+                     }
+                     if let album = track.album, !album.isEmpty {
+diff --git a/App/MusicTVScreen.swift b/App/MusicTVScreen.swift
+index 3a1acf6a..50282f03 100644
+--- a/App/MusicTVScreen.swift
++++ b/App/MusicTVScreen.swift
+@@ -267,8 +267,15 @@ private struct MusicNativePlayer: UIViewControllerRepresentable {
+         }
+         // The song's artist and album: each opens its page over the player.
+         if let track = music.track {
+-            for artist in track.artists where !artist.isEmpty {
+-                items.append(UIAction(title: artist, image: UIImage(systemName: "music.mic")) { _ in openPage(.artist(artist)) })
++            // Several singers: one entry with the first name that opens a submenu of them all, not a line each (T489).
++            let artists = track.artists.filter { !$0.isEmpty }
++            let artistActions: [UIMenuElement] = artists.map { artist in
++                UIAction(title: artist, image: UIImage(systemName: "music.mic")) { _ in openPage(.artist(artist)) }
++            }
++            if artists.count > 1, let first = artists.first {
++                items.append(UIMenu(title: first, image: UIImage(systemName: "music.mic"), children: artistActions))
++            } else {
++                items.append(contentsOf: artistActions)
+             }
+             if let album = track.album, !album.isEmpty {
+                 items.append(UIAction(title: album, image: UIImage(systemName: "square.stack")) { _ in openPage(.album(title: album, artist: track.artists.first)) })
