@@ -226,6 +226,10 @@ struct PlaybackView: View {
         #else
         .preferredColorScheme(.dark)
         #endif
+        #if os(tvOS)
+        // The cache bar (T493): the screen's bottom edge, with the transport bar.
+        .overlay(alignment: .bottom) { if transportBar.visible { StreamCacheBar() } }
+        #endif
         #if !os(macOS)
         // The few seconds after playback starts: the picture's size, range, codec, bitrate and sound at the top left.
         .overlay(alignment: .topLeading) { if !liveListed { PlaybackStartBadge(session: session, channel: channel) } }
@@ -3182,3 +3186,27 @@ struct FrameSaverNotice: View {
     }
 }
 #endif
+
+/// How much of the video is read ahead onto the disk, as a thin line along the screen's bottom edge, with no text:
+/// its length is the share of the file that is here (T493). Nothing shows without the disk read-ahead or when
+/// the setting is off.
+struct StreamCacheBar: View {
+    @AppStorage(StreamCacheSetting.barKey) private var shown = true
+    var body: some View {
+        if shown {
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                if let fraction = StreamCacheProgress.active?.fraction {
+                    GeometryReader { geometry in
+                        ZStack(alignment: .leading) {
+                            Rectangle().fill(Color.white.opacity(0.2))
+                            Rectangle().fill(Color(red: 0.35, green: 0.78, blue: 1)).frame(width: geometry.size.width * fraction)
+                        }
+                    }
+                    .frame(height: 8)
+                }
+            }
+            .ignoresSafeArea(edges: [.bottom, .horizontal])
+            .allowsHitTesting(false)
+        }
+    }
+}

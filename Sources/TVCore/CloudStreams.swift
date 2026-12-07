@@ -346,7 +346,7 @@ actor CloudByteStream {
         burst = burstable ? Date() : nil
     }
 
-    deinit { disk?.close() }
+    deinit { disk?.close(); if StreamCacheProgress.active === cacheProgress { StreamCacheProgress.active = nil } }
 
     var length: Int { source.length }
     var currentSource: CloudStreams.Source { source }
@@ -763,6 +763,7 @@ actor CloudByteStream {
             let room = disk.limit / Self.chunkSize - plan.readAhead - 8
             let halfHour = bytesPerSecond.map { Int($0 * 1800 / Double(Self.chunkSize)) + plan.readAhead } ?? room
             diskAheadChunks = max(0, min(room, halfHour))
+            StreamCacheProgress.active = cacheProgress
             Diagnostics.shared.record(.info, "cloud.stream", "disk cache limit=\(disk.limit >> 20) MB ahead=\(diskAheadChunks) chunks")
         }
         growth = (Date(), 0)

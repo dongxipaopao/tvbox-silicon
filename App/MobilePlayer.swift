@@ -2204,7 +2204,10 @@ private struct BatteryGauge: View {
         let now = player.currentTime()
         let range = item.loadedTimeRanges.lazy.map(\.timeRangeValue).first { CMTimeRangeContainsTime($0, time: now) }
         let end = range.map { CMTimeRangeGetEnd($0).seconds } ?? 0
-        let value = end.isFinite ? max(0, end) : 0
+        var value = end.isFinite ? max(0, end) : 0
+        // The disk read-ahead's share of the file, as time: what is on disk counts as loaded too (T493).
+        let length = player.currentItem?.duration.seconds ?? 0
+        if StreamCacheSetting.showsBar, length.isFinite, length > 0, let share = StreamCacheProgress.active?.fraction { value = max(value, share * length) }
         if abs(value - buffered) >= 1 || (value == 0) != (buffered == 0) { buffered = value }
     }
 }

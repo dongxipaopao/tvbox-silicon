@@ -6,6 +6,7 @@ struct CacheSettingsView: View {
     @State private var confirmsClear = false
     @State private var clearing = false
     @AppStorage(StreamCacheSetting.key) private var videoCacheGB = 2
+    @AppStorage(StreamCacheSetting.barKey) private var showsCacheBar = true
     var body: some View {
         SettingsPage(title: L10n.text("Local Cache"), symbol: "internaldrive") {
             SettingsGroup(title: L10n.text("Cached Content"), footer: L10n.text("Artwork is kept for 30 days and episode lists for 6 hours, up to 256 MB. History titles are prioritized. Only the latest 20 successful work address mappings are retained.")) {
@@ -21,6 +22,10 @@ struct CacheSettingsView: View {
                     FormLabel(symbol: "internaldrive", tint: Brand.cyan, title: L10n.text("Max Video Cache"))
                 }
                 .accessibilityIdentifier("cache.videoReadAhead")
+                Toggle(isOn: $showsCacheBar) {
+                    FormLabel(symbol: "chart.bar.fill", tint: Brand.cyan, title: L10n.text("Cache Progress Bar"))
+                }
+                .settingsSwitch()
             }
             SettingsGroup(footer: L10n.text("Clears artwork, episode lists and address mappings. Playback history, subscriptions, pinned sources and skip settings are kept.")) {
                 SettingsActionRow(title: L10n.text(clearing ? "Clearing…" : "Clear local cache"), destructive: true) { confirmsClear = true }

@@ -8,6 +8,9 @@ public enum StreamCacheSetting {
         get { let value = UserDefaults.standard.object(forKey: key) as? Int ?? 2; return choices.contains(value) ? value : 2 }
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
+    /// Whether the player draws the cache bar at the screen's bottom edge, with its controls (T493).
+    public static let barKey = "streamCacheBar"
+    public static var showsBar: Bool { UserDefaults.standard.object(forKey: barKey) as? Bool ?? true }
     /// Bytes the disk read-ahead may hold: the chosen size, never more than half of the space the device has left.
     public static var limitBytes: Int {
         let want = gigabytes * (1 << 30)
@@ -25,6 +28,19 @@ public final class StreamCacheProgress: @unchecked Sendable {
     private let lock = NSLock()
     private var _aheadEnd = 0, _disk = 0, _limit = 0, _length = 0
     public init() {}
+    /// The stream playing now, for the player's bar; nil when there is none or the disk read-ahead is off.
+    nonisolated(unsafe) private static var activeProgress: StreamCacheProgress?
+    private static let activeLock = NSLock()
+    public static var active: StreamCacheProgress? {
+        get { activeLock.lock(); defer { activeLock.unlock() }; return activeProgress }
+        set { activeLock.lock(); activeProgress = newValue; activeLock.unlock() }
+    }
+    /// What the bar shows: the fraction of the file that is here from the player's place on, nil without a cache.
+    public var fraction: Double? {
+        let value = snapshot
+        guard value.length > 0, value.limit > 0 else { return nil }
+        return min(1, max(0, Double(value.aheadEnd) / Double(value.length)))
+    }
     func set(aheadEnd: Int, disk: Int, limit: Int, length: Int) {
         lock.lock(); _aheadEnd = aheadEnd; _disk = disk; _limit = limit; _length = length; lock.unlock()
     }

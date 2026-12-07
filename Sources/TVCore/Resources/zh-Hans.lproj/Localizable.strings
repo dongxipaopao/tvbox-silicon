@@ -2483,3 +2483,4 @@
 "Video Read-Ahead" = "视频预读缓存";
 "Max Video Cache" = "最大视频缓存";
 "While a cloud video plays, the app reads further ahead than memory holds and keeps it on this device's disk, up to this size. It is temporary: it is emptied when playback ends, and the system may clear it sooner. Never more than half of the free space." = "播放网盘视频时，应用会比内存多往前读一段，存在本机磁盘上，最多到这个大小。这是临时的：播放结束就清空，系统也可能更早清掉。最多用掉剩余空间的一半。";
+"Cache Progress Bar" = "缓存进度条";
