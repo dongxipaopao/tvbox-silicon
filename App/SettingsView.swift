@@ -2803,8 +2803,6 @@ struct TVSettingsRowLabel<Accessory: View>: View {
     let title: String
     /// A line under the title, saying what the row is about.
     var detail: String? = nil
-    /// Let the small line wrap instead of cutting it to one line (T499).
-    var wrapsDetail = false
     var value: String? = nil
     var warning = false
     var busy = false
@@ -2824,7 +2822,7 @@ struct TVSettingsRowLabel<Accessory: View>: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 29, weight: .medium)).lineLimit(1)
-                if let detail { Text(detail).font(.system(size: 22)).foregroundStyle(.secondary).lineLimit(wrapsDetail ? 3 : 1).fixedSize(horizontal: false, vertical: wrapsDetail) }
+                if let detail { Text(detail).font(.system(size: 22)).foregroundStyle(.secondary).lineLimit(1) }
             }
             .layoutPriority(1)
             Spacer(minLength: 32)

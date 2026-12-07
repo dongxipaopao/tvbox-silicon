@@ -793,19 +793,18 @@ private struct TVLXSourceRow: View {
     var body: some View {
         HStack(spacing: 14) {
             Button {} label: {
-                TVSettingsRowLabel(title: source.info.name, detail: MusicLXSourcesModel.detail(source), wrapsDetail: true)
+                TVSettingsRowLabel(title: source.info.name, detail: MusicLXSourcesModel.detail(source))
             }
             .glassRow()
             .accessibilityValue(L10n.text(isOn ? "On" : "Off"))
             Button { model.enabled(source).wrappedValue.toggle() } label: {
-                HStack(spacing: 14) {
-                    // The switch's words stay beside it: on or off, never squeezed out by the icon buttons.
-                    Text(L10n.text(isOn ? "On" : "Off")).font(.system(size: 27)).lineLimit(1).fixedSize()
+                // The knob sits in the middle of the capsule both ways: centred by a ZStack, moved sideways by an offset (T500).
+                ZStack {
                     Capsule().fill(isOn ? Color.green : Color.gray.opacity(0.45))
-                        .frame(width: 84, height: 48)
-                        .overlay(alignment: isOn ? .trailing : .leading) { Circle().fill(.white).frame(width: 40, height: 40).padding(4) }
-                        .animation(.smooth, value: isOn)
+                    Circle().fill(.white).frame(width: 40, height: 40).offset(x: isOn ? 18 : -18)
                 }
+                .frame(width: 84, height: 48)
+                .animation(.smooth, value: isOn)
                 .padding(.horizontal, 12).padding(.vertical, 14)
             }
             .glassRow()
