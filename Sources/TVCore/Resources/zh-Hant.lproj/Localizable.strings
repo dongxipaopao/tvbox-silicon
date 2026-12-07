@@ -2472,3 +2472,5 @@
 "Sections, Watch Now, app icon, color theme" = "欄目管理、立即觀看、App圖示、顏色主題";
 "Local cache, runtime, diagnostic logs" = "本機快取、執行庫、診斷記錄";
 "Software update, open source licenses" = "軟體更新、開源授權";
+"Show Info Badge at Start" = "起播時顯示參數徽章";
+"The Info Badge appears at the top left for a few seconds when a video starts." = "起播後參數徽章會在左上角顯示幾秒。";

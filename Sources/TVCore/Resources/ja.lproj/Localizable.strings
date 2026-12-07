@@ -2583,3 +2583,5 @@
 "Sections, Watch Now, app icon, color theme" = "セクション、今すぐ観る、アプリアイコン、カラーテーマ";
 "Local cache, runtime, diagnostic logs" = "ローカルキャッシュ、ランタイム、診断ログ";
 "Software update, open source licenses" = "ソフトウェアアップデート、オープンソースライセンス";
+"Show Info Badge at Start" = "再生開始時に情報バッジを表示";
+"The Info Badge appears at the top left for a few seconds when a video starts." = "再生開始後、数秒間だけ左上に情報バッジを表示します。";

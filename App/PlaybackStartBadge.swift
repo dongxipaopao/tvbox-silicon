@@ -2,6 +2,8 @@
 import SwiftUI
 import TVCore
 
+enum StartBadgeSetting { static let key = "playback.startBadge" }
+
 /// A light frosted card at the top left for a few seconds when a video starts: the size with its range tag, the codec
 /// with its depth and the bitrate, and the sound. It takes no focus and no touches, and it fades on its own.
 struct PlaybackStartBadge: View {
@@ -10,8 +12,9 @@ struct PlaybackStartBadge: View {
     @State private var sampler = PlaybackInfoSampler()
     @State private var badge: PlaybackInfo.StartBadge?
     @State private var shown = false
-    /// Settings > Show Video Info rules this card too (T429): on, it comes at the start of every video; off, never.
-    @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = true
+    /// Settings > Show Info Badge at Start (T479): on, it comes at the start of every video; off, never. Its own switch,
+    /// apart from Show Video Info, which rules the panel with the controls.
+    @AppStorage(StartBadgeSetting.key) private var showsPlaybackInfo = true
 
     var body: some View {
         Group {

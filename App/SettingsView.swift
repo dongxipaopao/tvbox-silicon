@@ -1617,6 +1617,7 @@ struct PlaybackSettingsView: View {
     @AppStorage(PictureInPicturePreference.key) private var allowsPictureInPicture = true
     @AppStorage(SkipInterval.key) private var skipInterval = SkipInterval.standard
     @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = true
+    @AppStorage(StartBadgeSetting.key) private var showsStartBadge = true
     @AppStorage(AdSkip.key) private var skipsAds = true
     @AppStorage(WatchPage.autoPlayKey) private var autoPlays = true
     @AppStorage(WatchPage.fullScreenKey) private var startsFullScreen = false
@@ -1719,13 +1720,18 @@ struct PlaybackSettingsView: View {
                 .settingsSwitch()
                 .accessibilityIdentifier("settings.pictureInPicture")
             }
-            SettingsHomeGroup(footer: SettingsNote.playbackInfo + " " + L10n.text("Video Tags are the short labels above the progress bar in full screen, such as 4K and H265.")) {
+            SettingsHomeGroup(footer: SettingsNote.playbackInfo + " " + L10n.text("Video Tags are the short labels above the progress bar in full screen, such as 4K and H265.") + " " + L10n.text("The Info Badge appears at the top left for a few seconds when a video starts.")) {
                 FormLink(symbol: "captions.bubble.fill", tint: .orange, title: L10n.text("Subtitle Style")) { SubtitleStyleView() }
                 FormLink(symbol: "text.magnifyingglass", tint: .orange, title: L10n.text("Subtitle Sources")) { SubtitleSourcesView() }
                 Toggle(isOn: $showsPlaybackInfo) {
                     FormLabel(symbol: "info.circle.fill", tint: .blue, title: L10n.text("Show Video Info"))
                 }
                 .settingsSwitch()
+                Toggle(isOn: $showsStartBadge) {
+                    FormLabel(symbol: "rectangle.badge.checkmark", tint: .green, title: L10n.text("Show Info Badge at Start"))
+                }
+                .settingsSwitch()
+                .accessibilityIdentifier("settings.startBadge")
                 // On unless turned off (#1534): the tags were always there, and some find them clutter.
                 Toggle(isOn: $showsTags) {
                     FormLabel(symbol: "tag.fill", tint: .blue, title: L10n.text("Show Video Tags"))
@@ -2478,6 +2484,7 @@ struct TVSettingsView: View {
     @AppStorage(BilibiliCastController.key) private var receivesCasts = true
     @AppStorage(PlayOnController.key) private var receivesPlayOn = true
     @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = true
+    @AppStorage(StartBadgeSetting.key) private var showsStartBadge = true
     @AppStorage(VideoEnhancement.hdrKey) private var convertsToHDR = false
     @AppStorage(ErrorReports.key) private var sendsErrorReports = true
     @AppStorage(TMDBMatch.key) private var looksUpTMDB = true
@@ -2605,6 +2612,7 @@ struct TVSettingsView: View {
                 TVSettingsLink(title: L10n.text("Subtitle Style"), symbol: "textformat", tint: .gray) { SubtitleStyleView() }
                 TVSettingsLink(title: L10n.text("Subtitle Sources"), symbol: "captions.bubble.fill", tint: .green) { SubtitleSourcesView() }
                 TVSettingsToggle(title: L10n.text("Show Video Info"), isOn: $showsPlaybackInfo)
+                TVSettingsToggle(title: L10n.text("Show Info Badge at Start"), isOn: $showsStartBadge)
             }
     }
     @ViewBuilder private var personalizationGroup: some View {
