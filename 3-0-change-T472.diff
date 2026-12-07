@@ -1,0 +1,710 @@
+diff --git a/App/DiscoverCalendarView.swift b/App/DiscoverCalendarView.swift
+index 47ac4439..ce64b4ef 100644
+--- a/App/DiscoverCalendarView.swift
++++ b/App/DiscoverCalendarView.swift
+@@ -8,14 +8,14 @@ struct DiscoverCalendarView: View {
+     @State private var weeks: [String: TMDBCalendar.Week]
+     @State private var failed = Set<String>()
+     @State private var kind: TMDBCalendar.Kind
+-    @State private var region = TMDBCalendar.Region.preferred
++    @State private var region = TMDBCalendar.Region.all
+     /// The day picked, by date; today until the viewer picks another.
+     @State private var picked: [String: String] = [:]
+ 
+     init(initial: [TMDBCalendar.Kind: TMDBCalendar.Week] = [:], kind: TMDBCalendar.Kind = .anime) {
+         var weeks: [String: TMDBCalendar.Week] = [:]
+         if let anime = initial[.anime] { weeks[Self.key(.anime, .preferred)] = anime }
+-        if let series = initial[.tv] { weeks[Self.key(.tv, .preferred)] = series }
++        if let series = initial[.tv] { weeks[Self.key(.tv, .all)] = series }
+         _weeks = State(initialValue: weeks)
+         _kind = State(initialValue: kind)
+     }
+@@ -442,6 +442,7 @@ extension TMDBCalendar.Kind {
+ extension TMDBCalendar.Region {
+     var title: String {
+         switch self {
++        case .all: L10n.text("All")
+         case .cn: L10n.text("Chinese Series")
+         case .hktw: L10n.text("Hong Kong & Taiwan Series")
+         case .us: L10n.text("American Series")
+diff --git a/App/DiscoverView.swift b/App/DiscoverView.swift
+index 56ba9407..061b3d2d 100644
+--- a/App/DiscoverView.swift
++++ b/App/DiscoverView.swift
+@@ -29,7 +29,7 @@ import TVCore
+         let pending = Self.feeds.filter { refresh || pages[$0] == nil }
+         async let metadata = try? TMDBCatalog.collections()
+         async let anime = try? TMDBCalendar.week(.anime)
+-        async let series = try? TMDBCalendar.week(.tv)
++        async let series = try? TMDBCalendar.week(.tv, region: .all)
+         await withTaskGroup(of: (TMDBCatalog.Feed, TMDBCatalog.Page?).self) { group in
+             for feed in pending {
+                 group.addTask { (feed, try? await TMDBCatalog.page(feed)) }
+@@ -207,7 +207,7 @@ struct DiscoverLibraryView: View {
+                 #if os(tvOS)
+                 .onChange(of: tvScrollTop) { _, _ in withAnimation { reader.scrollTo("discover.top", anchor: .top) } }
+                 #endif
+-                .modifier(DiscoverScrollObserver(offset: Binding(get: { heroState.scrollY }, set: { value in
++                .modifier(DiscoverScrollObserver { value in
+                     // Past the hero's foot the backdrop has faded out and nothing else follows the scroll: the offset
+                     // stops there, so scrolling the shelves no longer draws the backdrop again on every frame (#3412).
+                     let y = min(value, heroHeight)
+@@ -215,7 +215,7 @@ struct DiscoverLibraryView: View {
+                     // Only crossing the hero's foot changes the toolbar, so scrolling doesn't evaluate the page again.
+                     let past = value > heroHeight - 140
+                     if pastHero != past { pastHero = past }
+-                })))
++                })
+                 .scrollIndicators(.hidden)
+                 .refreshable {
+                     if doubanShown {
+@@ -667,7 +667,8 @@ struct DiscoverLibraryView: View {
+             }
+             #else
+             DiscoverRail {
+-                HStack(spacing: 13) {
++                // Lazy, as the other rails: an eager stack laid out every card of the row each time it scrolled in.
++                LazyHStack(spacing: 13) {
+                     ForEach([TMDBCatalog.Feed.family, .animation, .kids], id: \.self) { feed in
+                         RouteLink { DiscoverBrowseView(title: feed.title, filter: .genre(feed == .family ? 10751 : feed == .kids ? 10762 : 16, type: feed == .family ? .movie : .tv)) } label: {
+                             HStack(spacing: 15) {
+@@ -715,7 +716,7 @@ struct DiscoverLibraryView: View {
+         }
+         #else
+         DiscoverRail {
+-            HStack(spacing: 13) {
++            LazyHStack(spacing: 13) {
+                 ForEach([TMDBCatalog.Feed.topTelevision, .topMovies], id: \.self) { feed in
+                     RouteLink { DiscoverListView(feed: feed, initial: model.pages[feed]) } label: {
+                         DiscoverRankingCard(feed: feed, items: Array(model.items(feed).prefix(15)), width: min(width - 33, 520))
+@@ -817,7 +818,9 @@ struct DiscoverLibraryView: View {
+             }.scrollClipDisabled().focusSection()
+             #else
+             DiscoverRail {
+-                HStack(spacing: 13) {
++                // Lazy: each collection card holds a rail of its own, and an eager stack laid out every card and every
++                // title in them whenever the row scrolled into view (35-45 ms on an M5 simulator, many dropped frames).
++                LazyHStack(spacing: 13) {
+                     ForEach(feeds, id: \.self) { feed in
+                         if !model.items(feed).isEmpty {
+                             DiscoverCollection(feed: feed, items: Array(model.items(feed).prefix(8)))
+@@ -1212,15 +1215,18 @@ struct DiscoverScrollReader: ViewModifier {
+     }
+ }
+ 
++/// Hands the scroll offset to `action` on every change. An action, not a `Binding`: SwiftUI reads a binding's value
++/// whenever it updates the view holding it, so a getter reading the page's scroll state made the page depend on the
++/// offset, and every frame of a scroll evaluated it again.
+ struct DiscoverScrollObserver: ViewModifier {
+-    @Binding var offset: CGFloat
++    let action: (CGFloat) -> Void
+     @ViewBuilder func body(content: Content) -> some View {
+         if #available(iOS 18, macOS 15, tvOS 18, *) {
+             content.onScrollGeometryChange(for: CGFloat.self) { geometry in
+                 geometry.contentOffset.y + geometry.contentInsets.top
+-            } action: { _, value in offset = value }
++            } action: { _, value in action(value) }
+         } else {
+-            content.onPreferenceChange(DiscoverScrollKey.self) { offset = $0 }
++            content.onPreferenceChange(DiscoverScrollKey.self) { action($0) }
+         }
+     }
+ }
+@@ -1344,7 +1350,7 @@ private struct DiscoverCollection: View {
+                     }.frame(width: 450, height: 270).clipped()
+                 }.buttonStyle(.plain)
+                 ScrollView(.horizontal) {
+-                    HStack(alignment: .top, spacing: 27.5) {
++                    LazyHStack(alignment: .top, spacing: 27.5) {
+                         ForEach(items, id: \.key) { item in
+                             RouteLink { DiscoverDetailView(item: item) } label: {
+                                 DiscoverTile(item: item, landscape: true).frame(width: 160)
+diff --git a/App/HLSProxy.swift b/App/HLSProxy.swift
+index 120b1f2a..1c497ab0 100644
+--- a/App/HLSProxy.swift
++++ b/App/HLSProxy.swift
+@@ -1,4 +1,4 @@
+-#if os(macOS)
++#if os(macOS) || os(tvOS)
+ import Foundation
+ import Network
+ import TVCore
+diff --git a/App/PlaybackView.swift b/App/PlaybackView.swift
+index b3d51ba3..5e3d139e 100644
+--- a/App/PlaybackView.swift
++++ b/App/PlaybackView.swift
+@@ -262,6 +262,9 @@ import IOKit.pwr_mgt
+     /// Plays another line of the same episode when this file can't play here (an MKV original);
+     /// returns that line's name, or nil when there is none.
+     var onUnplayableFile: (() -> String?)?
++    /// A fresh link to the episode playing, from its source: a signed address that expired mid-episode plays on from
++    /// where it was instead of ending in an error. Nil where nothing can re-resolve the episode (T472, #B站断播).
++    var renewLink: (@MainActor (Channel) async -> Channel?)?
+     /// Every line failed or never started: switch to the title's other sources (`Store.failoverFromPlayer`); true when it began.
+     var onSourceExhausted: (() -> Bool)?
+     private var sourceSwitched = false
+@@ -338,6 +341,10 @@ import IOKit.pwr_mgt
+     private var liveReadyAt: ContinuousClock.Instant?
+     /// The episode was already asked for again after its server ignored AVPlayer's byte range.
+     private var rangeRetried = false
++    /// An Apple TV playlist AVPlayer refused to open at all gets one retry through the local HLS adapter.
++    private var proxyRetried = false
++    /// When the episode last asked its source for a fresh link after the server refused the one playing (`renewRefusedLink`).
++    private var refusalRenewedAt: ContinuousClock.Instant?
+     /// When the loopback server behind the episode last listened again (`recoverLoopback`).
+     private var loopbackRecovered: ContinuousClock.Instant?
+     /// How often the episode opened again after its connection dropped (`resumeAfterDrop`), and whether it did yet.
+@@ -448,6 +455,54 @@ import IOKit.pwr_mgt
+         return true
+     }
+ 
++    #if os(tvOS)
++    /// A VOD playlist an Apple TV refuses to open at all (CoreMedia -12718 at startup): fetch the playlist and
++    /// resolve its redirects and segment addresses through the local HLS adapter, then open that instead, as the
++    /// Mac always does. Once per open; the adapter stops with the episode. (Yingxia 1.7.7's tvOS retry, T472.)
++    private func retryViaProxy(after failure: Error?, channel: Channel, url: URL, generation active: UUID) -> Bool {
++        guard !proxyRetried, !isLive, url.pathExtension.lowercased() == "m3u8", ["http", "https"].contains(url.scheme),
++              channel.url.scheme != DownloadLibrary.scheme,
++              !Remux.isRemuxed(url), !EmbeddedJarHost.isPluginProxy(url), !LocalMediaServer.shared.serves(url),
++              !["127.0.0.1", "localhost"].contains(url.host() ?? ""),
++              Self.coreMediaFailure(failure, code: -12718) else { return false }
++        proxyRetried = true
++        detachItem(); observation = nil; loading = true
++        Diagnostics.shared.record(.warning, "player", "tvOS playlist refused at startup; through the local adapter host=\(url.host() ?? "-") \(failure.map(Self.describe) ?? "-")")
++        preparation = Task { [weak self] in
++            let adapter = HLSProxy(headers: channel.headers.merging(CloudStreams.playlistHeaders(for: url) ?? [:]) { $1 })
++            var proxied: URL?
++            do { proxied = try await adapter.start(url: url) }
++            catch {
++                let failure = error
++                Task { await adapter.stop() }
++                if !Task.isCancelled { Diagnostics.shared.record(.error, "player", "proxy failed host=\(channel.url.host() ?? "-") \(Self.describe(failure))") }
++                guard let self, self.generation == active, !Task.isCancelled else { return }
++                if self.tryNextLine(after: failure) { return }
++                self.loading = false
++                self.error = failure.localizedDescription
++                return
++            }
++            guard let self, self.generation == active, !Task.isCancelled, let proxied else {
++                Task { await adapter.stop() }
++                return
++            }
++            self.proxy = adapter
++            self.configure(channel, url: proxied, generation: active)
++        }
++        return true
++    }
++
++    /// The Core Media code behind a failure, through its underlying errors.
++    nonisolated static func coreMediaFailure(_ error: Error?, code: Int) -> Bool {
++        var current = error as NSError?
++        while let error = current {
++            if error.domain == "CoreMediaErrorDomain", error.code == code { return true }
++            current = error.userInfo[NSUnderlyingErrorKey] as? NSError
++        }
++        return false
++    }
++    #endif
++
+     /// iOS and tvOS take back a suspended app's listening sockets: after a pause in the background, AVPlayer finds
+     /// the loopback server behind a repackaged file, a plugin's proxy or a saved download refusing (-1004) and gives
+     /// up 30 s later.
+@@ -899,7 +954,7 @@ import IOKit.pwr_mgt
+     private var observation: NSKeyValueObservation?
+     private var failureObserver: NSObjectProtocol?
+     private var preparation: Task<Void, Never>?
+-    #if os(macOS)
++    #if os(macOS) || os(tvOS)
+     private var proxy: HLSProxy?
+     #endif
+     /// The session on screen, which casts from the Bilibili app control.
+@@ -947,6 +1002,74 @@ import IOKit.pwr_mgt
+         return true
+     }
+ 
++    /// Plays `renewed`, a fresh link to the episode `channel` from its source, from `position`. True once it is handled
++    /// (playing, an MKV the device can't play, or a playback that moved on meanwhile); false when it can't be prepared,
++    /// logged under `context`, for the caller's fallback.
++    private func reopen(_ channel: Channel, renewed: Channel, at position: Double, generation active: UUID, context: String) async -> Bool {
++        let reopened = Channel(name: channel.name, group: channel.group, url: renewed.url, logo: channel.logo,
++                               headers: renewed.headers, skipScope: channel.skipScope, historyContext: channel.historyContext,
++                               resumePosition: position > 0 ? position : channel.resumePosition,
++                               subtitles: renewed.subtitles.isEmpty ? channel.subtitles : renewed.subtitles,
++                               skips: renewed.skips.isEmpty ? channel.skips : renewed.skips,
++                               bilibiliPart: channel.bilibiliPart)
++        do {
++            let prepared = try await prepare(reopened)
++            guard generation == active, !Task.isCancelled else { Self.stopAdapter(prepared); return true }
++            if prepared.matroska {
++                Self.stopAdapter(prepared)
++                if let line = onUnplayableFile?() {
++                    Diagnostics.shared.record(.warning, "player", "mkv original; switching to line=\(line)")
++                    switchNotice = L10n.text("The original file is MKV, which Apple devices can't play, so the %@ line is playing instead.", line)
++                } else {
++                    Diagnostics.shared.record(.warning, "player", "mkv original; no transcoded line")
++                    error = L10n.text("This video is an MKV file, which Apple devices can't play."); loading = false
++                }
++                return true
++            }
++            if position > 0 { pendingResume = position }
++            // A renewed source can add or replace native markers for this same episode.
++            sourceSkips = reopened.skips; skipOffer = nil
++            playing = reopened; automatic = prepared.url
++            configure(reopened, url: prepared.url, generation: active)
++            return true
++        } catch {
++            guard generation == active, !Task.isCancelled else { return true }
++            Diagnostics.shared.failure("player", context, error)
++            return false
++        }
++    }
++
++    /// A link its server refused (HTTP 401, 403, 404 or 410), before it played or while it played. For a catalog episode
++    /// that is usually a signed link that expired: an "interrupted" 403 is one that played first. The source is asked for
++    /// a fresh link, which plays from where this one was, at most once a minute, so a source whose links are refused at
++    /// once still ends in its error. When the source gives no link, the same one, or one that can't be prepared,
++    /// `otherwise` goes on as the failure would have. (Yingxia 1.7.7's refused-link renewal; fixes the B站 ~20-minute
++    /// stop, whose signed link expires mid-episode, T472.)
++    private func renewRefusedLink(after failure: Error?, refused: Bool, channel: Channel, generation active: UUID,
++                                  otherwise: @escaping @MainActor () -> Void) -> Bool {
++        guard refused || [401, 403, 404, 410].contains(transfer.httpStatus ?? 0),
++              !isLive, renewLink != nil, channel.historyContext != nil,
++              refusalRenewedAt.map({ $0.duration(to: .now) > .seconds(60) }) ?? true else { return false }
++        refusalRenewedAt = .now
++        let current = player.currentTime().seconds
++        let position = current.isFinite && current > 1 ? current : (pendingResume ?? 0)
++        detachItem(); observation = nil; loading = true
++        Diagnostics.shared.record(.warning, "player", "link refused at=\(Int(position))s \(failure.map(Self.describe) ?? "-"); asking the source for a fresh one")
++        preparation = Task { [weak self] in
++            guard let self else { return }
++            let renewed = await self.renewLink?(channel)
++            guard self.generation == active, !Task.isCancelled else { return }
++            if let renewed, renewed.url != channel.url {
++                if await self.reopen(channel, renewed: renewed, at: position, generation: active, context: "refused renew prepare") { return }
++            } else {
++                Diagnostics.shared.record(.warning, "player", "refused link not renewed: the source gave \(renewed == nil ? "no link" : "the same link")")
++            }
++            guard self.generation == active, !Task.isCancelled else { return }
++            otherwise()
++        }
++        return true
++    }
++
+     private func open(_ channel: Channel) {
+         savedDownload = channel.url.scheme == DownloadLibrary.scheme
+         stop(); error = nil; errorSymbol = "play.slash.fill"; loading = true; showsPicture = false; openedAt = .now; qualities = []; quality = nil; switchNotice = nil
+@@ -954,6 +1077,7 @@ import IOKit.pwr_mgt
+         begin(channel, live: live)
+         isLive = live
+         rangeRetried = false
++        proxyRetried = false; refusalRenewedAt = nil
+         loopbackRecovered = nil; dropRecovery = PlaybackDropRecovery(); reopenedAfterDrop = false; silentStall.reset()
+         ErrorReports.shared.playing(live: isLive, format: channel.url.pathExtension, source: channel.historyContext?.sourceKey)
+         let activeGeneration = generation
+@@ -978,7 +1102,7 @@ import IOKit.pwr_mgt
+                 self.error = error.localizedDescription; self.loading = false; return
+             }
+             guard self.generation == activeGeneration, !Task.isCancelled else { return Self.stopAdapter(prepared) }
+-            #if os(macOS)
++            #if os(macOS) || os(tvOS)
+             self.proxy = prepared.adapter
+             #endif
+             // Drives keep originals as uploaded. One that couldn't be repackaged for AVPlayer: say so now, or
+@@ -1402,16 +1526,24 @@ import IOKit.pwr_mgt
+                     if self.retryHDR(after: failure, channel: channel, url: url, generation: activeGeneration) { return }
+                     if self.retryConvertingAudio(after: failure, channel: channel, url: url, generation: activeGeneration) { return }
+                     if self.recoverLoopback(Self.urlErrorCode(failure), channel: channel, url: url, generation: activeGeneration) { return }
+-                    if self.resumeAfterDrop(failure, channel: channel, url: url, generation: activeGeneration) { return }
+-                    Diagnostics.shared.record(.error, "player", "failed host=\(self.transfer.host ?? channel.url.host() ?? "-") \(self.transfer.failure.map { "upstream=\($0) " } ?? "")\(detail) \(self.failureContext(channel, url: url, item: item))")
+-                    if self.tryNextLine(after: failure) { return }
+-                    // A refused link is usually an expired one: say so in plain words rather than the system's.
+-                    let expired = refused || [401, 403, 404, 410].contains(self.transfer.httpStatus ?? 0)
+-                    self.loading = false
+-                    self.errorSymbol = expired ? "clock.badge.exclamationmark" : network ? "wifi.exclamationmark" : "play.slash.fill"
+-                    self.error = expired ? L10n.text("This episode's link may have expired. Open it again, or try another line.")
+-                        : Remux.isDolbyVision(url) && Self.refusedContent(failure) ? Self.dolbyVisionRefused
+-                        : message ?? L10n.text("This media cannot be played. Try another channel or source.")
++                    #if os(tvOS)
++                    if self.retryViaProxy(after: failure, channel: channel, url: url, generation: activeGeneration) { return }
++                    #endif
++                    let giveUp = { [weak self] in
++                        guard let self else { return }
++                        if self.resumeAfterDrop(failure, channel: channel, url: url, generation: activeGeneration) { return }
++                        Diagnostics.shared.record(.error, "player", "failed host=\(self.transfer.host ?? channel.url.host() ?? "-") \(self.transfer.failure.map { "upstream=\($0) " } ?? "")\(detail) \(self.failureContext(channel, url: url, item: item))")
++                        if self.tryNextLine(after: failure) { return }
++                        // A refused link is usually an expired one: say so in plain words rather than the system's.
++                        let expired = refused || [401, 403, 404, 410].contains(self.transfer.httpStatus ?? 0)
++                        self.loading = false
++                        self.errorSymbol = expired ? "clock.badge.exclamationmark" : network ? "wifi.exclamationmark" : "play.slash.fill"
++                        self.error = expired ? L10n.text("This episode's link may have expired. Open it again, or try another line.")
++                            : Remux.isDolbyVision(url) && Self.refusedContent(failure) ? Self.dolbyVisionRefused
++                            : message ?? L10n.text("This media cannot be played. Try another channel or source.")
++                    }
++                    if self.renewRefusedLink(after: failure, refused: refused, channel: channel, generation: activeGeneration, otherwise: giveUp) { return }
++                    giveUp()
+                 }
+             }
+         }
+@@ -1421,10 +1553,15 @@ import IOKit.pwr_mgt
+             Task { @MainActor [weak self] in
+                 guard let self, self.generation == activeGeneration else { return }
+                 if self.recoverLoopback(Self.urlErrorCode(failure), channel: channel, url: url, generation: activeGeneration) { return }
+-                if self.resumeAfterDrop(failure, channel: channel, url: url, generation: activeGeneration) { return }
+-                Diagnostics.shared.record(.error, "player", "interrupted host=\(self.transfer.host ?? channel.url.host() ?? "-") at=\(Int(self.player.currentTime().seconds.isFinite ? self.player.currentTime().seconds : -1))s \(failure.map(Self.describe) ?? "-") \(self.failureContext(channel, url: url, item: item))")
+-                if self.tryNextLine(after: failure) { return }
+-                self.error = message ?? L10n.text("Playback was interrupted."); self.loading = false
++                let interrupted = { [weak self] in
++                    guard let self else { return }
++                    if self.resumeAfterDrop(failure, channel: channel, url: url, generation: activeGeneration) { return }
++                    Diagnostics.shared.record(.error, "player", "interrupted host=\(self.transfer.host ?? channel.url.host() ?? "-") at=\(Int(self.player.currentTime().seconds.isFinite ? self.player.currentTime().seconds : -1))s \(failure.map(Self.describe) ?? "-") \(self.failureContext(channel, url: url, item: item))")
++                    if self.tryNextLine(after: failure) { return }
++                    self.error = message ?? L10n.text("Playback was interrupted."); self.loading = false
++                }
++                if self.renewRefusedLink(after: failure, refused: false, channel: channel, generation: activeGeneration, otherwise: interrupted) { return }
++                interrupted()
+             }
+         }
+         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+@@ -1647,7 +1784,7 @@ import IOKit.pwr_mgt
+         skipNotice = nil; introNoticeUntil = nil
+         position = 0; duration = 0; editingSkip = false; resumeAfterEditing = false; seekingSegment = false
+         sourceSkips = []; skipOffer = nil; skippedSource = []; chapters = []; bilibiliPart = nil
+-        onPlaybackEnded = nil; onUnplayableFile = nil; onSourceExhausted = nil
++        onPlaybackEnded = nil; onUnplayableFile = nil; onSourceExhausted = nil; renewLink = nil
+         if player.currentItem != nil {
+             let seconds = player.currentTime().seconds
+             Diagnostics.shared.record(.info, "player", "stop at=\(seconds.isFinite ? Int(seconds) : -1)s")
+@@ -1657,7 +1794,7 @@ import IOKit.pwr_mgt
+         lineWatch?.cancel(); lineWatch = nil
+         sampler?.cancel(); sampler = nil
+         transfer = Transfer(); steps = []
+-        #if os(macOS)
++        #if os(macOS) || os(tvOS)
+         if let proxy { Task { await proxy.stop() } }; proxy = nil
+         #endif
+         observation = nil
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index e55e1f78..b9ee1841 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -2544,6 +2544,8 @@ extension Store {
+         guard let store else { return false }
+         return store.failoverFromPlayer(channel) { session?.lineSwitchFailed($0) }
+     }
++    // A signed link the server refuses mid-episode (B站's ~20-minute expiry) is asked of the source again, once (T472).
++    session.renewLink = { [weak store] playing in await store?.renewedChannel(for: playing) }
+ }
+ 
+ /// The info panel in a corner of the picture (Settings → Show Video Info, off by default): the video and audio
+diff --git a/App/Store.swift b/App/Store.swift
+index 593d7644..f484bdea 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -1345,6 +1345,20 @@ import TVCore
+         remember(catalog.video, client: catalog.client, for: next)
+     }
+ 
++    /// A fresh link to the episode playing, from its source: a signed address the server refused (before or while it
++    /// played, as B站's mid-episode expiry) is asked of the source again. Nil when the episode is no longer in the
++    /// catalog on screen or the source won't answer (T472).
++    func renewedChannel(for channel: Channel) async -> Channel? {
++        guard let context = channel.historyContext, let catalog = catalog(for: channel),
++              let episode = catalog.video.episodes.first(where: { $0.id == context.episodeID && $0.flag == context.episodeFlag })
++                ?? catalog.video.episodes.first(where: { $0.id == context.episodeID }) else { return nil }
++        do { return try await catalog.client.playback(episode) }
++        catch {
++            if !(error is CancellationError) { Diagnostics.shared.failure("catalog", "renew episode \(catalog.client.reportContext) flag=\(episode.flag)", error) }
++            return nil
++        }
++    }
++
+     func catalog(for channel: Channel) -> PlaybackCatalog? {
+         guard let catalog = playbackCatalog, catalog.scope == channel.historyContext?.id else { return nil }
+         return catalog
+diff --git a/App/WatchNowPhone.swift b/App/WatchNowPhone.swift
+index 79e160bb..88929f4b 100644
+--- a/App/WatchNowPhone.swift
++++ b/App/WatchNowPhone.swift
+@@ -41,19 +41,20 @@ struct WatchNowPhonePage: View {
+                     .padding(.top, entries.isEmpty ? 8 : 0)
+                     .padding(.bottom, 28)
+                     }
+-                    .background {
+-                        GeometryReader { geometry in
+-                            Color.clear.preference(key: DiscoverScrollKey.self, value: -geometry.frame(in: .named("watchNowScroll")).minY)
+-                        }
+-                    }
++                    // As Discover (#3412): the geometry reader only on iOS 17 and macOS 14. On later systems it changed on
++                    // every frame of a scroll and evaluated the whole page again each time.
++                    .modifier(DiscoverScrollReader(space: "watchNowScroll"))
+                 }
+                 .coordinateSpace(name: "watchNowScroll")
+-                .modifier(DiscoverScrollObserver(offset: Binding(get: { hero.scrollY }, set: { value in
+-                    hero.scrollY = value
++                .modifier(DiscoverScrollObserver { value in
++                    // Past the hero's foot the backdrop has faded out: the offset stops there, as on Discover, so
++                    // scrolling the rows no longer draws the backdrop again on every frame.
++                    let y = min(value, heroHeight)
++                    if hero.scrollY != y { hero.scrollY = y }
+                     // Only crossing the hero's foot changes the bar, so scrolling doesn't evaluate the page again.
+                     let past = value > heroHeight - 140
+                     if pastHero != past { pastHero = past }
+-                })))
++                })
+                 .scrollIndicators(.hidden)
+             }
+             #if os(macOS)
+diff --git a/App/WatchNowTV.swift b/App/WatchNowTV.swift
+index 62df0a10..49c4ae57 100644
+--- a/App/WatchNowTV.swift
++++ b/App/WatchNowTV.swift
+@@ -37,14 +37,15 @@ struct WatchNowTVPage: View {
+                         // pill, as on Discover.
+                         .padding(.top, entries.isEmpty ? 150 : 0)
+                         .padding(.bottom, 60)
+-                        .background {
+-                            GeometryReader { geometry in
+-                                Color.clear.preference(key: DiscoverScrollKey.self, value: -geometry.frame(in: .named("watchNowScroll")).minY)
+-                            }
+-                        }
++                        // As Discover (#3412): the geometry reader only on tvOS 17, where there is no onScrollGeometryChange.
++                        .modifier(DiscoverScrollReader(space: "watchNowScroll"))
+                     }
+                     .coordinateSpace(name: "watchNowScroll")
+-                    .modifier(DiscoverScrollObserver(offset: Binding(get: { hero.scrollY }, set: { hero.scrollY = $0 })))
++                    // Stops at the hero's foot, where the backdrop has faded out, as on Discover.
++                    .modifier(DiscoverScrollObserver { value in
++                        let y = min(value, heroHeight)
++                        if hero.scrollY != y { hero.scrollY = y }
++                    })
+                     .scrollIndicators(.hidden)
+                     .scrollClipDisabled()
+                     #if DEBUG
+diff --git a/Config/Info-TVBox-iOS.plist b/Config/Info-TVBox-iOS.plist
+index 404df4fc..14ca11c1 100644
+--- a/Config/Info-TVBox-iOS.plist
++++ b/Config/Info-TVBox-iOS.plist
+@@ -116,6 +116,52 @@
+ 		<string>UIInterfaceOrientationLandscapeLeft</string>
+ 		<string>UIInterfaceOrientationLandscapeRight</string>
+ 	</array>
++	<key>UTImportedTypeDeclarations</key>
++	<array>
++		<dict>
++			<key>UTTypeConformsTo</key>
++			<array>
++				<string>public.text</string>
++			</array>
++			<key>UTTypeDescription</key>
++			<string>SubRip Subtitles</string>
++			<key>UTTypeIdentifier</key>
++			<string>com.tvbox.xiplayer.subrip</string>
++			<key>UTTypeTagSpecification</key>
++			<dict>
++				<key>public.filename-extension</key>
++				<array>
++					<string>srt</string>
++				</array>
++				<key>public.mime-type</key>
++				<array>
++					<string>application/x-subrip</string>
++				</array>
++			</dict>
++		</dict>
++		<dict>
++			<key>UTTypeConformsTo</key>
++			<array>
++				<string>public.text</string>
++			</array>
++			<key>UTTypeDescription</key>
++			<string>SubStation Alpha Subtitles</string>
++			<key>UTTypeIdentifier</key>
++			<string>com.tvbox.xiplayer.substation-alpha</string>
++			<key>UTTypeTagSpecification</key>
++			<dict>
++				<key>public.filename-extension</key>
++				<array>
++					<string>ass</string>
++					<string>ssa</string>
++				</array>
++				<key>public.mime-type</key>
++				<array>
++					<string>text/x-ssa</string>
++				</array>
++			</dict>
++		</dict>
++	</array>
+ 	<key>XiPlayerAccountsServer</key>
+ 	<string>$(ACCOUNTS_SERVER)</string>
+ 	<key>XiPlayerAppleSignIn</key>
+diff --git a/Config/Info-TVBox-macOS.plist b/Config/Info-TVBox-macOS.plist
+index c3a5406b..8602e8f4 100644
+--- a/Config/Info-TVBox-macOS.plist
++++ b/Config/Info-TVBox-macOS.plist
+@@ -86,6 +86,52 @@
+ 	</array>
+ 	<key>UILaunchScreen</key>
+ 	<dict/>
++	<key>UTImportedTypeDeclarations</key>
++	<array>
++		<dict>
++			<key>UTTypeConformsTo</key>
++			<array>
++				<string>public.text</string>
++			</array>
++			<key>UTTypeDescription</key>
++			<string>SubRip Subtitles</string>
++			<key>UTTypeIdentifier</key>
++			<string>com.tvbox.xiplayer.subrip</string>
++			<key>UTTypeTagSpecification</key>
++			<dict>
++				<key>public.filename-extension</key>
++				<array>
++					<string>srt</string>
++				</array>
++				<key>public.mime-type</key>
++				<array>
++					<string>application/x-subrip</string>
++				</array>
++			</dict>
++		</dict>
++		<dict>
++			<key>UTTypeConformsTo</key>
++			<array>
++				<string>public.text</string>
++			</array>
++			<key>UTTypeDescription</key>
++			<string>SubStation Alpha Subtitles</string>
++			<key>UTTypeIdentifier</key>
++			<string>com.tvbox.xiplayer.substation-alpha</string>
++			<key>UTTypeTagSpecification</key>
++			<dict>
++				<key>public.filename-extension</key>
++				<array>
++					<string>ass</string>
++					<string>ssa</string>
++				</array>
++				<key>public.mime-type</key>
++				<array>
++					<string>text/x-ssa</string>
++				</array>
++			</dict>
++		</dict>
++	</array>
+ 	<key>XiPlayerAccountsServer</key>
+ 	<string>$(ACCOUNTS_SERVER)</string>
+ 	<key>XiPlayerAppleSignIn</key>
+diff --git a/Sources/TVCore/MusicResolution.swift b/Sources/TVCore/MusicResolution.swift
+index b156d92a..fd496865 100644
+--- a/Sources/TVCore/MusicResolution.swift
++++ b/Sources/TVCore/MusicResolution.swift
+@@ -392,6 +392,10 @@ public struct MusicResolver: Sendable {
+         }
+         // A cooling channel is only asked when nothing else is left: one probe, after the others.
+         var queue = ready + cooling
++        // The other catalogs' channels for the song, looked up alongside the channels here: when this catalog's
++        // channel answered first and its stream then gave no sound, the player had no other channel to move to (#4837).
++        let wider = companions.map { Task { await $0.find(track) } }
++        defer { wider?.cancel() }
+         var attempts: [MusicAttempt] = [], found: [Found] = [], order = 0
+ 
+         while !queue.isEmpty {
+@@ -425,7 +429,9 @@ public struct MusicResolver: Sendable {
+                 return nil
+             }
+             if let winner {
+-                return selection(track, winner, degraded: preference.wantsLossless && !winner.probe.format.isLossless, attempts: attempts, untried: queue)
++                return selection(track, winner, degraded: preference.wantsLossless && !winner.probe.format.isLossless, attempts: attempts,
++                                 untried: await companionsUntried(after: queue, lookup: wider, track: track,
++                                                                  asked: Set(attempts.map(\.candidate.id)).union(excluding)))
+             }
+         }
+         for candidate in queue {
+@@ -434,12 +440,12 @@ public struct MusicResolver: Sendable {
+         let usable = Self.usable(found, for: preference)
+         var widerFailure: MusicProviderError?
+         // Every channel failed: the same recording in another catalog may have one that works.
+-        if usable.isEmpty, let companions, deadline.timeIntervalSinceNow > 2,
+-           let wider = await companions.find(track), wider.ids.count > track.ids.count {
++        if usable.isEmpty, let wider, deadline.timeIntervalSinceNow > 2,
++           let widened = await wider.value, widened.ids.count > track.ids.count {
+             var rest = self; rest.budget = deadline.timeIntervalSinceNow
+             let tried = Set(attempts.map(\.candidate.id)).union(excluding)
+             do {
+-                var selection = try await rest.select(wider, preference: preference, excluding: tried, cache: cache)
++                var selection = try await rest.select(widened, preference: preference, excluding: tried, cache: cache)
+                 selection.attempts = attempts.filter { attempt in if case .skipped = attempt.outcome { false } else { true } } + selection.attempts
+                 return selection
+             } catch { widerFailure = MusicProviderError(error) }
+@@ -457,7 +463,27 @@ public struct MusicResolver: Sendable {
+             if !channelsListed { throw MusicProviderError.noChannels }
+             throw Self.summary(failures, budgetSpent: !queue.isEmpty)
+         }
+-        return selection(track, best, degraded: preference.wantsLossless && !best.probe.format.isLossless, attempts: attempts, untried: queue)
++        return selection(track, best, degraded: preference.wantsLossless && !best.probe.format.isLossless, attempts: attempts,
++                         untried: await companionsUntried(after: queue, lookup: wider, track: track,
++                                                          asked: Set(attempts.map(\.candidate.id)).union(excluding)))
++    }
++
++    /// The song's channels left untried, plus the other catalogs' channels when their lookup already answered. Waiting
++    /// for it would delay the start; a song still being looked up keeps its own catalog's channels only (#4837).
++    private func companionsUntried(after untried: [MusicCandidate], lookup: Task<MusicTrack?, Never>?, track: MusicTrack,
++                                   asked: Set<String>) async -> [MusicCandidate] {
++        guard let lookup else { return untried }
++        let answered: MusicTrack?? = await withTaskGroup(of: MusicTrack??.self) { group in
++            group.addTask { await lookup.value }
++            group.addTask { try? await Task.sleep(for: .milliseconds(120)); return nil }
++            let first = await group.next()!
++            group.cancelAll()
++            return first
++        }
++        guard let more = answered ?? nil, more.ids.count > track.ids.count else { return untried }
++        // candidates(for:) already lists them in the routes' priority order, as when the song is found everywhere.
++        let extra = candidates(for: more).filter { !asked.contains($0.id) && !untried.contains($0) }
++        return untried + extra
+     }
+ 
+     /// What can play: only lossless for lossless-only; for a lossy preference, lossy streams, with
+diff --git a/Sources/TVCore/RemuxPlan.swift b/Sources/TVCore/RemuxPlan.swift
+index 0fcbeee8..aaa492e4 100644
+--- a/Sources/TVCore/RemuxPlan.swift
++++ b/Sources/TVCore/RemuxPlan.swift
+@@ -132,7 +132,9 @@ struct RemuxPlan: Sendable, Equatable {
+     static func make(streams: [Stream], keyframes: [Int64], start: Int64, duration: Int64, size: Int64, device: Device) -> RemuxPlan? {
+         guard duration > 0, let video = streams.first(where: { $0.kind == .video && $0.width > 0 && $0.height > 0 }) else { return nil }
+         var tracks = [videoTrack(video, device: device)]
+-        tracks += streams.filter { $0.kind == .audio && $0.channels > 0 }.prefix(8).map { audioTrack($0) }
++        // A sound FFmpeg can't name ("none": a codec it doesn't know, such as some Matroska files' first track) can be
++        // neither copied nor decoded to AAC; planned anyway, it failed every segment and nothing played (#4832).
++        tracks += streams.filter { $0.kind == .audio && $0.channels > 0 && $0.codec != "none" }.prefix(8).map { audioTrack($0) }
+         tracks += streams.filter { $0.kind == .subtitle && ($0.isText || device.bitmapSubtitles && bitmapCodecs.contains($0.codec)) }
+             .prefix(16).map { Track(stream: $0) }
+         let bounds = segmentBounds(keyframes: keyframes, start: start, duration: duration, copied: tracks[0].mode == .copy)
+diff --git a/Sources/TVCore/TMDBCalendar.swift b/Sources/TVCore/TMDBCalendar.swift
+index 762c4bf9..767bae78 100644
+--- a/Sources/TVCore/TMDBCalendar.swift
++++ b/Sources/TVCore/TMDBCalendar.swift
+@@ -8,7 +8,7 @@ public enum TMDBCalendar {
+ 
+     /// Series by where they're made (the Worker's REGIONS).
+     public enum Region: String, Codable, CaseIterable, Hashable, Sendable {
+-        case cn, hktw, us, jp, kr, gb
++        case all, cn, hktw, us, jp, kr, gb
+         /// The viewer's own, by the app's language.
+         public static var preferred: Region {
+             switch L10n.resolvedLanguage() {
+diff --git a/Tests/TVCoreTests/RemuxTests.swift b/Tests/TVCoreTests/RemuxTests.swift
+index d71a6976..ed340166 100644
+--- a/Tests/TVCoreTests/RemuxTests.swift
++++ b/Tests/TVCoreTests/RemuxTests.swift
+@@ -73,6 +73,10 @@ import VideoToolbox
+         let stereo = RemuxPlan.audioTrack(streams[3], surround: false)
+         #expect(stereo.mode == .aac && stereo.channels == 2 && stereo.bitRate == 160_000 && RemuxPlan.channels(stereo) == "2")
+         #expect(RemuxPlan.audioTrack(streams[2], surround: false).mode == .copy)
++        // A sound of a codec FFmpeg doesn't know is left out instead of failing every segment (#4832).
++        let unknown = [streams[0], Stream(index: 1, kind: .audio, codec: "none", channels: 6), streams[2]]
++        let kept = try #require(RemuxPlan.make(streams: unknown, keyframes: [], start: 0, duration: 60_000_000, size: 0, device: .init()))
++        #expect(kept.tracks.map(\.stream.index) == [0, 2])
+         // No picture, nothing to play.
+         #expect(RemuxPlan.make(streams: [streams[1]], keyframes: [], start: 0, duration: 1, size: 0, device: .init()) == nil)
+     }
