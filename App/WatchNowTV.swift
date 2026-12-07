@@ -68,6 +68,13 @@ struct WatchNowTVPage: View {
             }
             .id("continue")
         }
+        // Order Dong set (T478): Continue Watching, then Favorites, then Pinned Sources, then the recommendations.
+        if sections.contains(.favorites), !store.favorites.filmsAndSeries.isEmpty {
+            WatchNowTVRail(title: L10n.text("Favorites"), seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.height) { store.section = .favorites }) {
+                ForEach(Array(store.favorites.filmsAndSeries.prefix(20))) { WatchNowTVFavorite(item: $0) }
+            }
+            .id("favorites")
+        }
         if sections.contains(.pinnedSources) {
             let pinned = store.orderedSites(config).filter { store.pinnedSources.contains($0, origin: config.origin) }
             if !pinned.isEmpty {
@@ -102,12 +109,6 @@ struct WatchNowTVPage: View {
             }
         }
         if sections.contains(.recommendations) { RecommendationsView(config: config, rails: true).id("recommendations") }
-        if sections.contains(.favorites), !store.favorites.filmsAndSeries.isEmpty {
-            WatchNowTVRail(title: L10n.text("Favorites"), seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.height) { store.section = .favorites }) {
-                ForEach(Array(store.favorites.filmsAndSeries.prefix(20))) { WatchNowTVFavorite(item: $0) }
-            }
-            .id("favorites")
-        }
     }
 }
 
