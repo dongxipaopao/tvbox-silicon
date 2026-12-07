@@ -33,7 +33,9 @@ struct CacheSettingsView: View {
                     FormLabel(symbol: "chart.bar.fill", tint: Brand.cyan, title: L10n.text("Cache Progress Bar"))
                     #endif
                 }
+                #if !os(tvOS)
                 .settingsSwitch()
+                #endif
             }
             SettingsGroup(footer: L10n.text("Clears artwork, episode lists and address mappings. Playback history, subscriptions, pinned sources and skip settings are kept.")) {
                 SettingsActionRow(title: L10n.text(clearing ? "Clearing…" : "Clear local cache"), destructive: true) { confirmsClear = true }

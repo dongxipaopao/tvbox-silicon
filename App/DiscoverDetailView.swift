@@ -1801,9 +1801,9 @@ struct DiscoverTVActionStyle: ButtonStyle {
 @MainActor enum DiscoverDetailCache { static var values: [String: TMDBMatch.Details] = [:] }
 
 /// The synopsis "Expand" button: light text on the page; focused, a white capsule with dark text (readable on any backdrop).
-private struct TVExpandStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { Body(configuration: configuration) }
-    struct Body: View {
+struct TVExpandStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View { ExpandBody(configuration: configuration) }
+    struct ExpandBody: View {
         let configuration: ButtonStyleConfiguration
         @Environment(\.isFocused) private var focused
         var body: some View {
