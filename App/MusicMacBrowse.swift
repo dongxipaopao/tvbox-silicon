@@ -294,7 +294,7 @@ struct MusicBrowseShelves: View {
             ForEach(shown) { section in
                 VStack(alignment: .leading, spacing: MusicBrowseMetrics.headerSpacing) {
                     MusicSectionLink(title: section.title) {
-                        MusicCollectionsPage(title: section.title, collections: section.collections, columns: section.id == MusicBrowse.moreCharts ? 3 : nil)
+                        MusicCollectionsPage(title: section.title, collections: section.collections, columns: 3)
                     }
                     ScrollStrip(overlayArrows: true, arrowCenter: MusicBrowseMetrics.cover / 2) { tiles(section.collections) }
                 }
@@ -409,14 +409,9 @@ struct MusicPlaylistTile: View {
 struct MusicCollectionsPage: View {
     let title: String
     let collections: [MusicCollection]
-    /// iPhone and iPad: a fixed count of covers to a line, spread evenly across the width (More Charts, T481); nil keeps
+    /// iPhone and iPad: a fixed count of covers to a line, spread evenly across the width (every built-in shelf of the Music page, T481/T488; search results keep the default); nil keeps
     /// as many as fit.
     var columns: Int? = nil
-    #if os(iOS)
-    @Environment(\.horizontalSizeClass) private var sizeClass
-    /// Every built-in shelf's See All page (charts, playlists, search results) is three to a line on a phone (T488).
-    private var lineCount: Int? { columns ?? (sizeClass == .compact ? 3 : nil) }
-    #endif
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
@@ -431,7 +426,7 @@ struct MusicCollectionsPage: View {
                 .focusSection()
                 #else
                 #if os(iOS)
-                if let columns = lineCount {
+                if let columns {
                     MusicImmersiveGrid(items: collections, minimum: MusicBrowseMetrics.cover, spacing: 14, rowSpacing: 20, fixedColumns: columns) { _, collection, side in
                         MusicCollectionTile(collection: collection, size: side)
                     }
