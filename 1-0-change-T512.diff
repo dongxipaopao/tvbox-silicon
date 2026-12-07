@@ -1,0 +1,31 @@
+diff --git a/App/CacheSettingsView.swift b/App/CacheSettingsView.swift
+index 03573f3d..afb240ba 100644
+--- a/App/CacheSettingsView.swift
++++ b/App/CacheSettingsView.swift
+@@ -33,7 +33,9 @@ struct CacheSettingsView: View {
+                     FormLabel(symbol: "chart.bar.fill", tint: Brand.cyan, title: L10n.text("Cache Progress Bar"))
+                     #endif
+                 }
++                #if !os(tvOS)
+                 .settingsSwitch()
++                #endif
+             }
+             SettingsGroup(footer: L10n.text("Clears artwork, episode lists and address mappings. Playback history, subscriptions, pinned sources and skip settings are kept.")) {
+                 SettingsActionRow(title: L10n.text(clearing ? "Clearing…" : "Clear local cache"), destructive: true) { confirmsClear = true }
+diff --git a/App/DiscoverDetailView.swift b/App/DiscoverDetailView.swift
+index 1d4e4d4d..c198450d 100644
+--- a/App/DiscoverDetailView.swift
++++ b/App/DiscoverDetailView.swift
+@@ -1801,9 +1801,9 @@ struct DiscoverTVActionStyle: ButtonStyle {
+ @MainActor enum DiscoverDetailCache { static var values: [String: TMDBMatch.Details] = [:] }
+ 
+ /// The synopsis "Expand" button: light text on the page; focused, a white capsule with dark text (readable on any backdrop).
+-private struct TVExpandStyle: ButtonStyle {
+-    func makeBody(configuration: Configuration) -> some View { Body(configuration: configuration) }
+-    struct Body: View {
++struct TVExpandStyle: ButtonStyle {
++    func makeBody(configuration: Configuration) -> some View { ExpandBody(configuration: configuration) }
++    struct ExpandBody: View {
+         let configuration: ButtonStyleConfiguration
+         @Environment(\.isFocused) private var focused
+         var body: some View {
