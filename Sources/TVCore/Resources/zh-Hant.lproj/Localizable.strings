@@ -2463,3 +2463,12 @@
 "Source Credit" = "來源署名";
 "Yes" = "是";
 "No" = "否";
+"Subscriptions and Sources" = "訂閱與片源";
+"Player Settings" = "播放器設定";
+"Personalization" = "個人化設定";
+"Subscriptions, music sources, add or remove" = "訂閱、音樂源、新增/移除訂閱";
+"Bilibili, Douyin, cloud drives, profiles" = "嗶哩嗶哩、抖音、網盤、使用者檔案";
+"Playback, picture, subtitles, intro and outro" = "播放、畫面、字幕、片頭片尾";
+"Sections, Watch Now, app icon, color theme" = "欄目管理、立即觀看、App圖示、顏色主題";
+"Local cache, runtime, diagnostic logs" = "本機快取、執行庫、診斷記錄";
+"Software update, open source licenses" = "軟體更新、開源授權";

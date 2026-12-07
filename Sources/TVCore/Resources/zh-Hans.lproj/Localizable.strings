@@ -2468,3 +2468,12 @@
 "Source Credit" = "来源署名";
 "Yes" = "是";
 "No" = "否";
+"Subscriptions and Sources" = "订阅与片源";
+"Player Settings" = "播放器设置";
+"Personalization" = "个性化设置";
+"Subscriptions, music sources, add or remove" = "订阅、音乐源、添加/移除订阅";
+"Bilibili, Douyin, cloud drives, profiles" = "哔哩哔哩、抖音、网盘、用户档案";
+"Playback, picture, subtitles, intro and outro" = "播放、画面、字幕、片头片尾";
+"Sections, Watch Now, app icon, color theme" = "栏目管理、现在观看、App图标、颜色主题";
+"Local cache, runtime, diagnostic logs" = "本地缓存、运行库、诊断日志";
+"Software update, open source licenses" = "软件更新、开源许可";

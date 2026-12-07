@@ -176,6 +176,52 @@ enum SettingsStyle {
 
 // MARK: Settings
 
+/// The six pages the Settings home opens (T477), each holding the rows that belong together.
+enum SettingsGroup: String, CaseIterable, Identifiable, Hashable {
+    case subscriptions, accounts, player, personalization, advanced, about
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .subscriptions: L10n.text("Subscriptions and Sources")
+        case .accounts: L10n.text("Accounts")
+        case .player: L10n.text("Player Settings")
+        case .personalization: L10n.text("Personalization")
+        case .advanced: L10n.text("Advanced")
+        case .about: L10n.text("About")
+        }
+    }
+    var subtitle: String {
+        switch self {
+        case .subscriptions: L10n.text("Subscriptions, music sources, add or remove")
+        case .accounts: L10n.text("Bilibili, Douyin, cloud drives, profiles")
+        case .player: L10n.text("Playback, picture, subtitles, intro and outro")
+        case .personalization: L10n.text("Sections, Watch Now, app icon, color theme")
+        case .advanced: L10n.text("Local cache, runtime, diagnostic logs")
+        case .about: L10n.text("Software update, open source licenses")
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .subscriptions: "list.bullet.rectangle.fill"
+        case .accounts: "person.crop.circle.fill"
+        case .player: "play.rectangle.fill"
+        case .personalization: "paintpalette.fill"
+        case .advanced: "gearshape.2.fill"
+        case .about: "info.circle.fill"
+        }
+    }
+    var tint: Color {
+        switch self {
+        case .subscriptions: .blue
+        case .accounts: .pink
+        case .player: .orange
+        case .personalization: .purple
+        case .advanced: .gray
+        case .about: .green
+        }
+    }
+}
+
 struct SettingsView: View {
     var body: some View {
         #if os(tvOS)
@@ -390,6 +436,7 @@ struct FormLink<Destination: View>: View {
     let title: String
     var value: String? = nil
     var warning = false
+    var subtitle: String? = nil
     @ViewBuilder var destination: () -> Destination
     var body: some View {
         RouteLink(destination: destination) {
@@ -397,7 +444,7 @@ struct FormLink<Destination: View>: View {
             // One line, as in the Settings app: the title keeps its width and a long value is cut
             // short; LabeledContent dropped the value under the title instead.
             HStack(spacing: 8) {
-                FormLabel(symbol: symbol, tint: tint, title: title).lineLimit(1).layoutPriority(1)
+                FormLabel(symbol: symbol, tint: tint, title: title, subtitle: subtitle).lineLimit(1).layoutPriority(1)
                 Spacer(minLength: 0)
                 if let value, !value.isEmpty { valueText(value) }
             }
@@ -510,6 +557,24 @@ private enum SettingsNote {
 }
 
 struct FormSettingsView: View {
+    /// The page this is on iPhone and iPad (nil: the home with the six groups). The Mac keeps one long page.
+    var group: SettingsGroup? = nil
+    init(group: SettingsGroup? = nil, jump: String? = nil) {
+        self.group = group
+        _jumpTarget = State(initialValue: jump)
+    }
+    /// Whether the page draws `target`'s rows: always on the Mac, only on its own page on iPhone and iPad.
+    private func shows(_ target: SettingsGroup) -> Bool {
+        #if os(iOS)
+        return group == target
+        #else
+        return true
+        #endif
+    }
+    #if os(iOS)
+    @State private var openGroup: SettingsGroup?
+    @State private var openJump: String?
+    #endif
     @Environment(Store.self) private var store
     @Environment(Updates.self) private var updates
     @State private var cloudSummary = ""
@@ -588,8 +653,20 @@ struct FormSettingsView: View {
             if !trimmedQuery.isEmpty {
                 searchResultsContent(query: trimmedQuery)
             } else {
+            #if os(iOS)
+            if group == nil {
+                heroSection
+                Section {
+                    ForEach(SettingsGroup.allCases) { entry in
+                        FormLink(symbol: entry.symbol, tint: entry.tint, title: entry.title, subtitle: entry.subtitle) { FormSettingsView(group: entry) }
+                    }
+                }
+            }
+            #else
             heroSection
+            #endif
 
+            if shows(.subscriptions) {
             Section {
                 if !subscriptionsFolded {
                 ForEach(store.subscriptions) { entry in
@@ -712,6 +789,8 @@ struct FormSettingsView: View {
                 }
             }
 
+            }
+            if shows(.accounts) {
             Section(L10n.text("Accounts")) {
                 if store.extrasUnlocked {
                     FormLink(symbol: "play.tv.fill", tint: .pink, title: L10n.text("Bilibili"), value: bilibiliSummary) { BilibiliAccountView() }
@@ -746,9 +825,11 @@ struct FormSettingsView: View {
                 }
             }
 
+            }
             #if os(iOS)
             // The app's own pages in one group, as in the Settings app. Playback's switches and notes live a level
             // deeper, so this page stays a short list of places.
+            if shows(.personalization) {
             Section {
                 FormLink(symbol: AppSection.home.icon, tint: Brand.cyan, title: L10n.text("Watch Now")) { WatchNowSettingsView() }
                     .settingsAnchor(.watchNow)
@@ -762,10 +843,6 @@ struct FormSettingsView: View {
                 }
                 .accessibilityIdentifier("settings.colorTheme")
                 .settingsAnchor(.colorTheme)
-                FormLink(symbol: "slider.horizontal.below.rectangle", tint: .orange, title: L10n.text("Playback")) { PlaybackSettingsView() }
-                    .settingsAnchor(.playback)
-                FormLink(symbol: "play.fill", tint: Brand.indigo, title: L10n.text("Play a URL")) { PlayURLView() }
-                    .settingsAnchor(.playURL)
                 EditTabBarRow().settingsAnchor(.editTabBar)
                 Toggle(isOn: $showsTabLabels) {
                     FormLabel(symbol: "dock.rectangle", tint: .gray, title: L10n.text("Tab Bar Labels"))
@@ -785,6 +862,15 @@ struct FormSettingsView: View {
                 }
                 .settingsSwitch()
                 .accessibilityIdentifier("settings.mediaBadges")
+            }
+            }
+            if shows(.player) {
+            Section {
+                FormLink(symbol: "slider.horizontal.below.rectangle", tint: .orange, title: L10n.text("Playback")) { PlaybackSettingsView() }
+                    .settingsAnchor(.playback)
+                FormLink(symbol: "play.fill", tint: Brand.indigo, title: L10n.text("Play a URL")) { PlayURLView() }
+                    .settingsAnchor(.playURL)
+            }
             }
             #else
             Section {
@@ -879,6 +965,7 @@ struct FormSettingsView: View {
             }
             #endif
 
+            if shows(.advanced) {
             Section {
                 FormLink(symbol: "internaldrive", tint: .blue, title: L10n.text("Local Cache")) { CacheSettingsView() }
                     .settingsAnchor(.localCache)
@@ -912,11 +999,12 @@ struct FormSettingsView: View {
                 if store.extrasUnlocked { Text(supportNote) }
                 #endif
             }
-
+            }
 
             #if os(iOS)
             // As in the Settings app: one-line rows with their state on the right, and the notes under
             // each group instead of a second line and a small link inside the row.
+            if shows(.about) {
             Section {
                 if Updates.channel != .none {
                 Button {
@@ -962,6 +1050,7 @@ struct FormSettingsView: View {
                     Text(Brand.copyright).font(.caption2).foregroundStyle(.tertiary)
                         .frame(maxWidth: .infinity).padding(.top, 28)
                 }
+            }
             }
             #else
             Section {
@@ -1027,8 +1116,11 @@ struct FormSettingsView: View {
         }
         #endif
         }
-        .settingsForm(L10n.text("Settings"))
-        .searchable(text: $searchQuery, isPresented: $searching, prompt: Text(L10n.text("Search settings")))
+        .settingsForm(group?.title ?? L10n.text("Settings"))
+        .modifier(SettingsSearchable(enabled: group == nil, text: $searchQuery, isPresented: $searching))
+        #if os(iOS)
+        .navigationDestination(item: $openGroup) { FormSettingsView(group: $0, jump: openJump) }
+        #endif
         .sheet(isPresented: $editingSources) { HiddenSourcesEditor() }
         // An alert rather than a dialog: a dialog on the row never appeared after a swipe, and on the page it pointed
         // at the top of Settings.
@@ -1198,6 +1290,18 @@ private enum SettingsSearchTarget: Hashable, Sendable {
 
     /// The id of its row on the page, which a search result scrolls to. Each setting is drawn once, on the page;
     /// results only point at it. Rows that already had an id for `-qaScrollTo` keep it.
+    /// The Settings page that draws its row on iPhone and iPad.
+    var group: SettingsGroup {
+        switch self {
+        case .subscription, .hiddenSources, .arrangeSubscriptions, .removeSubscriptions, .addSubscription, .extra: .subscriptions
+        case .bilibili, .douyin, .sourceSignIn, .cloudDrive, .profiles, .iCloudSync, .account: .accounts
+        case .watchNow, .appIcon, .colorTheme, .editTabBar, .tabBarLabels, .collapseTabBar, .language: .personalization
+        case .playback, .playURL, .bilibiliCast, .playOn, .showVideoInfo, .playerWindowSize, .skipIntroOutro, .subtitleStyle, .subtitleSources, .sdrToHDR: .player
+        case .localCache, .jarRuntime, .diagnostics, .privacy, .errorReports, .tmdbLookup: .advanced
+        case .softwareUpdate, .autoInstallUpdates, .releaseNotes, .licenses, .feedback, .telegram: .about
+        }
+    }
+
     var anchor: String {
         switch self {
         case .subscription(let address): return "settings.subscription " + address
@@ -1211,6 +1315,19 @@ private enum SettingsSearchTarget: Hashable, Sendable {
         case .telegram: return Self.feedback.anchor
         #endif
         default: return "settings.search \(self)"
+        }
+    }
+}
+
+private struct SettingsSearchable: ViewModifier {
+    let enabled: Bool
+    @Binding var text: String
+    @Binding var isPresented: Bool
+    @ViewBuilder func body(content: Content) -> some View {
+        if enabled {
+            content.searchable(text: $text, isPresented: $isPresented, prompt: Text(L10n.text("Search settings")))
+        } else {
+            content
         }
     }
 }
@@ -1272,6 +1389,14 @@ private extension FormSettingsView {
     func jump(to target: SettingsSearchTarget) {
         searching = false
         searchQuery = ""
+        #if os(iOS)
+        // The setting lives on one of the group pages: open it, scrolled to the row.
+        if group == nil {
+            openJump = target.anchor
+            openGroup = target.group
+            return
+        }
+        #endif
         jumpTarget = target.anchor
     }
 
@@ -2358,11 +2483,65 @@ struct TVSettingsView: View {
     @AppStorage(MediaBadgeSetting.key) private var showsMediaBadges = true
     @State private var skipsIntros = false
 
+    /// The page for one group; `nil` is the home with the six groups.
+    var group: SettingsGroup? = nil
+    init(group: SettingsGroup? = nil) { self.group = group }
+
     var body: some View {
+        Group {
+            if let group { groupPage(group) } else { homePage }
+        }
+        .alert(copyNotice ?? "", isPresented: Binding(get: { copyNotice != nil }, set: { if !$0 { copyNotice = nil } })) {
+            Button(L10n.text("OK"), role: .cancel) {}
+        }
+        .confirmationDialog(L10n.text("Remove"), isPresented: Binding(get: { removingSubscription != nil }, set: { if !$0 { removingSubscription = nil } })) {
+            Button(L10n.text("Remove"), role: .destructive) { if let removingSubscription { store.removeSubscription(removingSubscription) } }
+        }
+        // Refreshed whenever Settings reappears, so a sign-in on the account page shows here.
+        .onAppear { bilibiliSummary = BilibiliAccount.load().summary; douyinSummary = DouyinAccount.load().summary; sourceSignIns = SourceSignIn.all.map { ($0, SourceAccount.load($0.id).summary) }; cloudSummary = CloudProvider.summary() }
+    }
+
+    private var homePage: some View {
         TVSettingsLayout {
             TVSettingsHero()
         } list: {
-            if !updates.available.isEmpty { updateSection }
+            ForEach(SettingsGroup.allCases) { entry in
+                RouteLink(destination: { TVSettingsView(group: entry) }) {
+                    TVSettingsRowLabel(title: entry.title, detail: entry.subtitle, chevron: true, symbol: entry.symbol, tint: entry.tint) {
+                        if entry == .about, !updates.available.isEmpty { NewBadge() }
+                    }
+                }
+                .glassRow()
+            }
+        }
+        .tabTitle(L10n.text("Settings"))
+    }
+
+    private func groupPage(_ group: SettingsGroup) -> some View {
+        TVSettingsLayout {
+            VStack(spacing: 30) {
+                Image(systemName: group.symbol).font(.system(size: 120, weight: .regular)).foregroundStyle(group.tint)
+                    .frame(height: 180)
+                VStack(spacing: 10) {
+                    Text(group.title).font(.system(size: 44, weight: .bold)).multilineTextAlignment(.center).lineLimit(2)
+                    Text(group.subtitle).font(.system(size: 24)).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(3)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        } list: {
+            switch group {
+            case .subscriptions: subscriptionsGroup
+            case .accounts: accountsGroup
+            case .player: playerGroup
+            case .personalization: personalizationGroup
+            case .advanced: advancedGroup
+            case .about: aboutGroup
+            }
+        }
+        .screenTitle("")
+    }
+
+    @ViewBuilder private var subscriptionsGroup: some View {
             subscriptionSection
             // Each kind in its own section rather than mixed in with the subscriptions (#1261).
             if !store.lxSources.isEmpty {
@@ -2370,6 +2549,8 @@ struct TVSettingsView: View {
                     if !musicFolded { extraLinks(store.lxSources.map(SubscriptionExtra.lxSource)) }
                 }
             }
+    }
+    @ViewBuilder private var accountsGroup: some View {
             TVSettingsSection(title: L10n.text("Accounts")) {
                 if store.extrasUnlocked {
                     TVSettingsLink(title: L10n.text("Bilibili"), value: bilibiliSummary, symbol: "play.tv.fill", tint: .pink) { BilibiliAccountView() }
@@ -2390,15 +2571,8 @@ struct TVSettingsView: View {
                         .onChange(of: syncsWithICloud) { _, on in store.cloudSync?.setEnabled(on) }
                 }
             }
-            TVSettingsSection {
-                TVSettingsLink(title: L10n.text("Manage Sections"), symbol: "square.grid.2x2.fill", tint: .blue) { SectionManagementView() }
-                TVSettingsLink(title: L10n.text("Watch Now"), symbol: "play.circle.fill", tint: .orange) { WatchNowSettingsView() }
-                TVSettingsLink(title: L10n.text("App Icon"), value: AppIcons.shared.title, symbol: "app.fill", tint: .purple) { AppIconSettingsView() }
-                TVSettingsLink(title: L10n.text("Color Theme"), value: ColorThemes.shared.current.title, symbol: "paintpalette.fill", tint: .pink) { ColorThemeSettingsView() }
-            }
-            TVSettingsSection(footer: MediaBadgeSetting.note) {
-                TVSettingsToggle(title: L10n.text("Media Badges"), isOn: $showsMediaBadges)
-            }
+    }
+    @ViewBuilder private var playerGroup: some View {
             TVSettingsSection(title: L10n.text("Playback"), footer: playbackFooter) {
                 if store.extrasUnlocked {
                     TVSettingsToggle(title: L10n.text("Cast from the Bilibili App"), isOn: $receivesCasts)
@@ -2430,6 +2604,19 @@ struct TVSettingsView: View {
                 TVSettingsLink(title: L10n.text("Subtitle Sources"), symbol: "captions.bubble.fill", tint: .green) { SubtitleSourcesView() }
                 TVSettingsToggle(title: L10n.text("Show Video Info"), isOn: $showsPlaybackInfo)
             }
+    }
+    @ViewBuilder private var personalizationGroup: some View {
+            TVSettingsSection {
+                TVSettingsLink(title: L10n.text("Manage Sections"), symbol: "square.grid.2x2.fill", tint: .blue) { SectionManagementView() }
+                TVSettingsLink(title: L10n.text("Watch Now"), symbol: "play.circle.fill", tint: .orange) { WatchNowSettingsView() }
+                TVSettingsLink(title: L10n.text("App Icon"), value: AppIcons.shared.title, symbol: "app.fill", tint: .purple) { AppIconSettingsView() }
+                TVSettingsLink(title: L10n.text("Color Theme"), value: ColorThemes.shared.current.title, symbol: "paintpalette.fill", tint: .pink) { ColorThemeSettingsView() }
+            }
+            TVSettingsSection(footer: MediaBadgeSetting.note) {
+                TVSettingsToggle(title: L10n.text("Media Badges"), isOn: $showsMediaBadges)
+            }
+    }
+    @ViewBuilder private var advancedGroup: some View {
             TVSettingsSection(title: L10n.text("Advanced"),
                               footer: L10n.text("Sends errors to the developer a few times a day so they can be fixed: the error text with web addresses cut to the server name, the app and system versions, and a random ID. Never your accounts, passwords or viewing history.")) {
                 TVSettingsLink(title: L10n.text("Local Cache"), symbol: "internaldrive.fill", tint: .gray) { CacheSettingsView() }
@@ -2439,21 +2626,14 @@ struct TVSettingsView: View {
                     .onChange(of: sendsErrorReports) { _, on in if !on { ErrorReports.shared.discard() } }
                 TVSettingsToggle(title: L10n.text("Look Up Titles on TMDB"), isOn: $looksUpTMDB)
             }
-            if updates.available.isEmpty, Updates.channel != .none { updateSection }
+    }
+    @ViewBuilder private var aboutGroup: some View {
+            if !updates.available.isEmpty || Updates.channel != .none { updateSection }
             TVSettingsSection(title: L10n.text("About"),
                               footer: store.extrasUnlocked ? L10n.text("Supports TVBox JSON subscriptions, M3U / TXT live playlists, and standard type 1 / type 4 JSON APIs. Media formats depend on the device. Local JavaScript and Python plugins are experimental on Mac, and JAR plugins are experimental on every platform; compatibility varies by source.") : nil) {
                 TVSettingsLink(title: L10n.text("Open Source Licenses"), symbol: "doc.text.fill", tint: .gray) { LicensesView() }
             }
-        }
-        .alert(copyNotice ?? "", isPresented: Binding(get: { copyNotice != nil }, set: { if !$0 { copyNotice = nil } })) {
-            Button(L10n.text("OK"), role: .cancel) {}
-        }
-        .confirmationDialog(L10n.text("Remove"), isPresented: Binding(get: { removingSubscription != nil }, set: { if !$0 { removingSubscription = nil } })) {
-            Button(L10n.text("Remove"), role: .destructive) { if let removingSubscription { store.removeSubscription(removingSubscription) } }
-        }
-        .tabTitle(L10n.text("Settings"))
-        // Refreshed whenever Settings reappears, so a sign-in on the account page shows here.
-        .onAppear { bilibiliSummary = BilibiliAccount.load().summary; douyinSummary = DouyinAccount.load().summary; sourceSignIns = SourceSignIn.all.map { ($0, SourceAccount.load($0.id).summary) }; cloudSummary = CloudProvider.summary() }
+        
     }
 
     private var playbackFooter: String {
