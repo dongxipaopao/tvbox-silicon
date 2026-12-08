@@ -111,7 +111,7 @@ actor QuarkFiles {
                                     name: (name as NSString).deletingPathExtension + (best.playlist ? ".m3u8" : ".mp4")), best.playlist)
     }
 
-    private var cdnHeaders: [String: String] { ["Cookie": jar.header, "User-Agent": Self.userAgent, "Referer": referer] }
+    var cdnHeaders: [String: String] { ["Cookie": jar.header, "User-Agent": Self.userAgent, "Referer": referer] }
 
     func call(_ path: String, body: [String: Any]? = nil) async throws -> [String: Any] {
         let saved = account().trimmingCharacters(in: .whitespacesAndNewlines)

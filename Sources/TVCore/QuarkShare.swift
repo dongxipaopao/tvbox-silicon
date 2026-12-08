@@ -87,6 +87,8 @@ public enum QuarkShare {
             folders = next; depth += 1
         }
         guard let file = target else { throw TVError.unsupported(L10n.text("This Quark share has no playable video.")) }
+        // A UC share plays straight from the share, with nothing saved to the viewer's drive.
+        if share.uc { return try await drive.playShared(file, share: share, stoken: stoken) }
         let saved = try await drive.save(file, share: share, stoken: stoken)
         return try await drive.stream(saved, name: file.name)
     }
@@ -121,6 +123,25 @@ extension QuarkFiles {
             if items.isEmpty || files.count >= total { break }
         }
         return files
+    }
+
+    /// A share file's own download link, asked of the share rather than of a saved copy, so nothing lands in the
+    /// viewer's drive. The link plays as the file itself.
+    func playShared(_ file: QuarkShare.ShareFile, share: QuarkShare.Address, stoken: String) async throws -> URL {
+        let answer = try await call("/file/download?\(query)", body: ["fids": [file.fid], "fids_token": [file.token], "pwd_id": share.id, "stoken": stoken])
+        guard let item = (answer["data"] as? [[String: Any]])?.first, let address = item["download_url"] as? String,
+              let url = URL(string: address) else {
+            throw TVError.unsupported(L10n.text("UC didn't return a link for this shared video."))
+        }
+        let size = (item["size"] as? NSNumber)?.intValue ?? Int(file.size)
+        guard size > 0, CloudFile.playsOriginal(file.name) else { throw CloudFilesError.unsupportedFormat((file.name as NSString).pathExtension) }
+        let source = CloudStreams.Source(url: url, headers: cdnHeaders, length: size, name: file.name)
+        return CloudStreams.register(source) { [self] in
+            guard let answer = try? await call("/file/download?\(query)", body: ["fids": [file.fid], "fids_token": [file.token], "pwd_id": share.id, "stoken": stoken]),
+                  let item = (answer["data"] as? [[String: Any]])?.first, let address = item["download_url"] as? String,
+                  let fresh = URL(string: address) else { return nil }
+            return CloudStreams.Source(url: fresh, headers: cdnHeaders, length: size, name: file.name)
+        }
     }
 
     /// The transfer folder's id, made when the drive has none yet.

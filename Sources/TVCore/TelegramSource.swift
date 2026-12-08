@@ -124,14 +124,13 @@ public enum TelegramSource {
         return ["parse": .number(1), "url": .string(address), "header": header]
     }
 
-    /// A Baidu share link plays by saving its first video to the viewer's own Baidu drive and playing that copy.
+    /// A Baidu share link plays straight from the share, with nothing saved to the viewer's drive.
     private static func playBaidu(_ link: BaiduShareLink) async throws -> [String: JSONValue] {
         do {
-            let saved = try await BaiduFiles.shared.saveFirstVideo(from: link)
-            let url = try await BaiduFiles.shared.stream(saved.path, name: saved.name)
+            let url = try await BaiduFiles.shared.shareStream(from: link)
             return ["parse": .number(0), "url": .string(url.absoluteString), "header": .object([:])]
         } catch CloudFilesError.signInRequired(_) {
-            throw TVError.unsupported(L10n.text("Sign in to Baidu Netdisk under Cloud Drive Accounts first, then play this line again: playing a share saves the video to your own Baidu drive."))
+            throw TVError.unsupported(L10n.text("Sign in to Baidu Netdisk under Cloud Drive Accounts first, then play this line again."))
         }
     }
 
@@ -142,7 +141,7 @@ public enum TelegramSource {
             return ["parse": .number(0), "url": .string(url.absoluteString), "header": .object([:])]
         } catch CloudFilesError.signInRequired(_) {
             if QuarkShare.address(address)?.uc == true {
-                throw TVError.unsupported(L10n.text("Sign in to UC Drive under Cloud Drive Accounts first, then play this line again: playing a share saves the video to your own UC drive."))
+                throw TVError.unsupported(L10n.text("Sign in to UC Drive under Cloud Drive Accounts first, then play this line again."))
             }
             throw TVError.unsupported(L10n.text("Sign in to Quark under Cloud Drive Accounts first: playing a share saves the video to your own Quark drive."))
         }

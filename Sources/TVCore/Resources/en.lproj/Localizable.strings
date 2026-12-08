@@ -2497,3 +2497,8 @@
 "Sign in to Baidu Netdisk under Cloud Drive Accounts first, then play this line again: playing a share saves the video to your own Baidu drive." = "Sign in to Baidu Netdisk under Cloud Drive Accounts first, then play this line again: playing a share saves the video to your own Baidu drive.";
 
 "Sign in to UC Drive under Cloud Drive Accounts first, then play this line again: playing a share saves the video to your own UC drive." = "Sign in to UC Drive under Cloud Drive Accounts first, then play this line again: playing a share saves the video to your own UC drive.";
+
+"Sign in to Baidu Netdisk under Cloud Drive Accounts first, then play this line again." = "Sign in to Baidu Netdisk under Cloud Drive Accounts first, then play this line again.";
+"Sign in to UC Drive under Cloud Drive Accounts first, then play this line again." = "Sign in to UC Drive under Cloud Drive Accounts first, then play this line again.";
+"Baidu Netdisk didn't let this share play without saving it. Try again later." = "Baidu Netdisk didn't let this share play without saving it. Try again later.";
+"UC didn't return a link for this shared video." = "UC didn't return a link for this shared video.";

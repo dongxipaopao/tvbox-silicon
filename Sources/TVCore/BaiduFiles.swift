@@ -207,6 +207,62 @@ extension BaiduFiles {
     struct SharedVideo {
         let fsID: String
         let name: String
+        var path = ""
+    }
+
+    /// Opens a share link and plays its first video from the share itself, with nothing saved to the signed-in
+    /// account's drive: the share page's own player asks `/share/streaming` for an HLS playlist, signed with the
+    /// `sign` and `timestamp` the verified page carries. The account's cookies ride along as the page's own do.
+    func shareStream(from link: BaiduShareLink) async throws -> URL {
+        let page = try await loadSharePage(link)
+        var html = page.html
+        var sekey = ""
+        if !Self.hasFileList(html) {
+            let randsk = try await verify(link, surl: page.surl)
+            sekey = randsk.removingPercentEncoding ?? randsk
+            html = try await loadSharePage(link).html
+        } else if let saved = jar["BDCLND"] {
+            sekey = saved.removingPercentEncoding ?? saved
+        }
+        guard let sid = Self.shareValue("shareid", in: page.html) ?? Self.shareValue("shareid", in: html),
+              let uk = Self.shareValue("share_uk", in: page.html) ?? Self.shareValue("share_uk", in: html) else {
+            throw TVError.unsupported(L10n.text("Baidu Netdisk didn't return the share's file list. The link may have expired."))
+        }
+        var videos = Self.videos(in: html)
+        if videos.isEmpty, let folder = Self.firstFolder(in: html) {
+            videos = try await listShare(folder: folder, shareID: sid, shareUK: uk, sekey: sekey)
+        }
+        guard let video = videos.first(where: { !$0.path.isEmpty }) else {
+            throw TVError.unsupported(L10n.text("This Baidu share has no video Yingxia can play."))
+        }
+        guard let sign = Self.shareValue("sign", in: html), let stamp = Self.shareValue("timestamp", in: html) else {
+            throw TVError.unsupported(L10n.text("Baidu Netdisk didn't let this share play without saving it. Try again later."))
+        }
+        let referer = "https://pan.baidu.com/s/" + link.code
+        var last: Error = TVError.unsupported(L10n.text("Baidu Netdisk didn't let this share play without saving it. Try again later."))
+        for quality in Self.qualities {
+            let query: [(String, String)] = [("channel", "chunlei"), ("uk", uk), ("fid", video.fsID), ("sign", sign), ("timestamp", stamp),
+                                             ("shareid", sid), ("type", quality), ("vip", "0"), ("path", video.path),
+                                             ("app_id", Self.appID), ("clienttype", "0"), ("web", "1")]
+            guard let url = URL(string: "https://pan.baidu.com/share/streaming?" + Self.query(query)) else { throw TVError.invalidURL }
+            let (data, response) = try await send(url, referer: referer)
+            if Self.isPlaylist(data) {
+                Diagnostics.shared.record(.info, "files", "baidu share streams \(quality)")
+                var playHeaders = headers
+                playHeaders["Referer"] = referer
+                playHeaders["Cookie"] = jar.header
+                return CloudStreams.registerPlaylist(url, headers: playHeaders)
+            }
+            let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+            let code = Self.number(answer["errno"]) ?? -1
+            Diagnostics.shared.record(.info, "files", "baidu share streaming \(quality) status=\(response.statusCode) errno=\(code)")
+            if Self.signedOut(code) { throw CloudFilesError.signInRequired(name) }
+            if code == 105 || code == 118 {
+                throw TVError.unsupported(L10n.text("Baidu Netdisk asks for a verification code for this share. Open the link in a browser first, then try again."))
+            }
+            last = Self.failure(code, message: answer["errmsg"] as? String ?? answer["show_msg"] as? String, drive: name, status: response.statusCode)
+        }
+        throw last
     }
 
     /// Opens a `pan.baidu.com/s/…` share link and saves its first playable video into the signed-in
@@ -316,7 +372,7 @@ extension BaiduFiles {
         return items.compactMap { item in
             guard Self.number(item["isdir"]) != 1, Self.number(item["category"]) == 1,
                   let name = item["server_filename"] as? String, let fsID = Self.number(item["fs_id"]) else { return nil }
-            return SharedVideo(fsID: String(fsID), name: name)
+            return SharedVideo(fsID: String(fsID), name: name, path: item["path"] as? String ?? "")
         }
     }
 
@@ -374,7 +430,7 @@ extension BaiduFiles {
         return array.compactMap { item in
             guard number(item["isdir"]) != 1, number(item["category"]) == 1,
                   let name = item["server_filename"] as? String, let fsID = number(item["fs_id"]) else { return nil }
-            return SharedVideo(fsID: String(fsID), name: name)
+            return SharedVideo(fsID: String(fsID), name: name, path: item["path"] as? String ?? "")
         }
     }
 
