@@ -108,6 +108,8 @@ public enum QuarkShare {
 extension QuarkShare {
     /// Clears the saved videos from the transfer folder of the signed-in Quark drive.
     public static func clearTransfers() async throws -> Int { try await QuarkFiles.quark.clearTransfers() }
+    /// Deletes the copies this app saved to the signed-in Quark drive more than 24 hours ago (run at launch and before each save).
+    public static func purgeExpiredTransfers() async { _ = try? await QuarkFiles.quark.purgeExpiredTransfers() }
 }
 
 extension QuarkFiles {
@@ -199,8 +201,34 @@ extension QuarkFiles {
         return fid
     }
 
+    /// The copies this app saved, with when (fid to seconds since 1970), so the 24-hour clean-up deletes only those.
+    private static let ledgerKey = "quark.transferLedger"
+    static let transferLifetime: TimeInterval = 24 * 3600
+    nonisolated static func recordTransfer(_ fid: String) {
+        var ledger = UserDefaults.standard.dictionary(forKey: ledgerKey) as? [String: Double] ?? [:]
+        ledger[fid] = Date().timeIntervalSince1970
+        UserDefaults.standard.set(ledger, forKey: ledgerKey)
+    }
+
+    /// Deletes the copies this app saved more than 24 hours ago. Files the viewer put in the folder themselves are
+    /// never in the ledger, so they stay. Returns how many were removed.
+    @discardableResult
+    func purgeExpiredTransfers() async throws -> Int {
+        let ledger = UserDefaults.standard.dictionary(forKey: Self.ledgerKey) as? [String: Double] ?? [:]
+        let cutoff = Date().timeIntervalSince1970 - Self.transferLifetime
+        let due = ledger.filter { $0.value <= cutoff }.map(\.key)
+        guard !due.isEmpty else { return 0 }
+        _ = try await call("/file/delete?\(query)", body: ["action_type": 2, "filelist": due, "exclude_fids": [String]()])
+        var rest = ledger
+        for fid in due { rest[fid] = nil }
+        UserDefaults.standard.set(rest, forKey: Self.ledgerKey)
+        Diagnostics.shared.record(.info, "files", "quark transfer clean-up: deleted \(due.count) copies older than 24h")
+        return due.count
+    }
+
     /// Saves one share file into the transfer folder (reusing a copy already there) and returns the copy's id.
     func save(_ file: QuarkShare.ShareFile, share: QuarkShare.Address, stoken: String) async throws -> String {
+        _ = try? await purgeExpiredTransfers()
         let folder = try await transferFolder()
         if let existing = try await list(folder).first(where: { !$0.isFolder && $0.name == file.name && ($0.size == file.size || file.size == 0) }) { return existing.id }
         let answer = try await call("/share/sharepage/save?\(query)", body: [
@@ -214,8 +242,8 @@ extension QuarkFiles {
             let data = state["data"] as? [String: Any]
             switch (data?["status"] as? NSNumber)?.intValue ?? 0 {
             case 2:
-                if let fid = ((data?["save_as"] as? [String: Any])?["save_as_top_fids"] as? [String])?.first { return fid }
-                if let copy = try await list(folder).first(where: { !$0.isFolder && $0.name == file.name }) { return copy.id }
+                if let fid = ((data?["save_as"] as? [String: Any])?["save_as_top_fids"] as? [String])?.first { Self.recordTransfer(fid); return fid }
+                if let copy = try await list(folder).first(where: { !$0.isFolder && $0.name == file.name }) { Self.recordTransfer(copy.id); return copy.id }
                 throw TVError.unsupported(L10n.text("Quark didn't start saving this video."))
             case 3, 4, 5:
                 throw TVError.unsupported((data?["message"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? L10n.text("Quark couldn't save this video to your drive (is there space left?)."))
@@ -232,6 +260,7 @@ extension QuarkFiles {
         let items = try await list(folder.id)
         guard !items.isEmpty else { return 0 }
         _ = try await call("/file/delete?\(query)", body: ["action_type": 2, "filelist": items.map(\.id), "exclude_fids": [String]()])
+        UserDefaults.standard.removeObject(forKey: Self.ledgerKey)
         return items.count
     }
 }

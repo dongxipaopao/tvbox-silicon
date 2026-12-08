@@ -44,6 +44,8 @@ import TVCore
         // Rex was removed in build 78: drop the subscription list it saved and its module caches.
         UserDefaults.standard.removeObject(forKey: "rex.collections")
         ScriptRuntime.removeRexLeftovers()
+        // Quark copies saved by the last-resort fallback are deleted 24 hours after saving.
+        Task { await QuarkShare.purgeExpiredTransfers() }
     }
     var body: some Scene {
         WindowGroup {
