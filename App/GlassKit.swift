@@ -886,6 +886,12 @@ struct TVSearchEntry: ViewModifier {
     var top: CGFloat = TVTopRowMetrics.top
     let onSubmit: () -> Void
     @State private var entering = false
+    /// The magnifier is rarely used, so with other buttons on its row it never takes focus by itself (Dong, T551): entering
+    /// the page or pressing up from the content lands on the row's other button, and the magnifier is reached by moving right.
+    @Namespace private var rowScope
+    @Environment(\.resetFocus) private var resetFocus
+    @FocusState private var magnifierFocused: Bool
+    @State private var lastRightMove = Date.distantPast
     /// The page has scrolled down: the top row has left the screen with its content and is out of reach (T418).
     @State private var scrolled = false
 
@@ -899,16 +905,25 @@ struct TVSearchEntry: ViewModifier {
 
     private var row: some View {
         HStack(spacing: 0) {
-            if let leading { leading.padding(.leading, inset ?? Layout.gutter) }
+            if let leading { leading.padding(.leading, inset ?? Layout.gutter).prefersDefaultFocus(true, in: rowScope) }
             Spacer(minLength: 0)
-            if let trailing { trailing.padding(.trailing, 20) }
+            if let trailing { trailing.padding(.trailing, 20).prefersDefaultFocus(leading == nil, in: rowScope) }
             Button { entering = true } label: { Image(systemName: "magnifyingglass") }
                 .glassPill()
+                .focused($magnifierFocused)
                 .accessibilityLabel(prompt)
                 .accessibilityIdentifier("search.entry")
         }
         .frame(maxWidth: .infinity)
+        .focusScope(rowScope)
         .focusSection()
+        .onMoveCommand { direction in if direction == .right { lastRightMove = Date() } }
+        .onChange(of: magnifierFocused) { _, focused in
+            guard focused, leading != nil || trailing != nil else { return }
+            // Moving right from a button on the row is the way to the magnifier; anything else goes back to that button.
+            if Date().timeIntervalSince(lastRightMove) < 0.8 { return }
+            resetFocus(in: rowScope)
+        }
         .padding(.trailing, inset ?? Layout.gutter)
     }
 
