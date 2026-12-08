@@ -629,7 +629,7 @@ import TVCore
         var entries = saved ?? [], copies: [String: Subscription] = [:]
         for entry in entries {
             if let data = try? Data(contentsOf: file(for: entry)),
-               let value = try? JSONDecoder().decode(Subscription.self, from: data) { copies[entry.address] = value }
+               let value = try? JSONDecoder().decode(Subscription.self, from: data) { copies[entry.address] = value.withTelegramDisplayNames() }
         }
         // Builds before several subscriptions kept one, in subscription.json, and before that in defaults.
         let legacyAddress = saved == nil && profile.isMain ? defaults.string(forKey: "subscriptionAddress") : nil
@@ -1125,6 +1125,7 @@ import TVCore
         rebuildSubscription()
     }
     private func keep(_ value: Subscription, for entry: SubscriptionEntry) {
+        let value = value.withTelegramDisplayNames()
         documents[entry.address] = value
         subscriptionErrors[entry.address] = nil
         if persistsChanges, let data = try? JSONEncoder().encode(value) { try? Self.save(data, to: file(for: entry)) }

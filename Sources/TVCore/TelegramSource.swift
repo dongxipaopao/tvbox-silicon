@@ -68,7 +68,7 @@ public enum TelegramSource {
     }
 
     static func site(_ channel: String, host: String = "t.me") -> Site {
-        let key = keyPrefix + channel.lowercased(), name = "Telegram @\(channel)"
+        let key = keyPrefix + channel.lowercased(), name = "@\(channel)"
         var ext: [String: JSONValue] = ["channel": .string(channel)]
         if host != "t.me" { ext["host"] = .string(host) }
         let raw: [String: JSONValue] = ["key": .string(key), "name": .string(name), "type": .number(3), "api": .string(api),
@@ -173,7 +173,7 @@ public enum TelegramSource {
     /// and queue behaviour keys off `telegramPost`.
     public static func feedChannel(_ post: FeedPost, channel: String, host: String = "t.me") -> Channel? {
         guard let url = URL(string: post.video) else { return nil }
-        var result = Channel(name: post.title, group: "Telegram @\(channel)", url: url,
+        var result = Channel(name: post.title, group: "@\(channel)", url: url,
                              headers: ["Referer": "https://\(host)/", "User-Agent": HTTPClient.userAgent])
         result.telegramPost = TelegramPost(channel: channel, id: post.id)
         return result
@@ -638,4 +638,24 @@ public enum TelegramSource {
 extension Site {
     /// A public Telegram channel, browsed from its public preview.
     public var isTelegram: Bool { key.hasPrefix(TelegramSource.keyPrefix) }
+
+    /// Older kept copies carried a "Telegram " prefix on the channel name; lists show just the @name (T569).
+    public var telegramDisplayNamed: Site {
+        guard isTelegram, name.hasPrefix("Telegram @") else { return self }
+        let short = String(name.dropFirst("Telegram ".count))
+        var raw = raw
+        raw["name"] = .string(short)
+        var copy = Site(key: key, name: short, type: type, api: api, raw: raw)
+        copy.provenance = provenance
+        copy.detectedRuntime = detectedRuntime
+        return copy
+    }
+}
+
+extension Subscription {
+    /// Telegram channel names without the old "Telegram " prefix (T569).
+    public func withTelegramDisplayNames() -> Subscription {
+        guard sites.contains(where: { $0.isTelegram && $0.name.hasPrefix("Telegram @") }) else { return self }
+        return Subscription(origin: origin, importedAt: importedAt, sites: sites.map { $0.telegramDisplayNamed }, lives: lives, raw: raw)
+    }
 }
