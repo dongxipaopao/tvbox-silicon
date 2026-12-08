@@ -233,9 +233,11 @@ extension BaiduFiles {
             videos = try await listShare(folder: folder, shareID: sid, shareUK: uk, sekey: sekey)
         }
         guard let video = videos.first(where: { !$0.path.isEmpty }) else {
+            Diagnostics.shared.record(.warning, "files", "baidu share: no playable video found in the share (listed \(videos.count))")
             throw TVError.unsupported(L10n.text("This Baidu share has no video Yingxia can play."))
         }
         guard let sign = Self.shareValue("sign", in: html), let stamp = Self.shareValue("timestamp", in: html) else {
+            Diagnostics.shared.record(.warning, "files", "baidu share: the share page carries no sign/timestamp (page \(html.count) chars, file list \(Self.hasFileList(html)), videos \(videos.count)), so it can't play without saving")
             throw TVError.unsupported(L10n.text("Baidu Netdisk didn't let this share play without saving it. Try again later."))
         }
         let referer = "https://pan.baidu.com/s/" + link.code
