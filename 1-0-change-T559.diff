@@ -1,0 +1,109 @@
+diff --git a/App/CloudDriveView.swift b/App/CloudDriveView.swift
+index b28d7776..d2fcf89e 100644
+--- a/App/CloudDriveView.swift
++++ b/App/CloudDriveView.swift
+@@ -338,6 +338,9 @@ struct CloudDriveView: View {
+     @State private var accounts = CloudDriveAccounts()
+     @State private var login: CloudProvider?
+     @State private var error: String?
++    @State private var confirmsClear = false
++    @State private var clearing = false
++    @State private var clearResult: String?
+     var body: some View {
+         SettingsPage(title: L10n.text("Cloud Drive Accounts"), symbol: "externaldrive") {
+             SettingsGroup(footer: footer) {
+@@ -353,8 +356,26 @@ struct CloudDriveView: View {
+                     }
+                 }
+             }
++            if CloudProvider.quark.isSignedIn(accounts) {
++                // T549: one button empties the whole transfer folder, old copies from before the 24 hour cleanup included.
++                SettingsGroup(footer: L10n.text("Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now.")) {
++                    SettingsRow(symbol: "trash", tint: .red, title: L10n.text("Clear “%@” Folder", QuarkShare.transferFolderName),
++                                subtitle: L10n.text("Quark")) {
++                        Button(L10n.text("Clear")) { confirmsClear = true }.settingsButton().disabled(clearing)
++                    }
++                }
++            }
+             if let error { Label(error, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Brand.rose) }
+         }
++        .confirmationDialog(L10n.text("Clear “%@” Folder", QuarkShare.transferFolderName), isPresented: $confirmsClear, titleVisibility: .visible) {
++            Button(L10n.text("Delete All Files"), role: .destructive) { clearTransfers() }
++            Button(L10n.text("Cancel"), role: .cancel) {}
++        } message: {
++            Text(L10n.text("Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched.", QuarkShare.transferFolderName))
++        }
++        .alert(L10n.text("Quark Transfer Folder"), isPresented: Binding(get: { clearResult != nil }, set: { if !$0 { clearResult = nil } })) {
++            Button(L10n.text("OK")) { clearResult = nil }
++        } message: { Text(clearResult ?? "") }
+         .task { reload() }
+         #if os(iOS)
+         .sheet(item: $login) { provider in
+@@ -389,6 +410,19 @@ struct CloudDriveView: View {
+             : L10n.text("Sign in by scanning a code with the drive's phone app. Yingxia keeps the sign-in on this device.")
+         #endif
+     }
++    private func clearTransfers() {
++        clearing = true
++        Task {
++            defer { clearing = false }
++            do {
++                let count = try await QuarkShare.clearTransfers()
++                clearResult = count == 0 ? L10n.text("Nothing to clear: no saved videos in the “%@” folder.", QuarkShare.transferFolderName)
++                                         : L10n.text("Cleared %lld items from the “%@” folder of your Quark drive.", count, QuarkShare.transferFolderName)
++            } catch {
++                clearResult = error.localizedDescription
++            }
++        }
++    }
+     private func reload() {
+         do { accounts = try CloudDriveAccounts.load(); error = nil } catch { self.error = error.localizedDescription }
+     }
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index dec2101c..834d31c5 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2513,3 +2513,7 @@
+ "This episode has no playable link in the post." = "This episode has no playable link in the post.";
+ "Quark returned no usable video address for this file. Try again, or play another line." = "Quark returned no usable video address for this file. Try again, or play another line.";
+ "Xunlei Drive shares can't be played yet. Play another line." = "Xunlei Drive shares can't be played yet. Play another line.";
++"Clear “%@” Folder" = "Clear “%@” Folder";
++"Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now." = "Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now.";
++"Delete All Files" = "Delete All Files";
++"Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched." = "Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index a6bf97e7..d414d51b 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2601,3 +2601,7 @@
+ "This episode has no playable link in the post." = "この話には投稿内に再生できるリンクがありません。";
+ "Quark returned no usable video address for this file. Try again, or play another line." = "Quarkからこのファイルの再生用アドレスが返りませんでした。もう一度試すか、別の再生ルートを選んでください。";
+ "Xunlei Drive shares can't be played yet. Play another line." = "Xunlei（迅雷）クラウドの共有はまだ再生できません。別のルートを選んでください。";
++"Clear “%@” Folder" = "「%@」フォルダを空にする";
++"Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now." = "Quarkの共有を再生して保存された動画は24時間後に削除されます。この操作でフォルダ内のすべてのファイルを今すぐ削除します。";
++"Delete All Files" = "すべて削除";
++"Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched." = "Quarkドライブの「%@」フォルダ内のすべてのファイルを削除します。他のフォルダには触れません。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index df40c2e7..305ffe66 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2523,3 +2523,7 @@
+ "This episode has no playable link in the post." = "这一集在帖子里没有可播放的链接。";
+ "Quark returned no usable video address for this file. Try again, or play another line." = "夸克没有返回这个文件可用的视频地址。请重试，或换一条线路。";
+ "Xunlei Drive shares can't be played yet. Play another line." = "迅雷网盘分享暂不支持播放，请换一条线路。";
++"Clear “%@” Folder" = "清空“%@”文件夹";
++"Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now." = "播放夸克分享时转存到这里的视频会在 24 小时后自动删除。此操作会立即删除文件夹里的所有文件。";
++"Delete All Files" = "删除全部文件";
++"Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched." = "将删除你夸克网盘“%@”文件夹中的所有文件，不会动其他文件夹。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 610cb415..97f3e63e 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2490,3 +2490,7 @@
+ "This episode has no playable link in the post." = "這一集在貼文裡沒有可播放的連結。";
+ "Quark returned no usable video address for this file. Try again, or play another line." = "夸克沒有回傳這個檔案可用的影片位址。請重試，或換一條線路。";
+ "Xunlei Drive shares can't be played yet. Play another line." = "迅雷雲端硬碟分享暫不支援播放，請換一條線路。";
++"Clear “%@” Folder" = "清空「%@」資料夾";
++"Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now." = "播放夸克分享時轉存到這裡的影片會在 24 小時後自動刪除。此操作會立即刪除資料夾裡的所有檔案。";
++"Delete All Files" = "刪除全部檔案";
++"Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched." = "將刪除你夸克雲端硬碟「%@」資料夾中的所有檔案，不會動其他資料夾。";
