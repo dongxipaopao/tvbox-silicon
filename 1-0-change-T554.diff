@@ -1,0 +1,199 @@
+diff --git a/App/SitesView.swift b/App/SitesView.swift
+index 8ef94e2f..27904dc9 100644
+--- a/App/SitesView.swift
++++ b/App/SitesView.swift
+@@ -4920,15 +4920,21 @@ extension VideoDetailView {
+                 .frame(width: TVDetailMetrics.actionsWidth)
+                 .focusSection()
+                 if !text.isEmpty {
+-                    Button { showsTVSynopsis = true } label: {
+-                        Text(text).font(.system(size: 26)).lineSpacing(4).lineLimit(4).multilineTextAlignment(.leading)
+-                            .frame(maxWidth: 1000, alignment: .leading)
++                    // The text is not focusable (a focused plate drew a white bubble under it, Dong T552); a small "Expand"
++                    // button after it takes the focus and opens the whole text, as on the Discover page (T498).
++                    HStack(alignment: .lastTextBaseline, spacing: 14) {
++                        Text(text).font(.system(size: 26)).lineSpacing(4).lineLimit(3).multilineTextAlignment(.leading)
++                            .frame(maxWidth: 940, alignment: .leading)
++                            .accessibilityIdentifier("detail.synopsis")
++                        Button { showsTVSynopsis = true } label: {
++                            HStack(spacing: 6) { Text(L10n.text("Expand")); Image(systemName: "arrow.down") }
++                                .font(.system(size: 26, weight: .semibold))
++                        }
++                        .buttonStyle(TVExpandStyle())
++                        .focused($tvHeroFocus, equals: .synopsis)
++                        .accessibilityIdentifier("detail.expand")
+                     }
+-                    .buttonStyle(BilibiliTVPlateStyle())
+-                    .focused($tvHeroFocus, equals: .synopsis)
+-                    // The plate's padding outside the column, so the text lines up with Play's top.
+-                    .padding(.leading, -BilibiliTVPlateStyle.inset).padding(.top, -BilibiliTVPlateStyle.inset)
+-                    .accessibilityIdentifier("detail.synopsis")
++                    .frame(maxWidth: 1150, alignment: .leading)
+                     .focusSection()
+                 }
+             }
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 02c0566c..84792a4f 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2509,3 +2509,5 @@
+ "Added %lld Telegram channels; %lld already there." = "Added %lld Telegram channels; %lld already there.";
+ "CatPawOpen" = "CatPawOpen";
+ "%lld subscriptions" = "%lld subscriptions";
++"A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours.";
++"This episode has no playable link in the post." = "This episode has no playable link in the post.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index bf927c6b..5f8f3580 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2597,3 +2597,5 @@
+ "Added %lld Telegram channels; %lld already there." = "Telegram チャンネルを %lld 件追加しました（%lld 件は追加済み）。";
+ "CatPawOpen" = "CatPawOpen";
+ "%lld subscriptions" = "%lld 件の購読";
++"A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "Quark 共有は共有から直接再生します。直接再生できないときだけ、動画が Quark ドライブの「%@」フォルダに保存され、24時間後に自動で削除されます。";
++"This episode has no playable link in the post." = "この話には投稿内に再生できるリンクがありません。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 0594a982..5157f7b9 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2519,3 +2519,5 @@
+ "Added %lld Telegram channels; %lld already there." = "已添加 %lld 个 Telegram 频道，%lld 个已存在。";
+ "CatPawOpen" = "猫源";
+ "%lld subscriptions" = "%lld 个订阅";
++"A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "播放夸克分享会直接从分享播放；只有直接播放失败时，才会把视频转存到你夸克网盘的“%@”文件夹，并在24小时后自动删除。";
++"This episode has no playable link in the post." = "这一集在帖子里没有可播放的链接。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 1fd04571..8fb2fb50 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2486,3 +2486,5 @@
+ "Added %lld Telegram channels; %lld already there." = "已新增 %lld 個 Telegram 頻道，%lld 個已存在。";
+ "CatPawOpen" = "貓源";
+ "%lld subscriptions" = "%lld 個訂閱";
++"A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "播放夸克分享會直接從分享播放；只有直接播放失敗時，才會把影片轉存到你夸克網盤的「%@」資料夾，並在24小時後自動刪除。";
++"This episode has no playable link in the post." = "這一集在貼文裡沒有可播放的連結。";
+diff --git a/Sources/TVCore/TelegramSource.swift b/Sources/TVCore/TelegramSource.swift
+index 7c96002a..f1850313 100644
+--- a/Sources/TVCore/TelegramSource.swift
++++ b/Sources/TVCore/TelegramSource.swift
+@@ -136,6 +136,12 @@ public enum TelegramSource {
+     /// video address it carries, so playback stays in the app; a page without one (an
+     /// external line, or a video too large for the public widget) goes to web detection.
+     private static func play(_ address: String, host: String = "t.me", http: HTTPClient) async throws -> [String: JSONValue] {
++        // A line with no usable address (empty, or not http(s)) says so, instead of "Enter a valid HTTP or HTTPS URL".
++        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
++        if trimmed.isEmpty || !(trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://")) {
++            Diagnostics.shared.record(.info, "telegram", "line has no playable address: \(trimmed.prefix(80))")
++            throw TVError.unsupported(L10n.text("This episode has no playable link in the post."))
++        }
+         if QuarkShare.address(address) != nil { return try await playQuark(address) }
+         if let url = URL(string: address), let link = BaiduShareLink(url: url) { return try await playBaidu(link) }
+         let header: JSONValue = .object(["Referer": .string("https://\(host)/"), "User-Agent": .string(HTTPClient.userAgent)])
+@@ -186,7 +192,7 @@ public enum TelegramSource {
+         guard expanded else { return fields }
+         var out = fields
+         out["vod_play_url"] = .string(result.joined(separator: "#"))
+-        let note = L10n.text("Playing a Quark share saves the video into the “%@” folder of your Quark drive. Clear it from this source's menu.", QuarkShare.transferFolderName)
++        let note = L10n.text("A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours.", QuarkShare.transferFolderName)
+         out["vod_content"] = .string(note + "\n\n" + (fields["vod_content"]?.string ?? ""))
+         return out
+     }
+@@ -349,7 +355,7 @@ public enum TelegramSource {
+             throw TVError.unsupported(L10n.text("This Telegram post has no playable video."))
+         }
+         var fields = videoFields(post)
+-        fields["vod_content"] = .string(post.text)
++        fields["vod_content"] = .string(post.description ?? post.text)
+         fields["vod_play_from"] = .string("Telegram")
+         fields["vod_play_url"] = .string(episodes.map { "\($0.name)$\($0.address)" }.joined(separator: "#"))
+         return fields
+@@ -393,6 +399,39 @@ public enum TelegramSource {
+         let date: String
+         let video: String?
+         let links: [Link]
++        /// What a "名称：… 描述：…" post says under 描述 (or 简介, 剧情…); nil when the post isn't written that way.
++        var description: String? = nil
++    }
++
++    private static let nameKeys: Set<String> = ["名称", "片名", "名字", "标题", "剧名", "影片名称", "资源名称", "名稱"]
++    private static let descriptionKeys: Set<String> = ["描述", "简介", "剧情", "介绍", "内容简介", "剧情简介", "劇情", "簡介", "描述信息"]
++    /// Other "key: value" lines of a post: they end a description and are not part of it.
++    private static let otherKeys: Set<String> = ["大小", "标签", "標籤", "类型", "类别", "年份", "年代", "评分", "导演", "主演", "演员", "地区", "语言", "清晰度", "画质",
++                                                 "格式", "时长", "更新", "状态", "集数", "版本", "夸克", "迅雷", "百度", "阿里", "UC", "天翼", "移动", "115", "链接",
++                                                 "資源", "资源", "来源", "文件大小", "分享", "网盘", "提取码", "密码", "访问码", "via"]
++
++    /// A post written as "键：值" lines: its title (名称) and its description (描述, which can run over several lines until the
++    /// next such line). Nil values when the post isn't written that way, so a free-text post keeps its first line and whole text.
++    static func structured(_ text: String) -> (title: String?, description: String?) {
++        guard let regex = try? NSRegularExpression(pattern: "^[^\\p{L}\\p{N}]*([\\p{L}\\p{N}]{1,8})\\s*[:：]\\s*(.*)$") else { return (nil, nil) }
++        var title: String?
++        var lines: [String] = []
++        var inDescription = false
++        var sawDescription = false
++        for raw in text.components(separatedBy: "\n") {
++            let line = raw.trimmingCharacters(in: .whitespaces)
++            let range = NSRange(location: 0, length: (line as NSString).length)
++            if let match = regex.firstMatch(in: line, range: range) {
++                let key = (line as NSString).substring(with: match.range(at: 1))
++                let value = (line as NSString).substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespaces)
++                if nameKeys.contains(key) { title = value.isEmpty ? title : value; inDescription = false; continue }
++                if descriptionKeys.contains(key) { sawDescription = true; inDescription = true; if !value.isEmpty { lines.append(value) }; continue }
++                if otherKeys.contains(key) || otherKeys.contains(key.uppercased()) { inDescription = false; continue }
++            }
++            if inDescription, !line.isEmpty { lines.append(line) }
++        }
++        let description = sawDescription && !lines.isEmpty ? lines.joined(separator: "\n") : nil
++        return (title, description)
+     }
+ 
+     /// Every post a preview or embed page carries, in page order.
+@@ -417,10 +456,12 @@ public enum TelegramSource {
+             ?? first("<img[^>]+src=\"([^\"]+)\"", in: chunk)
+         let textHTML = first("tgme_widget_message_text[^>]*>(.*?)</div>", in: chunk) ?? ""
+         let text = HTMLText.plain(textHTML)
+-        let title = text.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
++        let layout = structured(text)
++        let title = layout.title ?? text.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+         let date = first("<time[^>]+datetime=\"([^\"]+)\"", in: chunk).map { String($0.prefix(10)) } ?? ""
+         return Post(id: id, title: title.isEmpty ? L10n.text("Telegram post") : title, text: text, poster: poster,
+-                    date: date, video: video(in: chunk), links: withTypedCodes(links(in: textHTML, channel: channel, postID: id), text: text))
++                    date: date, video: video(in: chunk), links: withTypedCodes(links(in: textHTML, channel: channel, postID: id), text: text),
++                    description: layout.description)
+     }
+ 
+     /// The direct video address a page carries, if any.
+@@ -452,6 +493,8 @@ public enum TelegramSource {
+             }
+             // Aliyun Drive shares can't be played here (no reader for them): not listed, so no episode that can only fail.
+             if host.hasSuffix("alipan.com") || host.hasSuffix("aliyundrive.com") { return nil }
++            // Xunlei Drive shares (pan.xunlei.com) have no reader either: they only ended as a "Play" line that fails (T554).
++            if host.hasSuffix("xunlei.com") { return nil }
+             return href.contains("?q=") ? nil : Link(name: name, url: href)
+         }
+     }
+diff --git a/Tests/TVCoreTests/TelegramSourceTests.swift b/Tests/TVCoreTests/TelegramSourceTests.swift
+index 3bceebe7..ebb3d879 100644
+--- a/Tests/TVCoreTests/TelegramSourceTests.swift
++++ b/Tests/TVCoreTests/TelegramSourceTests.swift
+@@ -234,3 +234,21 @@ private let telegramPreview = """
+     #expect(SubscriptionCategory.of(address: "https://example.com/live.m3u", document: nil) == .live)
+     #expect(SubscriptionCategory.of(address: "https://example.com/tang.json", document: nil) == .tvbox)
+ }
++
++@Test func keyValuePostsGiveTheirTitleAndDescription() {
++    let text = """
++    名称：炼气十万年 4K臻彩MAX [更新至401话]
++    描述：十万年前，天岚宗叱咤修真界。
++    谁知出关时，修真界已经没落！
++    夸克：https://pan.quark.cn/s/52ea7f110396
++    迅雷：https://pan.xunlei.com/s/VOr33Xvxhq9c1mG2hZqdzFy2A1?pwd=kurp#
++    📁 大小：0.7 G
++    🏷 标签：#国漫
++    """
++    let layout = TelegramSource.structured(text)
++    #expect(layout.title == "炼气十万年 4K臻彩MAX [更新至401话]")
++    #expect(layout.description == "十万年前，天岚宗叱咤修真界。\n谁知出关时，修真界已经没落！")
++    let free = TelegramSource.structured("某某剧 全集\n他说：你好")
++    #expect(free.title == nil)
++    #expect(free.description == nil)
++}
