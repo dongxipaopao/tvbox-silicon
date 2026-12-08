@@ -172,6 +172,10 @@ public enum TelegramSource {
         do {
             let url = try await QuarkShare.play(address)
             return ["parse": .number(0), "url": .string(url.absoluteString), "header": .object([:])]
+        } catch TVError.invalidURL {
+            // R40 showed "Enter a valid HTTP or HTTPS URL" for a Quark file line (T556): say what failed and keep the address in the log.
+            Diagnostics.shared.record(.info, "telegram", "quark line gave an invalid address: \(address.prefix(120))")
+            throw TVError.unsupported(L10n.text("Quark returned no usable video address for this file. Try again, or play another line."))
         } catch CloudFilesError.signInRequired(_) {
             if QuarkShare.address(address)?.uc == true {
                 throw TVError.unsupported(L10n.text("Sign in to UC Drive under Cloud Drive Accounts first, then play this line again."))
@@ -191,7 +195,9 @@ public enum TelegramSource {
                   let videos = try? await QuarkShare.videos(of: share), !videos.isEmpty else { result.append(String(entry)); continue }
             expanded = true
             for video in videos {
-                result.append(lineName((video.name as NSString).deletingPathExtension) + "$" + QuarkShare.fileAddress(share, fid: video.fid))
+                // A share with a single video keeps the post's own line name ("夸克"), not the file name (T556).
+                let name = videos.count == 1 && !pieces[0].isEmpty ? pieces[0] : lineName((video.name as NSString).deletingPathExtension)
+                result.append(name + "$" + QuarkShare.fileAddress(share, fid: video.fid))
             }
         }
         guard expanded else { return fields }
@@ -503,6 +509,8 @@ public enum TelegramSource {
             if host.hasSuffix("alipan.com") || host.hasSuffix("aliyundrive.com") { return nil }
             // Xunlei Drive shares (pan.xunlei.com) have no reader either: they only ended as a "Play" line that fails (T554).
             if host.hasSuffix("xunlei.com") { return nil }
+            // Guangya Drive shares (guangyapan.com) have no reader either (T556).
+            if host.hasSuffix("guangyapan.com") { return nil }
             return href.contains("?q=") ? nil : Link(name: name, url: href)
         }
     }

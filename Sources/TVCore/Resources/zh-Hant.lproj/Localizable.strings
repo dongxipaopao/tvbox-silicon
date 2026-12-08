@@ -2488,3 +2488,4 @@
 "%lld subscriptions" = "%lld 個訂閱";
 "A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "播放夸克分享會直接從分享播放；只有直接播放失敗時，才會把影片轉存到你夸克網盤的「%@」資料夾，並在24小時後自動刪除。";
 "This episode has no playable link in the post." = "這一集在貼文裡沒有可播放的連結。";
+"Quark returned no usable video address for this file. Try again, or play another line." = "夸克沒有回傳這個檔案可用的影片位址。請重試，或換一條線路。";
