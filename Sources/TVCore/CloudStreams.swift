@@ -269,6 +269,7 @@ actor CloudByteStream {
     private var diskOnly = Set<Int>()
     /// The chunk up to which everything from the player's place on is in memory or on disk.
     private var frontier = 0
+    private var loggedBarPercent = -1
     nonisolated let cacheProgress = StreamCacheProgress()
     private var inflight: [Int: Task<Data, Error>] = [:]
     /// Once the player has read the file's index (`setDuration`), a chunk's bytes go to it as they arrive instead of
@@ -532,6 +533,11 @@ actor CloudByteStream {
         if frontier < index { frontier = index }
         while frontier < chunks, cache[frontier] != nil || disk.has(frontier) { frontier += 1 }
         cacheProgress.set(aheadEnd: min(source.length, frontier * Self.chunkSize), disk: disk.bytes, limit: disk.limit, length: source.length)
+        let percent = source.length > 0 ? min(100, frontier * Self.chunkSize * 100 / source.length) / 10 * 10 : 0
+        if percent != loggedBarPercent {
+            loggedBarPercent = percent
+            Diagnostics.shared.record(.info, "cloud.stream", "cache bar \(percent)% frontier=\(frontier)/\(chunks) chunks disk=\(disk.bytes >> 20) MB length=\(source.length >> 20) MB from=\(index)")
+        }
     }
 
     /// Connections reading at once: more in a burst.

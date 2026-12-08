@@ -228,7 +228,7 @@ struct PlaybackView: View {
         #endif
         #if os(tvOS)
         // The cache bar (T493): the screen's bottom edge, with the transport bar.
-        .overlay(alignment: .bottom) { if transportBar.visible { StreamCacheBar() } }
+        .overlay(alignment: .bottom) { if transportBar.visible { StreamCacheBar().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).ignoresSafeArea(.all) } }
         #endif
         #if !os(macOS)
         // The few seconds after playback starts: the picture's size, range, codec, bitrate and sound at the top left.
@@ -3202,10 +3202,10 @@ struct StreamCacheBar: View {
                             Rectangle().fill(Color(red: 0.35, green: 0.78, blue: 1)).frame(width: geometry.size.width * fraction)
                         }
                     }
-                    .frame(height: 8)
+                    .frame(height: 3)
                 }
             }
-            .ignoresSafeArea(edges: [.bottom, .horizontal])
+            .ignoresSafeArea(.all)
             .allowsHitTesting(false)
         }
     }

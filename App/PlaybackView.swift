@@ -1103,6 +1103,8 @@ import IOKit.pwr_mgt
     private func open(_ channel: Channel) {
         savedDownload = channel.url.scheme == DownloadLibrary.scheme
         stop(); error = nil; errorSymbol = "play.slash.fill"; loading = true; showsPicture = false; openedAt = .now; qualities = []; quality = nil; switchNotice = nil
+        // The previous stream's cache bar must not show for this one (a source that isn't read through the cache has none).
+        StreamCacheProgress.active = nil
         let live = false
         begin(channel, live: live)
         isLive = live
