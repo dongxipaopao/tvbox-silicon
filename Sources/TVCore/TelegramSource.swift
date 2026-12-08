@@ -95,14 +95,19 @@ public enum TelegramSource {
             let fields = try details(try await post(channel: channel, id: id, host: mirror, http: http), channel: channel, host: mirror)
             return ["list": .array([.object(await expandQuarkShares(fields))])]
         }
-        var posts = try await latest(channel: channel, host: mirror, http: http)
-        if UserDefaults.standard.bool(forKey: hidePromoKey) { posts = posts.filter { !isPromo($0) } }
-        if let query = params["wd"]?.trimmingCharacters(in: .whitespacesAndNewlines), !query.isEmpty {
-            let found = posts.filter { $0.title.localizedCaseInsensitiveContains(query) || $0.text.localizedCaseInsensitiveContains(query) }
-            return ["list": .array(found.map { .object(videoFields($0)) }), "pagecount": .number(1)]
+        let page = max(1, Int(params["pg"] ?? "") ?? 1)
+        let query = params["wd"]?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let searching = !(query?.isEmpty ?? true)
+        // Telegram searches the channel's whole history with `?q=`; every page keeps it, so `pg` walks the matches.
+        let fetched = try await posts(channel: channel, page: page, query: searching ? query : nil, host: mirror, http: http)
+        let shown = UserDefaults.standard.bool(forKey: hidePromoKey) ? fetched.filter { !isPromo($0) } : fetched
+        let pageCount = Double(fetched.isEmpty ? page : 1000)
+        if searching { return ["list": .array(shown.map { .object(videoFields($0)) }), "pagecount": .number(pageCount)] }
+        if page == 1, fetched.isEmpty {
+            throw TVError.unsupported(L10n.text("This Telegram channel's public preview is empty. Only public channels can be added, and some public channels do not show their posts in the web preview."))
         }
         return ["class": .array([.object(["type_id": .string("latest"), "type_name": .string(L10n.text("Latest"))])]),
-                "list": .array(posts.map { .object(videoFields($0)) }), "pagecount": .number(1)]
+                "list": .array(shown.map { .object(videoFields($0)) }), "pagecount": .number(pageCount)]
     }
 
     /// A direct media address plays as-is. A Telegram embed or comment page is read for the
@@ -148,6 +153,32 @@ public enum TelegramSource {
         let note = L10n.text("Playing a Quark share saves the video into the “%@” folder of your Quark drive. Clear it from this source's menu.", QuarkShare.transferFolderName)
         out["vod_content"] = .string(note + "\n\n" + (fields["vod_content"]?.string ?? ""))
         return out
+    }
+
+    /// One page of the channel's posts, newest first. The preview holds about twenty posts; older ones come from
+    /// `?before=<oldest id>`, so page N walks down from the newest page.
+    private static func posts(channel: String, page: Int, query: String?, host: String, http: HTTPClient) async throws -> [Post] {
+        var before: Int?
+        var shown: [Post] = []
+        for _ in 1...page {
+            var items: [URLQueryItem] = []
+            if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
+            if let before { items.append(URLQueryItem(name: "before", value: String(before))) }
+            let html = try await fetchPage("s/\(channel)", query: items, host: host, http: http)
+            shown = Array(posts(in: html, channel: channel).reversed())
+            guard let oldest = shown.last?.id else { return [] }
+            before = oldest
+        }
+        return shown
+    }
+
+    /// The episode count a title or text states ("更新至10集", "至12集", "全30集"), as the card's "至N集".
+    static func episodeNote(_ text: String) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: "(?:更新至|更新到|更至|至|全)\\s*(?:第)?\\s*(\\d{1,4})\\s*集") else { return nil }
+        let source = text as NSString
+        guard let match = regex.firstMatch(in: text, range: NSRange(location: 0, length: source.length)) else { return nil }
+        let count = source.substring(with: match.range(at: 1))
+        return source.substring(with: match.range).hasPrefix("全") ? L10n.text("%@ episodes", count) : L10n.text("Up to episode %@", count)
     }
 
     /// The preview page's posts, newest first.
@@ -236,7 +267,9 @@ public enum TelegramSource {
     static func videoFields(_ post: Post) -> [String: JSONValue] {
         var fields: [String: JSONValue] = ["vod_id": .string(String(post.id)), "vod_name": .string(post.title)]
         if let poster = post.poster { fields["vod_pic"] = .string(poster) }
-        if !post.date.isEmpty { fields["vod_remarks"] = .string(post.date) }
+        let note = episodeNote(post.title) ?? episodeNote(post.text)
+        let remarks = [post.date, note].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+        if !remarks.isEmpty { fields["vod_remarks"] = .string(remarks) }
         return fields
     }
 
