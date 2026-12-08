@@ -352,6 +352,8 @@ import IOKit.pwr_mgt
     private var reopenedAfterDrop = false
     /// How long a drive file has waited with no bytes coming (`reopenIfSilent`, #2109).
     @ObservationIgnored private var silentStall = SilentStall()
+    /// How long playback has sat at one position with no error (`reopenIfFrozen`, T490).
+    @ObservationIgnored private var progressStall = ProgressStall()
     /// Whether AVPlayer shows the picture of the file it just opened is being checked; the saved position waits.
     private var checkingPicture = false
     /// The item whose HLS stream is being watched for sound without a picture (`checkSegmentedPicture`).
@@ -570,9 +572,31 @@ import IOKit.pwr_mgt
             && player.reasonForWaitingToPlay == .toMinimizeStalls && pendingResume == nil && !restoringPosition && !seekingSegment
         guard silentStall.update(waiting: waiting, received: received, now: ProcessInfo.processInfo.systemUptime) else { return false }
         let current = player.currentTime().seconds
+        return reopenAfterStall(at: current, channel: channel, url: url, generation: active,
+                                reason: "next to no bytes for \(Int(SilentStall.limit))s")
+    }
+
+    /// The same rescue from the picture's side instead of the bytes' (T490): a stream can keep the bytes coming,
+    /// so the byte watch never trips, while the position never moves — AVPlayer then waits and retries on its own
+    /// forever. After `ProgressStallLimit` seconds at one position the episode opens again where it was, counted
+    /// with the dropped-connection reopenings; once those are used up the next line or source is tried.
+    private func reopenIfFrozen(_ item: AVPlayerItem, channel: Channel, url: URL, generation active: UUID) -> Bool {
+        guard url.scheme == CloudStreams.scheme || lines.count > 1, !isLive, !savedDownload else { return false }
+        let limit = ProgressStallLimit.seconds(UserDefaults.standard.double(forKey: ProgressStallLimit.key))
+        let waiting = item.status == .readyToPlay && player.timeControlStatus != .paused && !loading
+            && pendingResume == nil && !restoringPosition && !seekingSegment
+        let current = player.currentTime().seconds
+        guard progressStall.update(active: waiting, position: current, limit: limit, now: ProcessInfo.processInfo.systemUptime) else { return false }
+        return reopenAfterStall(at: current, channel: channel, url: url, generation: active,
+                                reason: "at one position for \(Int(limit))s")
+    }
+
+    /// Opens the episode again where a stall left it, or moves on once the reopenings are used up: the next line,
+    /// then the title's other sources, and the error only when nothing is left.
+    private func reopenAfterStall(at current: Double, channel: Channel, url: URL, generation active: UUID, reason: String) -> Bool {
         let host = transfer.host ?? "-"
         guard current.isFinite, let delay = dropRecovery.delayAfterStall(position: current) else {
-            Diagnostics.shared.record(.warning, "player", "stalled host=\(host) next to no bytes for \(Int(SilentStall.limit))s; reopened \(dropRecovery.attempts) times already")
+            Diagnostics.shared.record(.warning, "player", "stalled host=\(host) \(reason); reopened \(dropRecovery.attempts) times already")
             // The reopenings are used up: if another line exists, try it rather than sitting on the slow one.
             // Only after the reopenings are exhausted, never on the first stall.
             if tryNextLine(after: nil) { return true }
@@ -584,7 +608,7 @@ import IOKit.pwr_mgt
         let attempt = dropRecovery.attempts
         preparation = Task { [weak self] in
             let report = await CloudStreams.restart(url) ?? "-"
-            Diagnostics.shared.record(.warning, "player", "stalled host=\(host) at=\(Int(current))s next to no bytes for \(Int(SilentStall.limit))s attempt=\(attempt) \(report); reopening")
+            Diagnostics.shared.record(.warning, "player", "stalled host=\(host) at=\(Int(current))s \(reason) attempt=\(attempt) \(report); reopening")
             try? await Task.sleep(for: delay)
             guard let self, self.generation == active, !Task.isCancelled else { return }
             if current > 1 { self.pendingResume = current }
@@ -1082,7 +1106,7 @@ import IOKit.pwr_mgt
         isLive = live
         rangeRetried = false
         proxyRetried = false; refusalRenewedAt = nil
-        loopbackRecovered = nil; dropRecovery = PlaybackDropRecovery(); reopenedAfterDrop = false; silentStall.reset()
+        loopbackRecovered = nil; dropRecovery = PlaybackDropRecovery(); reopenedAfterDrop = false; silentStall.reset(); progressStall.reset()
         ErrorReports.shared.playing(live: isLive, format: channel.url.pathExtension, source: channel.historyContext?.sourceKey)
         let activeGeneration = generation
         lineReadyAt = nil
@@ -1685,6 +1709,7 @@ import IOKit.pwr_mgt
             next.failure = error.errorComment ?? "\(error.errorDomain) \(error.errorStatusCode)"
         }
         if reopenIfSilent(item, received: next.received, channel: channel, url: url, generation: activeGeneration) { return false }
+        if reopenIfFrozen(item, channel: channel, url: url, generation: activeGeneration) { return false }
         if transfer.received == 0, next.received > 0 { note(L10n.text("Receiving video from %@", Self.server(next.host))) }
         if let failure = next.failure, failure != transfer.failure { note(L10n.text("Trouble with %@ (%@), trying again", Self.server(next.host), failure)) }
         transfer = next

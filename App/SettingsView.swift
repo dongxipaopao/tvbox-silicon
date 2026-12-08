@@ -1607,6 +1607,21 @@ private struct PressableStyle: ButtonStyle {
 }
 
 /// Playback on iPhone and iPad: the player's gestures and picture, each note under the group it explains.
+#if os(tvOS)
+/// The frozen-playback wait on the TV (T490): a tap cycles the choices, as the HDR strength row does.
+private struct TVStallLimitRow: View {
+    @AppStorage(ProgressStallLimit.key) private var stored = ProgressStallLimit.standard
+
+    var body: some View {
+        let current = ProgressStallLimit.seconds(stored)
+        TVSettingsAction(title: L10n.text("Frozen Playback Recovery"), value: L10n.text("%lld s", Int(current))) {
+            let all = ProgressStallLimit.choices
+            stored = all[((all.firstIndex(of: current) ?? 0) + 1) % all.count]
+        }
+    }
+}
+#endif
+
 struct PlaybackSettingsView: View {
     @Environment(Store.self) private var store
     @AppStorage(VideoEnhancement.hdrKey) private var convertsToHDR = false
@@ -1617,6 +1632,7 @@ struct PlaybackSettingsView: View {
     @AppStorage(PlaybackTags.key) private var showsTags = false
     @AppStorage(PictureInPicturePreference.key) private var allowsPictureInPicture = true
     @AppStorage(SkipInterval.key) private var skipInterval = SkipInterval.standard
+    @AppStorage(ProgressStallLimit.key) private var stallLimit = ProgressStallLimit.standard
     @AppStorage(PlaybackInfo.key) private var showsPlaybackInfo = true
     @AppStorage(StartBadgeSetting.key) private var showsStartBadge = true
     @AppStorage(AdSkip.key) private var skipsAds = true
@@ -1679,6 +1695,16 @@ struct PlaybackSettingsView: View {
                 }
                 .accessibilityIdentifier("settings.playbackSpeed")
                 .onAppear { playbackSpeed = PlaybackSpeed.load() }
+            }
+            // A frozen picture with the bytes still coming never trips the connection watches (T490): after this
+            // long at one position the episode opens again where it was, then the next line or source is tried.
+            SettingsGroup(footer: L10n.text("When the picture freezes but nothing reports an error, the episode opens again where it was after this long. If it keeps freezing, the next line or another source is tried.")) {
+                Picker(selection: Binding(get: { ProgressStallLimit.seconds(stallLimit) }, set: { stallLimit = $0 })) {
+                    ForEach(ProgressStallLimit.choices, id: \.self) { Text(L10n.text("%lld s", Int($0))).tag($0) }
+                } label: {
+                    FormLabel(symbol: "arrow.triangle.2.circlepath", tint: .red, title: L10n.text("Frozen Playback Recovery"))
+                }
+                .accessibilityIdentifier("settings.stallLimit")
             }
             // The iPhone's video page, with the player at its top (#885, #1065); iPad's player opens full screen.
             if UIDevice.current.userInterfaceIdiom == .phone {
@@ -2596,6 +2622,7 @@ struct TVSettingsView: View {
                         if on { PlayOnController.shared.start(store) } else { PlayOnController.shared.stop() }
                     }
                 TVSettingsLink(title: L10n.text("Play a URL"), symbol: "link", tint: .teal) { TVPlayURLPage() }
+                TVStallLimitRow()
             }
             // SDR to HDR (T270c): the strength row shows while the switch is on.
             if VideoEnhancement.canConvertHDR {

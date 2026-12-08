@@ -145,3 +145,20 @@ private let telegramPreview = """
     #expect(QuarkShare.fileAddress(uc, fid: "f1") == "https://drive.uc.cn/s/abc123?fid=f1&pwd=ab12")
     #expect(QuarkShare.address("https://uc.cn.evil.example/s/abc123") == nil)
 }
+
+@Test func progressStallFiresAfterLimitAtOnePosition() {
+    var stall = ProgressStall()
+    #expect(!stall.update(active: true, position: 100, limit: 45, now: 0))
+    #expect(!stall.update(active: true, position: 100.2, limit: 45, now: 44))
+    #expect(stall.update(active: true, position: 100.4, limit: 45, now: 46))
+    // Moving on starts the count again.
+    #expect(!stall.update(active: true, position: 101.0, limit: 45, now: 47))
+    #expect(!stall.update(active: true, position: 101.2, limit: 45, now: 91))
+    #expect(stall.update(active: true, position: 101.4, limit: 45, now: 93))
+    // Paused or loading never fires.
+    #expect(!stall.update(active: false, position: 101.4, limit: 45, now: 200))
+    #expect(!stall.update(active: false, position: 101.4, limit: 45, now: 300))
+    // A custom limit applies; an unknown stored value falls back to 45.
+    #expect(ProgressStallLimit.seconds(30) == 30)
+    #expect(ProgressStallLimit.seconds(7) == ProgressStallLimit.standard)
+}

@@ -2502,3 +2502,6 @@
 "Sign in to UC Drive under Cloud Drive Accounts first, then play this line again." = "Sign in to UC Drive under Cloud Drive Accounts first, then play this line again.";
 "Baidu Netdisk didn't let this share play without saving it. Try again later." = "Baidu Netdisk didn't let this share play without saving it. Try again later.";
 "UC didn't return a link for this shared video." = "UC didn't return a link for this shared video.";
+
+"Frozen Playback Recovery" = "Frozen Playback Recovery";
+"When the picture freezes but nothing reports an error, the episode opens again where it was after this long. If it keeps freezing, the next line or another source is tried." = "When the picture freezes but nothing reports an error, the episode opens again where it was after this long. If it keeps freezing, the next line or another source is tried.";

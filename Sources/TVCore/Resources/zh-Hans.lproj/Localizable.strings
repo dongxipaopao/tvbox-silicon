@@ -2512,3 +2512,6 @@
 "Sign in to UC Drive under Cloud Drive Accounts first, then play this line again." = "无法播放：请先在「网盘账号」中登录UC网盘，再播放这条线路。";
 "Baidu Netdisk didn't let this share play without saving it. Try again later." = "百度网盘没有放行这个分享的直接播放（不转存），请稍后再试。";
 "UC didn't return a link for this shared video." = "UC 没有返回这个分享视频的播放链接。";
+
+"Frozen Playback Recovery" = "卡死自动恢复";
+"When the picture freezes but nothing reports an error, the episode opens again where it was after this long. If it keeps freezing, the next line or another source is tried." = "画面卡住但没有任何报错时，超过这个时长就在原位重新打开本集；反复卡住则尝试下一条线路或其他来源。";
