@@ -135,6 +135,12 @@ private let telegramPreview = """
     #expect(post == ["https://tg.example/https://t.me/ucquark/5?embed=1", "https://t.me/ucquark/5?embed=1"])
     #expect(TelegramSource.candidates("s/ucquark", host: "mirror.example", proxies: ["https://tg.example"]).map(\.absoluteString) == ["https://mirror.example/s/ucquark"])
     #expect(TelegramSource.proxies("https://a.example/\nhttp://bad.example, https://b.example") == ["https://a.example", "https://b.example"])
+    #expect(TelegramSource.migrated("https://tg.gendago.cc") == TelegramSource.defaultProxy)
+    #expect(TelegramSource.migrated("https://tg.gendago.cc/") == TelegramSource.defaultProxy)
+    #expect(TelegramSource.migrated("https://a.example\nhttps://tg.gendago.cc/") == "https://a.example\n" + TelegramSource.defaultProxy)
+    #expect(TelegramSource.migrated("https://tg.gendago.cc.evil.example") == "https://tg.gendago.cc.evil.example")
+    #expect(TelegramSource.migrated("https://a.example") == "https://a.example")
+    #expect(TelegramSource.migrated("") == "")
 }
 
 @Test func ucDriveSharesAreRecognisedAlongsideQuarks() throws {

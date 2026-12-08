@@ -218,9 +218,34 @@ public enum TelegramSource {
     public static let proxiesKey = "telegram.proxies"
     public static let defaultProxy = "https://tg.paobei.dpdns.org"
 
+    /// The retired default; a saved entry that is exactly this address (with or without trailing slashes) becomes the current default.
+    static let retiredDefaultProxy = "https://tg.gendago.cc"
+
+    /// `text` with every entry that equals the retired default replaced by the current one; other entries stay as typed.
+    static func migrated(_ text: String) -> String {
+        var out = ""
+        var token = ""
+        func flush() {
+            var trimmed = token
+            while trimmed.hasSuffix("/") { trimmed.removeLast() }
+            out += trimmed.lowercased() == retiredDefaultProxy ? defaultProxy : token
+            token = ""
+        }
+        for ch in text {
+            if ch == "\n" || ch == "," || ch == " " { flush(); out.append(ch) } else { token.append(ch) }
+        }
+        flush()
+        return out
+    }
+
     /// The proxies the viewer set (the default one when they never did), as base addresses without a trailing slash.
     public static func proxies(_ text: String? = nil) -> [String] {
-        let raw = text ?? UserDefaults.standard.string(forKey: proxiesKey) ?? defaultProxy
+        var raw = text ?? UserDefaults.standard.string(forKey: proxiesKey) ?? defaultProxy
+        if text == nil {
+            // The saved setting is rewritten once when it still names the retired default.
+            let moved = migrated(raw)
+            if moved != raw { UserDefaults.standard.set(moved, forKey: proxiesKey); raw = moved }
+        }
         return raw.split(whereSeparator: { $0 == "\n" || $0 == "," || $0 == " " }).compactMap { piece in
             var value = String(piece).trimmingCharacters(in: .whitespacesAndNewlines)
             while value.hasSuffix("/") { value.removeLast() }
