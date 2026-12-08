@@ -2522,3 +2522,4 @@
 "A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "播放夸克分享会直接从分享播放；只有直接播放失败时，才会把视频转存到你夸克网盘的“%@”文件夹，并在24小时后自动删除。";
 "This episode has no playable link in the post." = "这一集在帖子里没有可播放的链接。";
 "Quark returned no usable video address for this file. Try again, or play another line." = "夸克没有返回这个文件可用的视频地址。请重试，或换一条线路。";
+"Xunlei Drive shares can't be played yet. Play another line." = "迅雷网盘分享暂不支持播放，请换一条线路。";

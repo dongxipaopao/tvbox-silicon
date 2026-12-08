@@ -2512,3 +2512,4 @@
 "A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours.";
 "This episode has no playable link in the post." = "This episode has no playable link in the post.";
 "Quark returned no usable video address for this file. Try again, or play another line." = "Quark returned no usable video address for this file. Try again, or play another line.";
+"Xunlei Drive shares can't be played yet. Play another line." = "Xunlei Drive shares can't be played yet. Play another line.";

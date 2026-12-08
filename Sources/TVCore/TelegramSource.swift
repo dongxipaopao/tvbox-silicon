@@ -147,6 +147,10 @@ public enum TelegramSource {
             Diagnostics.shared.record(.info, "telegram", "line has no playable address: \(trimmed.prefix(80))")
             throw TVError.unsupported(L10n.text("This episode has no playable link in the post."))
         }
+        // Xunlei Drive shares stay listed but have no reader here (only Xunlei sign-in exists): say so, instead of the web-sniff error (T557).
+        if let host = URL(string: trimmed)?.host()?.lowercased(), host.hasSuffix("xunlei.com") {
+            throw TVError.unsupported(L10n.text("Xunlei Drive shares can't be played yet. Play another line."))
+        }
         if QuarkShare.address(address) != nil { return try await playQuark(address) }
         if let url = URL(string: address), let link = BaiduShareLink(url: url) { return try await playBaidu(link) }
         let header: JSONValue = .object(["Referer": .string("https://\(host)/"), "User-Agent": .string(HTTPClient.userAgent)])
@@ -377,6 +381,7 @@ public enum TelegramSource {
         let host = URL(string: address)?.host()?.lowercased() ?? ""
         if host.hasSuffix("baidu.com") { return L10n.text("Baidu Netdisk") }
         if host.hasSuffix("quark.cn") { return L10n.text("Quark") }
+        if host.hasSuffix("xunlei.com") { return L10n.text("Xunlei") }
         return L10n.text("Play")
     }
 
@@ -507,8 +512,6 @@ public enum TelegramSource {
             }
             // Aliyun Drive shares can't be played here (no reader for them): not listed, so no episode that can only fail.
             if host.hasSuffix("alipan.com") || host.hasSuffix("aliyundrive.com") { return nil }
-            // Xunlei Drive shares (pan.xunlei.com) have no reader either: they only ended as a "Play" line that fails (T554).
-            if host.hasSuffix("xunlei.com") { return nil }
             // Guangya Drive shares (guangyapan.com) have no reader either (T556).
             if host.hasSuffix("guangyapan.com") { return nil }
             return href.contains("?q=") ? nil : Link(name: name, url: href)

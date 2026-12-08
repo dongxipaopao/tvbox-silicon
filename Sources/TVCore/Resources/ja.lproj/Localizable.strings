@@ -2600,3 +2600,4 @@
 "A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "Quark 共有は共有から直接再生します。直接再生できないときだけ、動画が Quark ドライブの「%@」フォルダに保存され、24時間後に自動で削除されます。";
 "This episode has no playable link in the post." = "この話には投稿内に再生できるリンクがありません。";
 "Quark returned no usable video address for this file. Try again, or play another line." = "Quarkからこのファイルの再生用アドレスが返りませんでした。もう一度試すか、別の再生ルートを選んでください。";
+"Xunlei Drive shares can't be played yet. Play another line." = "Xunlei（迅雷）クラウドの共有はまだ再生できません。別のルートを選んでください。";
