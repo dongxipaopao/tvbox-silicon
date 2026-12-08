@@ -4920,15 +4920,21 @@ extension VideoDetailView {
                 .frame(width: TVDetailMetrics.actionsWidth)
                 .focusSection()
                 if !text.isEmpty {
-                    Button { showsTVSynopsis = true } label: {
-                        Text(text).font(.system(size: 26)).lineSpacing(4).lineLimit(4).multilineTextAlignment(.leading)
-                            .frame(maxWidth: 1000, alignment: .leading)
+                    // The text is not focusable (a focused plate drew a white bubble under it, Dong T552); a small "Expand"
+                    // button after it takes the focus and opens the whole text, as on the Discover page (T498).
+                    HStack(alignment: .lastTextBaseline, spacing: 14) {
+                        Text(text).font(.system(size: 26)).lineSpacing(4).lineLimit(3).multilineTextAlignment(.leading)
+                            .frame(maxWidth: 940, alignment: .leading)
+                            .accessibilityIdentifier("detail.synopsis")
+                        Button { showsTVSynopsis = true } label: {
+                            HStack(spacing: 6) { Text(L10n.text("Expand")); Image(systemName: "arrow.down") }
+                                .font(.system(size: 26, weight: .semibold))
+                        }
+                        .buttonStyle(TVExpandStyle())
+                        .focused($tvHeroFocus, equals: .synopsis)
+                        .accessibilityIdentifier("detail.expand")
                     }
-                    .buttonStyle(BilibiliTVPlateStyle())
-                    .focused($tvHeroFocus, equals: .synopsis)
-                    // The plate's padding outside the column, so the text lines up with Play's top.
-                    .padding(.leading, -BilibiliTVPlateStyle.inset).padding(.top, -BilibiliTVPlateStyle.inset)
-                    .accessibilityIdentifier("detail.synopsis")
+                    .frame(maxWidth: 1150, alignment: .leading)
                     .focusSection()
                 }
             }

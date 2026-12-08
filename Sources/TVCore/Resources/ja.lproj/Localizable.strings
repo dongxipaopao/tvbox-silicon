@@ -2597,3 +2597,5 @@
 "Added %lld Telegram channels; %lld already there." = "Telegram チャンネルを %lld 件追加しました（%lld 件は追加済み）。";
 "CatPawOpen" = "CatPawOpen";
 "%lld subscriptions" = "%lld 件の購読";
+"A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "Quark 共有は共有から直接再生します。直接再生できないときだけ、動画が Quark ドライブの「%@」フォルダに保存され、24時間後に自動で削除されます。";
+"This episode has no playable link in the post." = "この話には投稿内に再生できるリンクがありません。";

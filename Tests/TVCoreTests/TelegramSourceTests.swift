@@ -234,3 +234,21 @@ private let telegramPreview = """
     #expect(SubscriptionCategory.of(address: "https://example.com/live.m3u", document: nil) == .live)
     #expect(SubscriptionCategory.of(address: "https://example.com/tang.json", document: nil) == .tvbox)
 }
+
+@Test func keyValuePostsGiveTheirTitleAndDescription() {
+    let text = """
+    名称：炼气十万年 4K臻彩MAX [更新至401话]
+    描述：十万年前，天岚宗叱咤修真界。
+    谁知出关时，修真界已经没落！
+    夸克：https://pan.quark.cn/s/52ea7f110396
+    迅雷：https://pan.xunlei.com/s/VOr33Xvxhq9c1mG2hZqdzFy2A1?pwd=kurp#
+    📁 大小：0.7 G
+    🏷 标签：#国漫
+    """
+    let layout = TelegramSource.structured(text)
+    #expect(layout.title == "炼气十万年 4K臻彩MAX [更新至401话]")
+    #expect(layout.description == "十万年前，天岚宗叱咤修真界。\n谁知出关时，修真界已经没落！")
+    let free = TelegramSource.structured("某某剧 全集\n他说：你好")
+    #expect(free.title == nil)
+    #expect(free.description == nil)
+}

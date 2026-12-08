@@ -2519,3 +2519,5 @@
 "Added %lld Telegram channels; %lld already there." = "已添加 %lld 个 Telegram 频道，%lld 个已存在。";
 "CatPawOpen" = "猫源";
 "%lld subscriptions" = "%lld 个订阅";
+"A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "播放夸克分享会直接从分享播放；只有直接播放失败时，才会把视频转存到你夸克网盘的“%@”文件夹，并在24小时后自动删除。";
+"This episode has no playable link in the post." = "这一集在帖子里没有可播放的链接。";

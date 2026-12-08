@@ -136,6 +136,12 @@ public enum TelegramSource {
     /// video address it carries, so playback stays in the app; a page without one (an
     /// external line, or a video too large for the public widget) goes to web detection.
     private static func play(_ address: String, host: String = "t.me", http: HTTPClient) async throws -> [String: JSONValue] {
+        // A line with no usable address (empty, or not http(s)) says so, instead of "Enter a valid HTTP or HTTPS URL".
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || !(trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://")) {
+            Diagnostics.shared.record(.info, "telegram", "line has no playable address: \(trimmed.prefix(80))")
+            throw TVError.unsupported(L10n.text("This episode has no playable link in the post."))
+        }
         if QuarkShare.address(address) != nil { return try await playQuark(address) }
         if let url = URL(string: address), let link = BaiduShareLink(url: url) { return try await playBaidu(link) }
         let header: JSONValue = .object(["Referer": .string("https://\(host)/"), "User-Agent": .string(HTTPClient.userAgent)])
@@ -186,7 +192,7 @@ public enum TelegramSource {
         guard expanded else { return fields }
         var out = fields
         out["vod_play_url"] = .string(result.joined(separator: "#"))
-        let note = L10n.text("Playing a Quark share saves the video into the “%@” folder of your Quark drive. Clear it from this source's menu.", QuarkShare.transferFolderName)
+        let note = L10n.text("A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours.", QuarkShare.transferFolderName)
         out["vod_content"] = .string(note + "\n\n" + (fields["vod_content"]?.string ?? ""))
         return out
     }
@@ -349,7 +355,7 @@ public enum TelegramSource {
             throw TVError.unsupported(L10n.text("This Telegram post has no playable video."))
         }
         var fields = videoFields(post)
-        fields["vod_content"] = .string(post.text)
+        fields["vod_content"] = .string(post.description ?? post.text)
         fields["vod_play_from"] = .string("Telegram")
         fields["vod_play_url"] = .string(episodes.map { "\($0.name)$\($0.address)" }.joined(separator: "#"))
         return fields
@@ -393,6 +399,39 @@ public enum TelegramSource {
         let date: String
         let video: String?
         let links: [Link]
+        /// What a "名称：… 描述：…" post says under 描述 (or 简介, 剧情…); nil when the post isn't written that way.
+        var description: String? = nil
+    }
+
+    private static let nameKeys: Set<String> = ["名称", "片名", "名字", "标题", "剧名", "影片名称", "资源名称", "名稱"]
+    private static let descriptionKeys: Set<String> = ["描述", "简介", "剧情", "介绍", "内容简介", "剧情简介", "劇情", "簡介", "描述信息"]
+    /// Other "key: value" lines of a post: they end a description and are not part of it.
+    private static let otherKeys: Set<String> = ["大小", "标签", "標籤", "类型", "类别", "年份", "年代", "评分", "导演", "主演", "演员", "地区", "语言", "清晰度", "画质",
+                                                 "格式", "时长", "更新", "状态", "集数", "版本", "夸克", "迅雷", "百度", "阿里", "UC", "天翼", "移动", "115", "链接",
+                                                 "資源", "资源", "来源", "文件大小", "分享", "网盘", "提取码", "密码", "访问码", "via"]
+
+    /// A post written as "键：值" lines: its title (名称) and its description (描述, which can run over several lines until the
+    /// next such line). Nil values when the post isn't written that way, so a free-text post keeps its first line and whole text.
+    static func structured(_ text: String) -> (title: String?, description: String?) {
+        guard let regex = try? NSRegularExpression(pattern: "^[^\\p{L}\\p{N}]*([\\p{L}\\p{N}]{1,8})\\s*[:：]\\s*(.*)$") else { return (nil, nil) }
+        var title: String?
+        var lines: [String] = []
+        var inDescription = false
+        var sawDescription = false
+        for raw in text.components(separatedBy: "\n") {
+            let line = raw.trimmingCharacters(in: .whitespaces)
+            let range = NSRange(location: 0, length: (line as NSString).length)
+            if let match = regex.firstMatch(in: line, range: range) {
+                let key = (line as NSString).substring(with: match.range(at: 1))
+                let value = (line as NSString).substring(with: match.range(at: 2)).trimmingCharacters(in: .whitespaces)
+                if nameKeys.contains(key) { title = value.isEmpty ? title : value; inDescription = false; continue }
+                if descriptionKeys.contains(key) { sawDescription = true; inDescription = true; if !value.isEmpty { lines.append(value) }; continue }
+                if otherKeys.contains(key) || otherKeys.contains(key.uppercased()) { inDescription = false; continue }
+            }
+            if inDescription, !line.isEmpty { lines.append(line) }
+        }
+        let description = sawDescription && !lines.isEmpty ? lines.joined(separator: "\n") : nil
+        return (title, description)
     }
 
     /// Every post a preview or embed page carries, in page order.
@@ -417,10 +456,12 @@ public enum TelegramSource {
             ?? first("<img[^>]+src=\"([^\"]+)\"", in: chunk)
         let textHTML = first("tgme_widget_message_text[^>]*>(.*?)</div>", in: chunk) ?? ""
         let text = HTMLText.plain(textHTML)
-        let title = text.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+        let layout = structured(text)
+        let title = layout.title ?? text.split(separator: "\n").first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
         let date = first("<time[^>]+datetime=\"([^\"]+)\"", in: chunk).map { String($0.prefix(10)) } ?? ""
         return Post(id: id, title: title.isEmpty ? L10n.text("Telegram post") : title, text: text, poster: poster,
-                    date: date, video: video(in: chunk), links: withTypedCodes(links(in: textHTML, channel: channel, postID: id), text: text))
+                    date: date, video: video(in: chunk), links: withTypedCodes(links(in: textHTML, channel: channel, postID: id), text: text),
+                    description: layout.description)
     }
 
     /// The direct video address a page carries, if any.
@@ -452,6 +493,8 @@ public enum TelegramSource {
             }
             // Aliyun Drive shares can't be played here (no reader for them): not listed, so no episode that can only fail.
             if host.hasSuffix("alipan.com") || host.hasSuffix("aliyundrive.com") { return nil }
+            // Xunlei Drive shares (pan.xunlei.com) have no reader either: they only ended as a "Play" line that fails (T554).
+            if host.hasSuffix("xunlei.com") { return nil }
             return href.contains("?q=") ? nil : Link(name: name, url: href)
         }
     }
