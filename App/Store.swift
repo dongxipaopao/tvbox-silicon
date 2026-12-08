@@ -198,6 +198,8 @@ import TVCore
     var liveToast: String?
     /// The Bilibili page's list while one of its videos plays full screen: Up and Down move through it.
     @ObservationIgnored var bilibiliFeed: BilibiliFeed?
+    /// A Telegram channel's video feed while one of its posts plays full screen (T559): swipe or Up/Down moves through it.
+    @ObservationIgnored var telegramFeed: TelegramFeed?
     /// Shows a line over the player for a few seconds.
     private func showToast(_ text: String) {
         liveToast = text
@@ -260,6 +262,87 @@ import TVCore
             try? await Task.sleep(for: .milliseconds(700))
             guard let self, self.playing?.id == channel.id else { return }
             self.stepBilibili(1)
+        }
+    }
+    /// The list's video after the one playing, resolved for the player's queue so it plays on without stopping to load;
+    /// `advanceTelegram` follows once the queue moved on to it. Nil when the feed ends or `channel` is not the one on screen.
+    private func upcomingTelegram(after channel: Channel, isCurrent: (Channel) -> Bool) async -> Channel? {
+        guard autoPlayNext, let feed = telegramFeed, !feed.busy, let post = channel.telegramPost, post == feed.playingPost else { return nil }
+        let target = feed.index + 1
+        if target >= feed.posts.count { await feed.extend() }
+        guard target < feed.posts.count, !Task.isCancelled, isCurrent(channel) else { return nil }
+        guard let next = TelegramSource.feedChannel(feed.posts[target], channel: feed.channel, host: feed.host), let nextPost = next.telegramPost,
+              !Task.isCancelled, isCurrent(channel), post == feed.playingPost else { return nil }
+        feed.queued = (nextPost, target)
+        return next
+    }
+    /// The queue started the post `upcomingTelegram` prepared: it is the one on screen, and the feed's place moves to it.
+    private func advanceTelegram(to next: Channel, from channel: Channel) -> Bool {
+        guard let feed = telegramFeed, let post = channel.telegramPost, post == feed.playingPost,
+              let queued = feed.queued, queued.post == next.telegramPost, playing == channel else { return false }
+        feed.queued = nil
+        feed.index = queued.index
+        feed.playingPost = queued.post
+        playing = next
+        return true
+    }
+    /// The post ended with nothing queued behind it: the feed's next one starts the ordinary way.
+    func telegramEnded(_ channel: Channel) -> Bool {
+        guard autoPlayNext, let feed = telegramFeed, let post = channel.telegramPost, post == feed.playingPost else { return false }
+        stepTelegram(1)
+        return true
+    }
+    /// Plays the previous (-1) or next (+1) post of the Telegram feed; the feed grows by a page at its end.
+    func stepTelegram(_ delta: Int) {
+        guard let feed = telegramFeed else { return }
+        // A post is still being resolved: the press is kept and applied when it is done, not dropped.
+        if feed.busy { telegramPendingStep += delta; return }
+        playTelegram(at: feed.index + delta)
+    }
+    /// Up or Down presses that came while a post was resolving, added up.
+    @ObservationIgnored var telegramPendingStep = 0
+    /// Feed posts that failed one after another; a post that plays sets it back to 0.
+    @ObservationIgnored var telegramFailures = 0
+    /// The Telegram feed post on screen cannot play: the next one starts after a short pause, never the failure page.
+    /// After five failures in a row it stops with a light line, and Up and Down still move on.
+    func telegramPlaybackFailed(_ channel: Channel) {
+        guard playing?.id == channel.id, let feed = telegramFeed, channel.telegramPost != nil, channel.telegramPost == feed.playingPost else { return }
+        telegramFailures += 1
+        if telegramFailures > 5 {
+            showToast(L10n.text("This video can't play. Press Up or Down for another."))
+            return
+        }
+        showToast(L10n.text("%@ can't play, trying the next video", channel.name))
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(700))
+            guard let self, self.playing?.id == channel.id else { return }
+            self.stepTelegram(1)
+        }
+    }
+    /// Plays the post at `target` in the Telegram feed (the full-screen list panel's choice, or a step).
+    func playTelegram(at target: Int) {
+        guard let feed = telegramFeed, !feed.busy else { return }
+        feed.busy = true
+        Task { @MainActor in
+            defer {
+                feed.busy = false
+                let pending = telegramPendingStep
+                telegramPendingStep = 0
+                if pending != 0 { playTelegram(at: feed.index + pending) }
+            }
+            let toast: @MainActor (String) -> Void = { [weak self] in self?.showToast($0) }
+            if target < 0 { toast(L10n.text("This is the first video")); return }
+            if target >= feed.posts.count { await feed.extend() }
+            guard target < feed.posts.count else { toast(L10n.text("No more videos")); return }
+            guard let next = TelegramSource.feedChannel(feed.posts[target], channel: feed.channel, host: feed.host) else {
+                toast(L10n.text("This video can't play. Press Up or Down for another."))
+                return
+            }
+            feed.index = target
+            feed.queued = nil
+            feed.playingPost = next.telegramPost
+            playing = next
+            toast(next.name)
         }
     }
     /// Plays the video at `target` in the Bilibili list (the full-screen list panel's choice, or a step).
@@ -1306,6 +1389,9 @@ import TVCore
         if channel.bilibiliPart != nil, bilibiliFeed?.playingPart == channel.bilibiliPart {
             return await upcomingBilibili(after: channel, isCurrent: isCurrent)
         }
+        if channel.telegramPost != nil, telegramFeed?.playingPost == channel.telegramPost {
+            return await upcomingTelegram(after: channel, isCurrent: isCurrent)
+        }
         // Only while `channel` still plays: once the queue moves on, this was asked about the one before.
         if CloudFiles.isFile(channel.url) || channel.url.scheme == DownloadLibrary.scheme {
             return autoPlayNext && isCurrent(channel) ? nextFile(after: channel) : nil
@@ -1358,6 +1444,7 @@ import TVCore
     /// The queued episode started playing by itself: it becomes the one playing, as if it had been chosen.
     func advance(to next: Channel, from channel: Channel) {
         if advanceBilibili(to: next, from: channel) { return }
+        if advanceTelegram(to: next, from: channel) { return }
         if CloudFiles.isFile(next.url) || next.url.scheme == DownloadLibrary.scheme, playing == channel { playing = next; return }
         guard playing == channel, let catalog = catalog(for: channel) else { return }
         cancelEpisodeSelection()
@@ -1695,6 +1782,38 @@ struct SyncedSubscription: Codable, Equatable, Sendable {
 }
 
 /// The videos of a Bilibili category as the page listed them, the one playing, and where the next page starts.
+/// A Telegram channel's video feed (T559): the channel's posts that carry a directly playable video, newest first,
+/// grown a preview page at a time as the feed is swiped through.
+@MainActor final class TelegramFeed {
+    private(set) var posts: [TelegramSource.FeedPost]
+    var index: Int
+    var playingPost: TelegramPost?
+    /// The post resolved for the player's queue, and its place in the feed.
+    var queued: (post: TelegramPost, index: Int)?
+    var busy = false
+    let channel: String
+    let host: String
+    /// The oldest post id fetched so far: the next page's `before` cursor. Nil when the channel's beginning is reached.
+    private var oldest: Int?
+    init(channel: String, host: String, posts: [TelegramSource.FeedPost], index: Int, oldest: Int?) {
+        self.channel = channel; self.host = host; self.posts = posts; self.index = index; self.oldest = oldest
+    }
+    /// Appends the next (older) page's video posts, skipping posts already listed. A page whose video posts were all
+    /// seen or filtered is walked past, a few pages at most; nothing more to fetch leaves the feed as it is.
+    func extend() async {
+        var rounds = 0
+        while let before = oldest, rounds < 3 {
+            rounds += 1
+            guard let page = try? await TelegramSource.feed(channel: channel, host: host, before: before) else { return }
+            oldest = page.oldest
+            var seen = Set(posts.map(\.id))
+            let fresh = page.posts.filter { seen.insert($0.id).inserted }
+            posts.append(contentsOf: fresh)
+            if !fresh.isEmpty || oldest == nil { return }
+        }
+    }
+}
+
 @MainActor final class BilibiliFeed {
     private(set) var videos: [Video]
     var index: Int

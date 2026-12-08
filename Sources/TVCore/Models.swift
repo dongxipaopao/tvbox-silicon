@@ -386,6 +386,13 @@ public struct ChannelLine: Codable, Hashable, Sendable {
     public init(url: URL, headers: [String: String] = [:]) { self.url = url; self.headers = headers }
 }
 
+/// The Telegram channel post a video-feed channel plays (T559): which channel, and which post in it.
+public struct TelegramPost: Equatable, Hashable, Sendable {
+    public let channel: String
+    public let id: Int
+    public init(channel: String, id: Int) { self.channel = channel; self.id = id }
+}
+
 public struct Channel: Identifiable, Codable, Hashable, Sendable {
     public let name: String
     public let group: String
@@ -402,6 +409,8 @@ public struct Channel: Identifiable, Codable, Hashable, Sendable {
     public var skips: [PlaybackSkip] = []
     /// The Bilibili part playing, for its chapters, subtitles and the account's watch progress. Not saved.
     public var bilibiliPart: BilibiliAPI.Part? = nil
+    /// The Telegram post playing in its channel's video feed (T559): swiping or Up/Down moves through the feed. Not saved.
+    public var telegramPost: TelegramPost? = nil
     /// A live channel's other addresses, after `url`: a playlist that lists the channel more than once in a group, or
     /// TVBox's `url1#url2`. The player tries the next when one doesn't play (#679). Saved with a favorite.
     public var alternates: [ChannelLine] = []
@@ -419,10 +428,10 @@ public struct Channel: Identifiable, Codable, Hashable, Sendable {
     public var id: String { group + "|" + name + "|" + url.absoluteString }
     public init(name: String, group: String = "", url: URL, logo: URL? = nil, headers: [String: String] = [:], skipScope: String? = nil,
                 historyContext: PlaybackHistoryContext? = nil, resumePosition: Double? = nil, subtitles: [ExternalSubtitle] = [],
-                skips: [PlaybackSkip] = [], bilibiliPart: BilibiliAPI.Part? = nil) {
+                skips: [PlaybackSkip] = [], bilibiliPart: BilibiliAPI.Part? = nil, telegramPost: TelegramPost? = nil) {
         self.name = name; self.group = group; self.url = url; self.logo = logo; self.headers = headers; self.skipScope = skipScope
         self.historyContext = historyContext; self.resumePosition = resumePosition; self.subtitles = subtitles
-        self.skips = skips; self.bilibiliPart = bilibiliPart
+        self.skips = skips; self.bilibiliPart = bilibiliPart; self.telegramPost = telegramPost
     }
     private enum CodingKeys: String, CodingKey { case name, group, url, logo, headers, skipScope, historyContext, resumePosition, alternates, guideID }
     /// Favorites saved before channels had lines have none.

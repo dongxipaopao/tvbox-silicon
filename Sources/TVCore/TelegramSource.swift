@@ -78,7 +78,7 @@ public enum TelegramSource {
     }
 
     /// The channel a Telegram source browses.
-    static func channel(of site: Site) -> String? {
+    public static func channel(of site: Site) -> String? {
         if let channel = site.raw["ext"]?.object?["channel"]?.string, isUsername(channel) { return channel }
         guard site.key.hasPrefix(keyPrefix) else { return nil }
         let channel = String(site.key.dropFirst(keyPrefix.count))
@@ -86,7 +86,7 @@ public enum TelegramSource {
     }
 
     /// The host a Telegram source reads its preview from.
-    static func host(of site: Site) -> String {
+    public static func host(of site: Site) -> String {
         if let host = site.raw["ext"]?.object?["host"]?.string, !host.isEmpty, !host.contains("/") { return host }
         return "t.me"
     }
@@ -135,6 +135,48 @@ public enum TelegramSource {
         }
         return ["class": .array([.object(["type_id": .string("latest"), "type_name": .string(L10n.text("Latest"))])]),
                 "list": .array(shown.map { .object(videoFields($0)) }), "pagecount": .number(pageCount)]
+    }
+
+    // MARK: - Video feed (T559)
+
+    /// A channel post that carries a directly playable video, for the channel's swipe feed.
+    public struct FeedPost: Equatable, Sendable {
+        public let id: Int
+        public let title: String
+        public let date: String
+        /// The video's direct address as the preview page gave it: fresh, but its token does expire, so a post
+        /// opened much later than its page was read may need the page re-read (a failed feed video moves on).
+        public let video: String
+        public init(id: Int, title: String, date: String, video: String) { self.id = id; self.title = title; self.date = date; self.video = video }
+    }
+
+    /// One preview page's video posts, newest first. `before` walks to older pages (pass the previous answer's
+    /// `oldest`); the answer's `oldest` is the next page's cursor, nil at the channel's beginning. Only posts with a
+    /// directly playable video are listed; the promotion filter applies as it does to the channel's page.
+    public static func feed(channel: String, host: String = "t.me", before: Int? = nil, http: HTTPClient = HTTPClient()) async throws -> (posts: [FeedPost], oldest: Int?) {
+        var items: [URLQueryItem] = []
+        if let before { items.append(URLQueryItem(name: "before", value: String(before))) }
+        let html = try await fetchPage("s/\(channel)", query: items, host: host, http: http)
+        let page = Array(posts(in: html, channel: channel).reversed())
+        let shown = page.filter { $0.video != nil && (!hidesPromo || !isPromo($0)) }
+        return (shown.map { FeedPost(id: $0.id, title: $0.title, date: $0.date, video: $0.video!) }, page.last?.id)
+    }
+
+    /// One post as a feed post, when it carries a directly playable video; nil when it doesn't, so a net-disk-only
+    /// post keeps its ordinary detail page (T559: a waterfall card's tap plays straight into the feed).
+    public static func feedPost(channel: String, id: Int, host: String = "t.me", http: HTTPClient = HTTPClient()) async -> FeedPost? {
+        guard let post = try? await post(channel: channel, id: id, host: host, http: http), let video = post.video else { return nil }
+        return FeedPost(id: post.id, title: post.title, date: post.date, video: video)
+    }
+
+    /// The channel a feed post plays as: its direct video address with the headers the CDN wants. The feed's swipe
+    /// and queue behaviour keys off `telegramPost`.
+    public static func feedChannel(_ post: FeedPost, channel: String, host: String = "t.me") -> Channel? {
+        guard let url = URL(string: post.video) else { return nil }
+        var result = Channel(name: post.title, group: "Telegram @\(channel)", url: url,
+                             headers: ["Referer": "https://\(host)/", "User-Agent": HTTPClient.userAgent])
+        result.telegramPost = TelegramPost(channel: channel, id: post.id)
+        return result
     }
 
     /// A direct media address plays as-is. A Telegram embed or comment page is read for the

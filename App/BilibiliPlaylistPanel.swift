@@ -149,4 +149,125 @@ private struct BilibiliPlaylistRowStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 #endif
+
+/// The Telegram channel's video feed (T559), in the same narrow panel on the left of the full-screen player. Choosing
+/// a row plays it; the list grows by a page when its end comes into view.
+struct TelegramFeedPanel: View {
+    @Environment(Store.self) private var store
+    let close: () -> Void
+    @State private var posts: [TelegramSource.FeedPost] = []
+    @State private var current = 0
+    @State private var extending = false
+    @State private var lastTouch = Date()
+    @FocusState private var focus: Int?
+    /// Seconds without a press after which the panel closes by itself.
+    private static let idleSeconds = 10.0
+    #if os(tvOS)
+    private static let rowSpacing = 2.0
+    private static let listPadding = 0.0
+    #else
+    private static let rowSpacing = 2.0
+    private static let listPadding = 20.0
+    #endif
+
+    private func reload() {
+        guard let feed = store.telegramFeed else { return }
+        posts = feed.posts
+        current = feed.index
+    }
+
+    private func extend() {
+        guard !extending, let feed = store.telegramFeed else { return }
+        extending = true
+        Task { @MainActor in
+            await feed.extend()
+            reload()
+            extending = false
+        }
+    }
+
+    private func row(_ index: Int, _ post: TelegramSource.FeedPost) -> some View {
+        Button {
+            lastTouch = Date()
+            store.playTelegram(at: index)
+            close()
+        } label: {
+            #if os(tvOS)
+            BilibiliPlaylistRow(title: post.title, playing: index == current)
+            #else
+            HStack(alignment: .top, spacing: 6) {
+                if index == current { Image(systemName: "play.fill") }
+                Text(post.title).lineLimit(3).multilineTextAlignment(.leading)
+            }
+            .font(.caption2)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6).padding(.horizontal, 8)
+            .foregroundStyle(index == current ? Color.accentColor : Color.white)
+            .contentShape(Rectangle())
+            #endif
+        }
+        #if os(iOS)
+        .buttonStyle(.plain)
+        #else
+        .buttonStyle(BilibiliPlaylistRowStyle())
+        #endif
+        .focused($focus, equals: post.id)
+        .id(post.id)
+        .onAppear { if index >= posts.count - 3 { extend() } }
+    }
+
+    var body: some View {
+        GeometryReader { screen in
+            HStack(spacing: 0) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: Self.rowSpacing) {
+                            ForEach(Array(posts.enumerated()), id: \.element.id) { index, post in row(index, post) }
+                        }
+                        .padding(.vertical, Self.listPadding)
+                    }
+                    .onAppear {
+                        reload()
+                        guard posts.indices.contains(current) else { return }
+                        let id = posts[current].id
+                        proxy.scrollTo(id, anchor: .center)
+                        focus = id
+                        // The lazy list may not have built the row yet: scroll and focus again once it has.
+                        Task { @MainActor in
+                            try? await Task.sleep(for: .milliseconds(250))
+                            proxy.scrollTo(id, anchor: .center)
+                            focus = id
+                        }
+                    }
+                }
+                #if os(tvOS)
+                .frame(width: min(screen.size.width / 3, 620))
+                .background(Color(red: 0.345, green: 0.345, blue: 0.37).opacity(0.92))
+                .focusSection()
+                #else
+                .frame(width: screen.size.width / 5)
+                .background(Color.black.opacity(0.75))
+                #endif
+                #if os(iOS)
+                // A tap beside the panel puts it away.
+                Color.clear.contentShape(Rectangle()).onTapGesture(perform: close)
+                #else
+                Spacer(minLength: 0)
+                #endif
+            }
+        }
+        #if os(tvOS)
+        .ignoresSafeArea()
+        .onMoveCommand { _ in lastTouch = Date() }
+        .onExitCommand(perform: close)
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                if Date().timeIntervalSince(lastTouch) >= Self.idleSeconds { close(); break }
+            }
+        }
+        #endif
+        .accessibilityIdentifier("telegram.feed")
+    }
+}
 #endif

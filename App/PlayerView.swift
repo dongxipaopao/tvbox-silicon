@@ -51,6 +51,8 @@ struct PlaybackView: View {
     @State private var liveRail = false
     /// A Bilibili list video: the list's panel on the left, opened by a click of Left while the bar is hidden.
     @State private var bilibiliList = false
+    /// The Telegram feed's list panel (T559), opened with a double press Left or the iOS edge swipe.
+    @State private var telegramList = false
     /// tvOS Bilibili: the controls stay away from the start and after each step to another video, until Select.
     @State private var bilibiliWake = false
     /// A live-playlist channel (the playlist it was picked from is known). `PlaybackSession.isLive` is not used: this app
@@ -64,6 +66,7 @@ struct PlaybackView: View {
         dismiss()
     }
     private func closeListSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { bilibiliList = false } }
+    private func closeTelegramListSoon() { DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { telegramList = false } }
     private func closeRailSoon() {
         #if DEBUG
         qaPlayerPost("rail close requested")
@@ -71,8 +74,10 @@ struct PlaybackView: View {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { liveRail = false } }
     /// A video opened from the Bilibili page: Up and Down play the one before or after it in that list.
     /// On-demand video starts with the controls and progress bar hidden; the centre press brings them (a listed live channel keeps its own rules).
-    private var quietVOD: Bool { bilibiliSteps || !liveListed }
+    private var quietVOD: Bool { bilibiliSteps || telegramSteps || !liveListed }
     private var bilibiliSteps: Bool { channel.bilibiliPart != nil && channel.bilibiliPart == store.bilibiliFeed?.playingPart }
+    /// A Telegram channel's video-feed post plays (T559): Up and Down move through the feed, and the picture opens bare.
+    private var telegramSteps: Bool { channel.telegramPost != nil && channel.telegramPost == store.telegramFeed?.playingPost }
     /// A live-list entry that is really an on-demand video (a finite timeline, not a broadcast): the centre press and
     /// the swipes keep their VOD meaning (the bar and its seeking), and the channel list opens on a held centre press (T403).
     private var liveVOD: Bool { liveListed && !session.isLive && session.hasTimeline }
@@ -83,7 +88,7 @@ struct PlaybackView: View {
     /// Bilibili list both move on to the next one by themselves (T407).
     private var keepsPlayer: Bool {
         #if os(tvOS)
-        liveListed || bilibiliSteps
+        liveListed || bilibiliSteps || telegramSteps
         #else
         liveListed
         #endif
@@ -102,10 +107,10 @@ struct PlaybackView: View {
         #if os(iOS)
         // The player opens on the bare picture, in any layout: a tap brings the controls. Loading still shows them
         // (the close button), and they leave when the picture starts.
-        if quietStart { return session.error != nil || (playerLayout != .inline && session.loading && channel.bilibiliPart == nil) }
+        if quietStart { return session.error != nil || (playerLayout != .inline && session.loading && channel.bilibiliPart == nil && channel.telegramPost == nil) }
         #endif
-        // A Bilibili video opens on the bare picture, loading included: a tap on the screen brings the controls.
-        return showsChrome || session.error != nil || (session.loading && channel.bilibiliPart == nil)
+        // A Bilibili or Telegram feed video opens on the bare picture, loading included: a tap on the screen brings the controls.
+        return showsChrome || session.error != nil || (session.loading && channel.bilibiliPart == nil && channel.telegramPost == nil)
     }
 
     var body: some View {
@@ -129,23 +134,25 @@ struct PlaybackView: View {
                                  skipping: session.canSkip ? session.skipSettings : nil, setSkipping: { session.applySkipSettings($0) },
                                  markSkip: { session.markSkip(intro: $0) },
                                  chapters: [],
-                                 exitWhileWaiting: bilibiliList ? { closeListSoon() } : liveRail && liveListed ? { closeRailSoon() } : session.showsPicture ? nil : { dismissPlayer() }, episodes: episodeChoices, channels: channelChoices,
+                                 exitWhileWaiting: bilibiliList ? { closeListSoon() } : telegramList ? { closeTelegramListSoon() } : liveRail && liveListed ? { closeRailSoon() } : session.showsPicture ? nil : { dismissPlayer() }, episodes: episodeChoices, channels: channelChoices,
                                  lines: session.lines.indices.map { L10n.text("Line %@", "\($0 + 1)") }, line: session.line,
                                  chooseLine: { session.choose(line: $0) },
                                  doubleDown: store.step(back: false, from: channel, session: session).map { step in { step.go() } },
                                  doubleRight: store.catalog(for: channel).map { _ in { [channel] in store.switchToNextLine(from: channel) } },
-                                 doubleLeft: bilibiliSteps && !bilibiliList ? { bilibiliList = true } : nil,
+                                 doubleLeft: bilibiliSteps && !bilibiliList ? { bilibiliList = true } : telegramSteps && !telegramList ? { telegramList = true } : nil,
                                  liveStep: liveListed && !liveRail ? { store.stepLive($0) }
-                                    : bilibiliSteps && !bilibiliList ? { [transportBar] delta in if !transportBar.visible { store.stepBilibili(delta) } } : nil,
+                                    : bilibiliSteps && !bilibiliList ? { [transportBar] delta in if !transportBar.visible { store.stepBilibili(delta) } }
+                                    : telegramSteps && !telegramList ? { [transportBar] delta in if !transportBar.visible { store.stepTelegram(delta) } } : nil,
                                  liveSelect: liveListed && !liveRail && !liveVOD ? { liveRail = true } : nil,
                                  liveLongSelect: liveListed && !liveRail && liveVOD ? { liveRail = true } : nil,
-                                 hidesControls: (liveListed && !liveVOD) || bilibiliList || (quietVOD && !bilibiliWake),
+                                 hidesControls: (liveListed && !liveVOD) || bilibiliList || telegramList || (quietVOD && !bilibiliWake),
                                  backHidesBar: quietVOD,
-                                 quietSelect: quietVOD && !bilibiliWake && !bilibiliList ? { bilibiliWake = true } : nil,
+                                 quietSelect: quietVOD && !bilibiliWake && !bilibiliList && !telegramList ? { bilibiliWake = true } : nil,
                                  transportBar: transportBar,
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
                     .onAppear { playbackSpeed = session.player.defaultRate }
                 if bilibiliList { BilibiliPlaylistPanel(close: { closeListSoon() }).environment(store) }
+                if telegramList { TelegramFeedPanel(close: { closeTelegramListSoon() }).environment(store) }
                 if liveRail, liveListed { LiveRail(close: { closeRailSoon() }, exit: { dismissPlayer() }).environment(store) }
                 if let liveToast = store.liveToast, !liveRail {
                     // The title in the top left corner and the picture's size in the top right, both bare text (no
@@ -289,9 +296,10 @@ struct PlaybackView: View {
             if failed && liveListed { store.liveChannelFailed(channel) }
             #if os(tvOS)
             if failed && bilibiliSteps { store.bilibiliPlaybackFailed(channel) }
+            if failed && telegramSteps { store.telegramPlaybackFailed(channel) }
             #endif
         }
-        .onChange(of: session.showsPicture) { _, shown in if shown { store.liveFailures = 0; store.bilibiliFailures = 0 } }
+        .onChange(of: session.showsPicture) { _, shown in if shown { store.liveFailures = 0; store.bilibiliFailures = 0; store.telegramFailures = 0 } }
         #endif
         #if os(iOS)
         .onChange(of: session.showsPicture || session.error != nil, initial: true) { _, started in watch?.started(started) }
@@ -2525,6 +2533,7 @@ extension Store {
     session.onPlaybackEnded = { [weak store] in
         guard let store, store.autoPlayNext else { return }
         if store.bilibiliEnded(channel) { return }
+        if store.telegramEnded(channel) { return }
         if let file = store.nextFile(after: channel) { store.playing = file }
         else if let next = store.nextEpisode(after: channel) { store.selectEpisode(next, from: channel) }
     }

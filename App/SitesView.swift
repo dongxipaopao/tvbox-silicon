@@ -1367,6 +1367,58 @@ private struct HiddenSourceRow: View {
 
 /// A source's page, with the name in the bar opening a list of sources to switch to in place. The page below is
 /// rebuilt for the chosen source (`.id`), so nothing of the previous source's categories or search carries over.
+/// A Telegram channel page's "Swipe Videos" entry (T559): the channel's video posts full screen, newest first,
+/// swiping (iOS) or pressing Up/Down (tvOS) to move through them.
+private struct TelegramFeedButton: View {
+    @Environment(Store.self) private var store
+    let site: Site
+    @State private var opening = false
+    @State private var problem: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button { open() } label: {
+                HStack(spacing: 10) {
+                    if opening { ProgressView().appControlSize(.regular) } else { Image(systemName: "play.fill") }
+                    Text(L10n.text("Swipe Videos"))
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .disabled(opening)
+            #if os(tvOS)
+            .glassPill()
+            #else
+            .controlButton(prominent: true)
+            #endif
+            .accessibilityIdentifier("site.telegramFeed")
+            if let problem { Text(problem).font(.subheadline).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func open() {
+        guard let channel = TelegramSource.channel(of: site) else { return }
+        opening = true
+        problem = nil
+        Task { @MainActor in
+            defer { opening = false }
+            let host = TelegramSource.host(of: site)
+            do {
+                let page = try await TelegramSource.feed(channel: channel, host: host)
+                guard let first = page.posts.first, let start = TelegramSource.feedChannel(first, channel: channel, host: host) else {
+                    problem = L10n.text("This channel has no directly playable video posts yet.")
+                    return
+                }
+                let feed = TelegramFeed(channel: channel, host: host, posts: page.posts, index: 0, oldest: page.oldest)
+                feed.playingPost = start.telegramPost
+                store.telegramFeed = feed
+                store.playing = start
+            } catch {
+                problem = error.localizedDescription
+            }
+        }
+    }
+}
+
 struct SiteView: View {
     let origin: URL
     let jarURL: URL?
@@ -1402,6 +1454,7 @@ struct SiteView: View {
 struct SiteBrowseView: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openRoute) private var openRoute
     let site: Site
     /// Picks another source without leaving the page; nil for a folder's page.
     var switcher: ((Site) -> Void)? = nil
@@ -1453,6 +1506,8 @@ struct SiteBrowseView: View {
     private var canLoad: Bool { site.canBrowse(jarURL: jarURL) }
     private var isIndex: Bool { (site.raw["indexs"]?.int ?? 0) == 1 }
     @State private var browser = CatalogBrowser()
+    /// The Telegram post whose card is resolving into the feed (T559); its card shows progress.
+    @State private var telegramOpening: String?
     @State private var query = ""
     /// The Bilibili login this page loaded with; signing in or out reloads it with the account's lists.
     @State private var bilibiliLogin = BilibiliAccount.load().cookie
@@ -1501,6 +1556,8 @@ struct SiteBrowseView: View {
                         #endif
                         if site.isBilibili && !isBilibiliSpace && !BilibiliAccount.load().signedIn { BilibiliSignInBanner() }
                         if folder == nil, store.hiddenSources.contains(site, origin: origin) { HiddenSourceBanner(site: site, origin: origin) }
+                        // A Telegram channel's swipe feed (T559): its video posts full screen, swiping or Up/Down to move on.
+                        if site.isTelegram, folder == nil { TelegramFeedButton(site: site) }
                         // An UP主's space (#256): who they are, Follow, and their uploads by order or their collections.
                         if site.isBilibili, let folder, let mid = BilibiliAPI.creator(category: folder.id) {
                             BilibiliSpaceHeader(mid: mid, name: folder.name, client: client,
@@ -1550,6 +1607,15 @@ struct SiteBrowseView: View {
                                     // An index source (a ranking or list site) names titles; other sources play them.
                                     if isIndex {
                                         Button { store.searchVideos(video.name) } label: { PosterCard(video: video) }.cardButton()
+                                    } else if site.isTelegram {
+                                        // A Telegram post with a directly playable video plays full screen in the channel's
+                                        // feed (T559); a net-disk-only post keeps its detail page.
+                                        Button { openTelegram(video) } label: {
+                                            ZStack {
+                                                if landscape { BilibiliVideoTile(video: video, width: nil, tight: true) } else { PosterCard(video: video) }
+                                                if telegramOpening == video.id { ProgressView().appControlSize(.large) }
+                                            }
+                                        }.cardButton()
                                     } else if landscape {
                                         RouteLink { CatalogDestination(video: video, client: client) } label: { BilibiliVideoTile(video: video, width: nil, tight: true) }.cardButton()
                                     } else if site.isCloudFiles, let file = CloudFilesSource.file(of: video) {
@@ -1773,6 +1839,35 @@ struct SiteBrowseView: View {
         }
     }
     private func home() async { await browser.load(folder.map { .list(category: $0.id, query: "", page: 1) } ?? .home, client: client) }
+    /// A Telegram post's card (T559): a post with a directly playable video starts the channel's feed from that post,
+    /// full screen; anything else (net-disk lines, no video) keeps its ordinary detail page.
+    private func openTelegram(_ video: Video) {
+        guard let channel = TelegramSource.channel(of: site), let postID = Int(video.id) else { return }
+        telegramOpening = video.id
+        Task { @MainActor in
+            defer { telegramOpening = nil }
+            let host = TelegramSource.host(of: site)
+            guard let post = await TelegramSource.feedPost(channel: channel, id: postID, host: host) else {
+                openRoute?(Route { AnyView(CatalogDestination(video: video, client: client)) })
+                return
+            }
+            // Newer posts above it come from the channel's first page when the post is there; a deeper post starts the
+            // feed by itself, and swiping up walks older posts from it.
+            var posts = [post]
+            var index = 0
+            var oldest: Int? = post.id
+            if let first = try? await TelegramSource.feed(channel: channel, host: host), first.posts.contains(where: { $0.id == postID }) {
+                posts = first.posts
+                index = first.posts.firstIndex { $0.id == postID } ?? 0
+                oldest = first.oldest
+            }
+            guard let start = TelegramSource.feedChannel(posts[index], channel: channel, host: host) else { return }
+            let feed = TelegramFeed(channel: channel, host: host, posts: posts, index: index, oldest: oldest)
+            feed.playingPost = start.telegramPost
+            store.telegramFeed = feed
+            store.playing = start
+        }
+    }
     private func search() async {
         let text = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { await home() }
