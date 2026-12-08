@@ -127,3 +127,12 @@ private let telegramPreview = """
     #expect(QuarkShare.address(file)?.fid == "f00d")
     #expect(QuarkShare.address(file)?.id == "abc123")
 }
+
+@Test func telegramPagesTryProxiesBeforeTheOfficialSite() {
+    let urls = TelegramSource.candidates("s/ucquark", host: "t.me", proxies: ["https://tg.example"]).map(\.absoluteString)
+    #expect(urls == ["https://tg.example/https://t.me/s/ucquark", "https://tg.example/s/ucquark", "https://t.me/s/ucquark"])
+    let post = TelegramSource.candidates("ucquark/5", query: [URLQueryItem(name: "embed", value: "1")], host: "t.me", proxies: ["https://tg.example"]).map(\.absoluteString)
+    #expect(post == ["https://tg.example/https://t.me/ucquark/5?embed=1", "https://t.me/ucquark/5?embed=1"])
+    #expect(TelegramSource.candidates("s/ucquark", host: "mirror.example", proxies: ["https://tg.example"]).map(\.absoluteString) == ["https://mirror.example/s/ucquark"])
+    #expect(TelegramSource.proxies("https://a.example/\nhttp://bad.example, https://b.example") == ["https://a.example", "https://b.example"])
+}

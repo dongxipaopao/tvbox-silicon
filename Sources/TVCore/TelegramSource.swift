@@ -112,7 +112,7 @@ public enum TelegramSource {
         if QuarkShare.address(address) != nil { return try await playQuark(address) }
         let header: JSONValue = .object(["Referer": .string("https://\(host)/"), "User-Agent": .string(HTTPClient.userAgent)])
         if CatalogClient.isDirectMedia(address) { return ["parse": .number(0), "url": .string(address), "header": header] }
-        if let url = try? WebAddress.resolve(address), let html = try? await fetch(url, host: host, http: http), let video = video(in: html) {
+        if let url = try? WebAddress.resolve(address), let html = try? await fetchAddress(url, host: host, http: http), let video = video(in: html) {
             return ["parse": .number(0), "url": .string(video), "header": header]
         }
         return ["parse": .number(1), "url": .string(address), "header": header]
@@ -152,19 +152,77 @@ public enum TelegramSource {
 
     /// The preview page's posts, newest first.
     private static func latest(channel: String, host: String = "t.me", http: HTTPClient) async throws -> [Post] {
-        let html = try await fetch(URL(string: "https://\(host)/s/\(channel)")!, host: host, http: http)
+        let html = try await fetchPage("s/\(channel)", host: host, http: http)
         return Array(posts(in: html, channel: channel).reversed())
     }
 
     /// One post, from its embed page; the preview page is the fallback when the embed
     /// page carries no post of its own.
     private static func post(channel: String, id: Int, host: String = "t.me", http: HTTPClient) async throws -> Post {
-        if let html = try? await fetch(URL(string: "https://\(host)/\(channel)/\(id)?embed=1")!, host: host, http: http),
+        if let html = try? await fetchPage("\(channel)/\(id)", query: [URLQueryItem(name: "embed", value: "1")], host: host, http: http),
            let post = posts(in: html, channel: channel).first(where: { $0.id == id }) { return post }
         guard let post = try await latest(channel: channel, host: host, http: http).first(where: { $0.id == id }) else {
             throw TVError.unsupported(L10n.text("This Telegram post is no longer in the channel's public preview."))
         }
         return post
+    }
+
+    // MARK: - Proxies
+
+    /// The setting behind Settings' Telegram proxies: one address per line, tried in order before t.me itself.
+    public static let proxiesKey = "telegram.proxies"
+    public static let defaultProxy = "https://tg.gendago.cc"
+
+    /// The proxies the viewer set (the default one when they never did), as base addresses without a trailing slash.
+    public static func proxies(_ text: String? = nil) -> [String] {
+        let raw = text ?? UserDefaults.standard.string(forKey: proxiesKey) ?? defaultProxy
+        return raw.split(whereSeparator: { $0 == "\n" || $0 == "," || $0 == " " }).compactMap { piece in
+            var value = String(piece).trimmingCharacters(in: .whitespacesAndNewlines)
+            while value.hasSuffix("/") { value.removeLast() }
+            guard let url = URL(string: value), url.scheme?.lowercased() == "https", url.host() != nil else { return nil }
+            return value
+        }
+    }
+
+    /// Every address a t.me page may be read from, best first. A mirror the source names is used alone. Otherwise each
+    /// proxy is tried in its prefix form (`https://proxy/https://t.me/<page>`, how GitHub mirrors work) and then as a
+    /// mirror (`https://proxy/<page>`), and t.me itself comes last.
+    static func candidates(_ path: String, query: [URLQueryItem] = [], host: String, proxies: [String] = proxies()) -> [URL] {
+        func url(_ host: String) -> URL? {
+            var components = URLComponents()
+            components.scheme = "https"; components.host = host; components.path = "/" + path
+            if !query.isEmpty { components.queryItems = query }
+            return components.url
+        }
+        guard host == "t.me" else { return [url(host)].compactMap { $0 } }
+        guard let direct = url("t.me") else { return [] }
+        var found: [URL] = []
+        for proxy in proxies {
+            if let prefixed = URL(string: proxy + "/" + direct.absoluteString) { found.append(prefixed) }
+            if path.hasPrefix("s/"), let proxyHost = URL(string: proxy)?.host(), let mirrored = url(proxyHost) { found.append(mirrored) }
+        }
+        return found + [direct]
+    }
+
+    /// The first candidate that answers with a page carrying channel posts or a video; the last error otherwise.
+    private static func fetchPage(_ path: String, query: [URLQueryItem] = [], host: String, http: HTTPClient) async throws -> String {
+        var failure: Error = TVError.invalidURL
+        for url in candidates(path, query: query, host: host) {
+            do {
+                let html = try await fetch(url, host: host, http: http)
+                if html.contains("data-post=") || video(in: html) != nil || url.host()?.lowercased() == "t.me" { return html }
+                failure = TVError.unsupported(L10n.text("The Telegram proxy returned a page without channel posts."))
+            } catch { failure = error }
+        }
+        throw failure
+    }
+
+    /// A t.me address read through the proxies; any other address is read as it is.
+    private static func fetchAddress(_ url: URL, host: String, http: HTTPClient) async throws -> String {
+        guard let target = url.host()?.lowercased(), officialHosts.contains(target) else { return try await fetch(url, host: host, http: http) }
+        let path = String(url.path.dropFirst())
+        if path.isEmpty { return try await fetch(url, host: host, http: http) }
+        return try await fetchPage(path, query: URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [], host: host, http: http)
     }
 
     private static func fetch(_ url: URL, host: String = "t.me", http: HTTPClient) async throws -> String {

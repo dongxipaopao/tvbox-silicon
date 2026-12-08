@@ -810,6 +810,7 @@ struct FormSettingsView: View {
                 }
                 FormLink(symbol: "externaldrive.fill.badge.person.crop", tint: .brown, title: L10n.text("Cloud Drive Accounts"), value: cloudSummary) { CloudDriveView() }
                     .settingsAnchor(.cloudDrive)
+                FormLink(symbol: "paperplane.fill", tint: .blue, title: L10n.text("Telegram Proxies"), value: telegramProxySummary()) { TelegramProxyView() }
             }
 
             Section {
@@ -2569,6 +2570,7 @@ struct TVSettingsView: View {
                     }
                 }
                 TVSettingsLink(title: L10n.text("Cloud Drive Accounts"), value: cloudSummary, symbol: "externaldrive.fill.badge.icloud", tint: .cyan) { CloudDriveView() }
+                TVSettingsLink(title: L10n.text("Telegram Proxies"), value: telegramProxySummary(), symbol: "paperplane.fill", tint: .blue) { TelegramProxyView() }
             }
             TVSettingsSection {
                 TVSettingsLink(title: L10n.text("Profiles"), value: store.profile.title, symbol: "person.2.fill", tint: .indigo) { ProfilesView() }
@@ -3315,3 +3317,32 @@ struct FoldButton: View {
     }
 }
 #endif
+
+
+/// The addresses Telegram channels are read through, one per line, tried in order before t.me itself.
+struct TelegramProxyView: View {
+    @AppStorage(TelegramSource.proxiesKey) private var proxies = TelegramSource.defaultProxy
+
+    var body: some View {
+        Form {
+            Section {
+                TextField(L10n.text("Proxy addresses"), text: $proxies, axis: .vertical)
+                    .lineLimit(2...6)
+                    #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .keyboardType(.URL)
+                    #endif
+                    .autocorrectionDisabled()
+                Button(L10n.text("Use Default Proxy")) { proxies = TelegramSource.defaultProxy }
+            } footer: {
+                Text(L10n.text("One https address per line, for example https://tg.gendago.cc. Each is tried in order, then Telegram's own site. Leave it empty to read Telegram directly."))
+            }
+        }
+        .navigationTitle(L10n.text("Telegram Proxies"))
+    }
+}
+
+private func telegramProxySummary() -> String {
+    let count = TelegramSource.proxies().count
+    return count == 0 ? L10n.text("Off") : "\(count)"
+}
