@@ -1,0 +1,56 @@
+diff --git a/Sources/TVCore/QuarkShare.swift b/Sources/TVCore/QuarkShare.swift
+index cc3afe08..747af545 100644
+--- a/Sources/TVCore/QuarkShare.swift
++++ b/Sources/TVCore/QuarkShare.swift
+@@ -90,17 +90,45 @@ public enum QuarkShare {
+         // A UC share plays straight from the share, with nothing saved to the viewer's drive.
+         if share.uc { return try await drive.playShared(file, share: share, stoken: stoken) }
+         // A Quark share plays from the share's own preview link, with no sign-in and nothing saved to a drive.
+-        if let url = try await drive.playPreview(file, share: share, stoken: stoken) { return url }
++        // Every level below must use THIS stoken: a file's share_fid_token is only valid with the stoken it was listed
++        // under, so asking the share for a fresh stoken here made Quark answer 41020 (token check failed).
++        if let url = try await drive.playPreview(file, share: share, stoken: stoken) {
++            Diagnostics.shared.record(.info, "files", "quark share: level 1 preview link ok")
++            return url
++        }
++        Diagnostics.shared.record(.info, "files", "quark share: level 1 preview not offered (format or no link), trying the account's direct link")
+         // The preview wasn't offered: the signed-in account asks the share for its download link (still no save).
+         let account = QuarkFiles.quark
+-        let own = try await account.shareToken(share)
+-        do { return try await account.playShared(file, share: share, stoken: own) }
++        do { return try await account.playShared(file, share: share, stoken: stoken) }
+         catch CloudFilesError.signInRequired(let name) { throw CloudFilesError.signInRequired(name) }
+         catch {
++            Diagnostics.shared.record(.info, "files", "quark share: level 2 direct link failed (\(error.localizedDescription)), falling back to saving a copy")
+             // Last resort, only after both direct ways failed: save the video to the signed-in Quark drive and play that copy.
+-            Diagnostics.shared.record(.info, "files", "quark share: direct play failed, falling back to saving a copy")
+-            let saved = try await account.save(file, share: share, stoken: own)
+-            return try await account.stream(saved, name: file.name)
++            do {
++                let saved = try await account.save(file, share: share, stoken: stoken)
++                return try await account.stream(saved, name: file.name)
++            } catch {
++                // A token check failure (41020) means the stoken and the file token drifted apart: list the share again
++                // under one fresh stoken and try the save once more.
++                guard "\(error)".contains("41020") || error.localizedDescription.contains("token") else { throw error }
++                Diagnostics.shared.record(.info, "files", "quark share: save refused the token, refreshing the share token and retrying once")
++                let fresh = try await account.shareToken(share)
++                var again: ShareFile?
++                var folders: [String] = ["0"]
++                var depth = 0
++                while again == nil, !folders.isEmpty, depth < 3 {
++                    var next: [String] = []
++                    for folder in folders {
++                        for item in try await account.shareList(share, stoken: fresh, folder: folder) {
++                            if item.isFolder { next.append(item.fid) } else if item.fid == file.fid { again = item }
++                        }
++                    }
++                    folders = next; depth += 1
++                }
++                guard let retry = again else { throw error }
++                let saved = try await account.save(retry, share: share, stoken: fresh)
++                return try await account.stream(saved, name: retry.name)
++            }
+         }
+     }
+ }
