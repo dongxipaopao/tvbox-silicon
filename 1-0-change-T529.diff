@@ -1,0 +1,14 @@
+diff --git a/App/MobilePlayer.swift b/App/MobilePlayer.swift
+index ce9dfc30..7650ec7d 100644
+--- a/App/MobilePlayer.swift
++++ b/App/MobilePlayer.swift
+@@ -763,6 +763,9 @@ struct MobilePlayerView: View {
+                     if !inline { infoRow.opacity(scrubbingBar ? 0 : 1).animation(.easeOut(duration: 0.15), value: scrubbingBar) }
+                     bottomRow
+                 }
++                // Still connecting: the row that holds Episodes (where the other lines are) is there too, so a slow start
++                // can be given up on for another line from the controls, as when playing (T512).
++                else if !inline, session.error == nil { bottomRow }
+             }
+             .padding(inline ? 8 : 16)
+             if showsTransport { centerRow.opacity(scrubbingBar ? 0 : 1).animation(.easeOut(duration: 0.15), value: scrubbingBar) }
