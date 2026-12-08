@@ -190,3 +190,19 @@ private let telegramPreview = """
     #expect(TelegramSource.channels(typed: "baicaoZY,https://example.com/a.json") == nil)
     #expect(TelegramSource.channels(typed: "  ") == nil)
 }
+
+@Test func mirrorWrappedTelegramLinksAreUnwrapped() {
+    #expect(TelegramSource.unwrapMirror("https://tg.paobei.dpdns.org/https://t.me/djya5") == "https://t.me/djya5")
+    #expect(TelegramSource.unwrapMirror("https://tg.paobei.dpdns.org/https://t.me/RMDJ33/5?comment=1") == "https://t.me/RMDJ33/5?comment=1")
+    #expect(TelegramSource.unwrapMirror("https://pan.baidu.com/s/1abc") == "https://pan.baidu.com/s/1abc")
+    #expect(TelegramSource.unwrapMirror("https://t.me/djya5") == "https://t.me/djya5")
+}
+
+@Test func telegramMentionsBehindAMirrorAreNotEpisodes() throws {
+    let html = """
+    <div class="tgme_widget_message" data-post="RMDJ33/7"><div class="tgme_widget_message_text">疾风劲草 <a href="https://tg.paobei.dpdns.org/https://t.me/djya5">@djya5</a> <a href="https://pan.baidu.com/s/1abcdEF">https://pan.baidu.com/s/1abcdEF</a></div></div>
+    """
+    let post = try #require(TelegramSource.posts(in: html, channel: "RMDJ33").first)
+    #expect(post.links.map(\.url) == ["https://pan.baidu.com/s/1abcdEF"])
+    #expect(TelegramSource.linkLabel("https://pan.baidu.com/s/1abcdEF") == "Baidu Netdisk")
+}

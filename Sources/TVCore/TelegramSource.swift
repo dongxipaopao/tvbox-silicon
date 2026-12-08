@@ -341,7 +341,7 @@ public enum TelegramSource {
         var seen = Set<String>()
         func add(_ name: String, _ address: String) {
             guard seen.insert(address).inserted else { return }
-            episodes.append((lineName(name.isEmpty ? L10n.text("Play") : name), address))
+            episodes.append((lineName(name.isEmpty || name.hasPrefix("http") ? linkLabel(address) : name), address))
         }
         if let video = post.video { add(L10n.text("Play"), video) }
         for link in post.links { add(link.name, embedAddress(link.url, host: host)) }
@@ -353,6 +353,15 @@ public enum TelegramSource {
         fields["vod_play_from"] = .string("Telegram")
         fields["vod_play_url"] = .string(episodes.map { "\($0.name)$\($0.address)" }.joined(separator: "#"))
         return fields
+    }
+
+    /// What an episode that is only an address is called: the drive it points at, else a plain "Play".
+    static func linkLabel(_ address: String) -> String {
+        let host = URL(string: address)?.host()?.lowercased() ?? ""
+        if host.hasSuffix("baidu.com") { return L10n.text("Baidu Netdisk") }
+        if host.hasSuffix("quark.cn") { return L10n.text("Quark") }
+        if host.hasSuffix("alipan.com") || host.hasSuffix("aliyundrive.com") { return L10n.text("Aliyun Drive") }
+        return L10n.text("Play")
     }
 
     /// TVBox's play lists separate episodes with `#` and names from addresses with `$`.
@@ -428,7 +437,10 @@ public enum TelegramSource {
     /// address stay out.
     private static func links(in html: String, channel: String, postID: Int) -> [Link] {
         groups("<a[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>", in: html).compactMap { match in
-            let href = HTMLText.name(match[1])
+            // A web mirror writes Telegram's own addresses behind its host (`https://mirror/https://t.me/user`): unwrapped, a
+            // mention is a mention again and a post link is a post link, instead of both turning into "external lines"
+            // (T542: `@djya5` listed as an episode that could only be sniffed).
+            let href = unwrapMirror(HTMLText.name(match[1]))
             let name = HTMLText.name(match[2].replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))
             guard let url = URL(string: href), let host = url.host()?.lowercased() else { return nil }
             if officialHosts.contains(host) || url.pathComponents.filter({ $0 != "/" }).first?.lowercased() == channel.lowercased() {
@@ -441,6 +453,13 @@ public enum TelegramSource {
             }
             return href.contains("?q=") ? nil : Link(name: name, url: href)
         }
+    }
+
+    /// `https://mirror/https://t.me/x` as `https://t.me/x`; any other address as it is.
+    static func unwrapMirror(_ href: String) -> String {
+        guard let range = href.range(of: "^https?://[^/]+/(?=https?://(?:www\\.)?(?:t\\.me|telegram\\.me|telegram\\.dog)/)", options: .regularExpression)
+        else { return href }
+        return String(href[range.upperBound...])
     }
 
     private static func first(_ pattern: String, in text: String) -> String? {
