@@ -2601,3 +2601,7 @@
 "This episode has no playable link in the post." = "この話には投稿内に再生できるリンクがありません。";
 "Quark returned no usable video address for this file. Try again, or play another line." = "Quarkからこのファイルの再生用アドレスが返りませんでした。もう一度試すか、別の再生ルートを選んでください。";
 "Xunlei Drive shares can't be played yet. Play another line." = "Xunlei（迅雷）クラウドの共有はまだ再生できません。別のルートを選んでください。";
+"Clear “%@” Folder" = "「%@」フォルダを空にする";
+"Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now." = "Quarkの共有を再生して保存された動画は24時間後に削除されます。この操作でフォルダ内のすべてのファイルを今すぐ削除します。";
+"Delete All Files" = "すべて削除";
+"Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched." = "Quarkドライブの「%@」フォルダ内のすべてのファイルを削除します。他のフォルダには触れません。";

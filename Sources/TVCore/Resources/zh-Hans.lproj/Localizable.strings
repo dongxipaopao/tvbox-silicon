@@ -2523,3 +2523,7 @@
 "This episode has no playable link in the post." = "这一集在帖子里没有可播放的链接。";
 "Quark returned no usable video address for this file. Try again, or play another line." = "夸克没有返回这个文件可用的视频地址。请重试，或换一条线路。";
 "Xunlei Drive shares can't be played yet. Play another line." = "迅雷网盘分享暂不支持播放，请换一条线路。";
+"Clear “%@” Folder" = "清空“%@”文件夹";
+"Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now." = "播放夸克分享时转存到这里的视频会在 24 小时后自动删除。此操作会立即删除文件夹里的所有文件。";
+"Delete All Files" = "删除全部文件";
+"Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched." = "将删除你夸克网盘“%@”文件夹中的所有文件，不会动其他文件夹。";

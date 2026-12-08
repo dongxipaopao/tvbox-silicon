@@ -338,6 +338,9 @@ struct CloudDriveView: View {
     @State private var accounts = CloudDriveAccounts()
     @State private var login: CloudProvider?
     @State private var error: String?
+    @State private var confirmsClear = false
+    @State private var clearing = false
+    @State private var clearResult: String?
     var body: some View {
         SettingsPage(title: L10n.text("Cloud Drive Accounts"), symbol: "externaldrive") {
             SettingsGroup(footer: footer) {
@@ -353,8 +356,26 @@ struct CloudDriveView: View {
                     }
                 }
             }
+            if CloudProvider.quark.isSignedIn(accounts) {
+                // T549: one button empties the whole transfer folder, old copies from before the 24 hour cleanup included.
+                SettingsGroup(footer: L10n.text("Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now.")) {
+                    SettingsRow(symbol: "trash", tint: .red, title: L10n.text("Clear “%@” Folder", QuarkShare.transferFolderName),
+                                subtitle: L10n.text("Quark")) {
+                        Button(L10n.text("Clear")) { confirmsClear = true }.settingsButton().disabled(clearing)
+                    }
+                }
+            }
             if let error { Label(error, systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(Brand.rose) }
         }
+        .confirmationDialog(L10n.text("Clear “%@” Folder", QuarkShare.transferFolderName), isPresented: $confirmsClear, titleVisibility: .visible) {
+            Button(L10n.text("Delete All Files"), role: .destructive) { clearTransfers() }
+            Button(L10n.text("Cancel"), role: .cancel) {}
+        } message: {
+            Text(L10n.text("Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched.", QuarkShare.transferFolderName))
+        }
+        .alert(L10n.text("Quark Transfer Folder"), isPresented: Binding(get: { clearResult != nil }, set: { if !$0 { clearResult = nil } })) {
+            Button(L10n.text("OK")) { clearResult = nil }
+        } message: { Text(clearResult ?? "") }
         .task { reload() }
         #if os(iOS)
         .sheet(item: $login) { provider in
@@ -388,6 +409,19 @@ struct CloudDriveView: View {
         store.extrasUnlocked ? L10n.text("Sign in by scanning a code with the drive's phone app. Yingxia keeps the sign-in on this device and supplies it to the plugins you run.")
             : L10n.text("Sign in by scanning a code with the drive's phone app. Yingxia keeps the sign-in on this device.")
         #endif
+    }
+    private func clearTransfers() {
+        clearing = true
+        Task {
+            defer { clearing = false }
+            do {
+                let count = try await QuarkShare.clearTransfers()
+                clearResult = count == 0 ? L10n.text("Nothing to clear: no saved videos in the “%@” folder.", QuarkShare.transferFolderName)
+                                         : L10n.text("Cleared %lld items from the “%@” folder of your Quark drive.", count, QuarkShare.transferFolderName)
+            } catch {
+                clearResult = error.localizedDescription
+            }
+        }
     }
     private func reload() {
         do { accounts = try CloudDriveAccounts.load(); error = nil } catch { self.error = error.localizedDescription }
