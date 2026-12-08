@@ -1,0 +1,109 @@
+diff --git a/Sources/TVCore/BaiduFiles.swift b/Sources/TVCore/BaiduFiles.swift
+index 072b214e..46a795ee 100644
+--- a/Sources/TVCore/BaiduFiles.swift
++++ b/Sources/TVCore/BaiduFiles.swift
+@@ -1,3 +1,4 @@
++import CryptoKit
+ import Foundation
+ 
+ /// Baidu Netdisk through the web API its own pages use (`pan.baidu.com/api/…`), signed in with the cookies (BDUSS,
+@@ -208,6 +209,7 @@ extension BaiduFiles {
+         let fsID: String
+         let name: String
+         var path = ""
++        var size: Int64 = 0
+     }
+ 
+     /// Opens a share link and plays its first video from the share itself, with nothing saved to the signed-in
+@@ -233,6 +235,19 @@ extension BaiduFiles {
+             Diagnostics.shared.record(.warning, "files", "baidu share: no playable video found in the share (listed \(videos.count))")
+             throw TVError.unsupported(L10n.text("This Baidu share has no video Yingxia can play."))
+         }
++        // The Android client's signed share listing answers the original file's own address with nothing saved to
++        // the drive: how the pan sources (wogg/mogg) play a Baidu share. The page's sign/timestamp streaming stays
++        // as the fallback for when the client API refuses (T566).
++        do {
++            let source = try await shareDirectSource(video, shareID: sid, shareUK: uk, sekey: sekey)
++            Diagnostics.shared.record(.info, "files", "baidu share: direct link ok, playing the original without saving")
++            return CloudStreams.register(source) { [self] in
++                try? await shareDirectSource(video, shareID: sid, shareUK: uk, sekey: sekey)
++            }
++        } catch CloudFilesError.signInRequired(let name) { throw CloudFilesError.signInRequired(name) }
++        catch {
++            Diagnostics.shared.record(.info, "files", "baidu share: direct link failed (\(error.localizedDescription)), trying the share page's streaming")
++        }
+         guard let sign = Self.shareValue("sign", in: html), let stamp = Self.shareValue("timestamp", in: html) else {
+             Diagnostics.shared.record(.warning, "files", "baidu share: the share page carries no sign/timestamp (page \(html.count) chars, file list \(Self.hasFileList(html)), videos \(videos.count)), so it can't play without saving")
+             throw TVError.unsupported(L10n.text("Baidu Netdisk didn't let this share play without saving it. Try again later."))
+@@ -363,6 +378,47 @@ extension BaiduFiles {
+         return Array(found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.prefix(200))
+     }
+ 
++    /// The signed-in account's numeric id, which the Android client's request signature mixes in.
++    private func userID() async throws -> String {
++        guard let url = URL(string: "https://mbd.baidu.com/userx/v1/info/get?appname=baiduboxapp&fields=%5B%22uid%22%5D&lang=zh-cn") else { throw TVError.invalidURL }
++        let (data, _) = try await send(url)
++        let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
++        let fields = (answer["data"] as? [String: Any])?["fields"] as? [String: Any]
++        guard let uid = (fields?["uid"] as? String).flatMap({ $0.isEmpty ? nil : $0 }) ?? Self.number(fields?["uid"]).map({ String($0) }) else {
++            throw TVError.unsupported(L10n.text("Baidu Netdisk didn't return the account's id."))
++        }
++        return uid
++    }
++
++    private static func sha1(_ text: String) -> String {
++        Insecure.SHA1.hash(data: Data(text.utf8)).map { String(format: "%02x", $0) }.joined()
++    }
++
++    /// The Android client asks `share/list` with `origin=dlna` and a request signed from the account's BDUSS; the
++    /// answer's `dlink` plays the shared file itself, with nothing saved to the drive (T566).
++    private func shareDirectSource(_ video: SharedVideo, shareID sid: String, shareUK uk: String, sekey: String) async throws -> CloudStreams.Source {
++        guard let bduss = jar["BDUSS"], !bduss.isEmpty else { throw CloudFilesError.signInRequired(name) }
++        let uid = try await userID()
++        let devuid = "73CED981D0F186D12BC18CAE1684FFD5|VSRCQTF6W"
++        let stamp = String(Int64(Date().timeIntervalSince1970 * 1000))
++        let rand = Self.sha1(Self.sha1(bduss) + uid + "ebrcUYiuxaZv2XGu7KIYKxUrqfnOfpDF" + stamp + devuid + "11.30.2ae5821440fab5e1a61a025f014bd8972")
++        let query: [(String, String)] = [("shareid", sid), ("uk", uk), ("fid", video.fsID), ("sekey", sekey),
++                                         ("origin", "dlna"), ("devuid", devuid), ("clienttype", "1"),
++                                         ("channel", "android_12_zhao_bd-netdisk_1024266h"), ("version", "11.30.2"),
++                                         ("time", stamp), ("rand", rand)]
++        guard let url = URL(string: "https://pan.baidu.com/share/list?" + Self.query(query)) else { throw TVError.invalidURL }
++        let agent = "netdisk;P2SP;2.2.91.136;android-android;"
++        let (data, _) = try await send(url, extraHeaders: ["User-Agent": agent])
++        let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
++        guard let item = (answer["list"] as? [[String: Any]])?.first,
++              let link = item["dlink"] as? String, !link.isEmpty, let address = URL(string: link) else {
++            let code = Self.number(answer["errno"]) ?? -1
++            throw Self.failure(code, message: answer["errmsg"] as? String ?? answer["show_msg"] as? String, drive: name, status: 200)
++        }
++        return CloudStreams.Source(url: address, headers: ["User-Agent": agent, "Referer": "https://pan.baidu.com"],
++                                   length: Int(video.size), name: video.name)
++    }
++
+     /// List a folder of the share. The parameters mirror the ones the drive's own share page sends.
+     private func listShareItems(folder: String, shareID: String, shareUK: String, sekey: String) async throws -> [[String: Any]] {
+         var items: [[String: Any]] = []
+@@ -391,7 +447,8 @@ extension BaiduFiles {
+         items.compactMap { item in
+             guard number(item["isdir"]) != 1, number(item["category"]) == 1,
+                   let name = item["server_filename"] as? String, let fsID = number(item["fs_id"]) else { return nil }
+-            return SharedVideo(fsID: String(fsID), name: name, path: item["path"] as? String ?? "")
++            return SharedVideo(fsID: String(fsID), name: name, path: item["path"] as? String ?? "",
++                               size: number(item["size"]) ?? 0)
+         }
+     }
+ 
+@@ -457,11 +514,11 @@ extension BaiduFiles {
+         return array.compactMap { item in
+             guard number(item["isdir"]) != 1, number(item["category"]) == 1,
+                   let name = item["server_filename"] as? String, let fsID = number(item["fs_id"]) else { return nil }
+-            return SharedVideo(fsID: String(fsID), name: name, path: item["path"] as? String ?? "")
++            return SharedVideo(fsID: String(fsID), name: name, path: item["path"] as? String ?? "",
++                               size: number(item["size"]) ?? 0)
+         }
+     }
+ 
+-    /// The first folder in the embedded root list, whose children are read by /share/list.
+     /// The paths of the folders in the embedded root list.
+     private static func folders(in html: String) -> [String] {
+         guard let array = jsonArray(after: "\"file_list\":", in: html) else { return [] }
