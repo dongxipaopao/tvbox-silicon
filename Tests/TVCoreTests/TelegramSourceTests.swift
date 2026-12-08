@@ -177,3 +177,16 @@ private let telegramPreview = """
     #expect(ProgressStallLimit.seconds(30) == 30)
     #expect(ProgressStallLimit.seconds(7) == ProgressStallLimit.standard)
 }
+
+@Test func typedChannelListsNameEveryChannel() {
+    #expect(TelegramSource.channels(typed: "Aliyun_4K_Movies,baicaoZY,xvth5") == ["Aliyun_4K_Movies", "baicaoZY", "xvth5"])
+    #expect(TelegramSource.channels(typed: "https://t.me/Aliyun_4K_Movies,baicaoZY,xvth5") == ["Aliyun_4K_Movies", "baicaoZY", "xvth5"])
+    #expect(TelegramSource.channels(typed: "https://t.me/s/Aliyun_4K_Movies,baicaoZY") == ["Aliyun_4K_Movies", "baicaoZY"])
+    #expect(TelegramSource.channels(typed: "@kuyupan, ucquark\nkuyupan，t.me/RMDJ33") == ["kuyupan", "ucquark", "RMDJ33"])
+    #expect(TelegramSource.channels(typed: "baicaoZY") == ["baicaoZY"])
+    // One full address, or anything that is not a channel, is left to the usual import.
+    #expect(TelegramSource.channels(typed: "https://t.me/RMDJ33") == nil)
+    #expect(TelegramSource.channels(typed: "https://example.com/a.json") == nil)
+    #expect(TelegramSource.channels(typed: "baicaoZY,https://example.com/a.json") == nil)
+    #expect(TelegramSource.channels(typed: "  ") == nil)
+}

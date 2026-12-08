@@ -40,6 +40,28 @@ public enum TelegramSource {
         return isUsername(candidate) ? candidate : nil
     }
 
+    /// The channels a typed entry names when it lists channels the quick way (T540): ids or addresses split by commas, spaces or
+    /// new lines, `@name`, `t.me/name`, `t.me/s/name`, or one address followed by more ids (`https://t.me/A,B,C`).
+    /// Order kept, repeats dropped. nil when the entry is not such a list (one ordinary address, anything else), so the
+    /// usual import handles it.
+    public static func channels(typed text: String) -> [String]? {
+        let tokens = text.components(separatedBy: CharacterSet(charactersIn: ",，、;；").union(.whitespacesAndNewlines))
+            .filter { !$0.isEmpty }
+        guard !tokens.isEmpty else { return nil }
+        var found: [String] = []
+        for token in tokens {
+            let name: String
+            if isUsername(token) { name = token }
+            else if token.hasPrefix("@"), isUsername(String(token.dropFirst())) { name = String(token.dropFirst()) }
+            else if let url = try? WebAddress.resolve(typed: token), let channel = channel(url) { name = channel }
+            else { return nil }
+            if !found.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame }) { found.append(name) }
+        }
+        // One full address is the ordinary path (it keeps the address as typed); a lone id or @name is new here.
+        if tokens.count == 1, tokens[0].contains("/") || tokens[0].contains(".") { return nil }
+        return found
+    }
+
     /// A subscription holding just this channel's source.
     public static func subscription(_ channel: String, origin: URL) -> Subscription {
         Subscription(origin: origin, importedAt: Date(), sites: [site(channel, host: Self.origin(of: origin))], lives: [], raw: [:])

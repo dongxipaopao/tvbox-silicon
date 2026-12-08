@@ -2515,3 +2515,5 @@
 
 "Frozen Playback Recovery" = "卡死自动恢复";
 "When the picture freezes but nothing reports an error, the episode opens again where it was after this long. If it keeps freezing, the next line or another source is tried." = "画面卡住但没有任何报错时，超过这个时长就在原位重新打开本集；反复卡住则尝试下一条线路或其他来源。";
+"Added %lld Telegram channels." = "已添加 %lld 个 Telegram 频道。";
+"Added %lld Telegram channels; %lld already there." = "已添加 %lld 个 Telegram 频道，%lld 个已存在。";

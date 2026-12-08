@@ -2505,3 +2505,5 @@
 
 "Frozen Playback Recovery" = "Frozen Playback Recovery";
 "When the picture freezes but nothing reports an error, the episode opens again where it was after this long. If it keeps freezing, the next line or another source is tried." = "When the picture freezes but nothing reports an error, the episode opens again where it was after this long. If it keeps freezing, the next line or another source is tried.";
+"Added %lld Telegram channels." = "Added %lld Telegram channels.";
+"Added %lld Telegram channels; %lld already there." = "Added %lld Telegram channels; %lld already there.";

@@ -782,7 +782,31 @@ import TVCore
         guard !importing else { return }
         importing = true; importError = nil; notice = nil
         defer { importing = false }
-        let typed = (address ?? subscriptionAddress).trimmingCharacters(in: .whitespacesAndNewlines)
+        var typed = (address ?? subscriptionAddress).trimmingCharacters(in: .whitespacesAndNewlines)
+        // Several public Telegram channels at once (T540): ids or t.me addresses split by commas, spaces or lines.
+        if let names = TelegramSource.channels(typed: typed) {
+            if names.count == 1 { typed = "https://t.me/" + names[0] }
+            else {
+                var added = 0, skipped = 0
+                for name in names {
+                    let known = subscriptions.contains { entry in
+                        URL(string: entry.address).flatMap(TelegramSource.channel)?.caseInsensitiveCompare(name) == .orderedSame
+                    }
+                    if known { skipped += 1; continue }
+                    guard let url = URL(string: "https://t.me/" + name) else { continue }
+                    let entry = SubscriptionEntry(address: url.absoluteString, name: "")
+                    subscriptions.append(entry)
+                    keep(TelegramSource.subscription(name, origin: url), for: entry)
+                    added += 1
+                }
+                notice = skipped == 0 ? L10n.text("Added %lld Telegram channels.", added)
+                    : L10n.text("Added %lld Telegram channels; %lld already there.", added, skipped)
+                if address == nil { subscriptionAddress = ""; subscriptionName = "" }
+                saveSubscriptionList()
+                rebuildSubscription()
+                return
+            }
+        }
         do {
             let url = try WebAddress.resolve(typed: typed)
             switch try await http.subscriptionImport(url, fresh: true) {
