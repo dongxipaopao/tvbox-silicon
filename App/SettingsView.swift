@@ -1553,6 +1553,21 @@ private extension FormSettingsView {
     }
 }
 
+#if os(tvOS)
+/// The frozen-playback wait on the TV (T490): a tap cycles the choices, as the HDR strength row does.
+private struct TVStallLimitRow: View {
+    @AppStorage(ProgressStallLimit.key) private var stored = ProgressStallLimit.standard
+
+    var body: some View {
+        let current = ProgressStallLimit.seconds(stored)
+        TVSettingsAction(title: L10n.text("Frozen Playback Recovery"), value: L10n.text("%lld s", Int(current))) {
+            let all = ProgressStallLimit.choices
+            stored = all[((all.firstIndex(of: current) ?? 0) + 1) % all.count]
+        }
+    }
+}
+#endif
+
 #if os(iOS)
 /// The hero card's fill: the row colour lit from above by the icon's cyan and indigo.
 private struct SettingsHeroGlow: View {
@@ -1607,20 +1622,6 @@ private struct PressableStyle: ButtonStyle {
 }
 
 /// Playback on iPhone and iPad: the player's gestures and picture, each note under the group it explains.
-#if os(tvOS)
-/// The frozen-playback wait on the TV (T490): a tap cycles the choices, as the HDR strength row does.
-private struct TVStallLimitRow: View {
-    @AppStorage(ProgressStallLimit.key) private var stored = ProgressStallLimit.standard
-
-    var body: some View {
-        let current = ProgressStallLimit.seconds(stored)
-        TVSettingsAction(title: L10n.text("Frozen Playback Recovery"), value: L10n.text("%lld s", Int(current))) {
-            let all = ProgressStallLimit.choices
-            stored = all[((all.firstIndex(of: current) ?? 0) + 1) % all.count]
-        }
-    }
-}
-#endif
 
 struct PlaybackSettingsView: View {
     @Environment(Store.self) private var store
