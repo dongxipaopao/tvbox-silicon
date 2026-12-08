@@ -206,3 +206,16 @@ private let telegramPreview = """
     #expect(post.links.map(\.url) == ["https://pan.baidu.com/s/1abcdEF"])
     #expect(TelegramSource.linkLabel("https://pan.baidu.com/s/1abcdEF") == "Baidu Netdisk")
 }
+
+@Test func extractionCodesTypedBesideALinkJoinIt() {
+    let bare = TelegramSource.Link(name: "百度链接", url: "https://pan.baidu.com/s/1abcdEF")
+    let withCode = TelegramSource.Link(name: "夸克", url: "https://pan.quark.cn/s/abc123?pwd=zzzz")
+    let other = TelegramSource.Link(name: "x", url: "https://example.com/a")
+    let out = TelegramSource.withTypedCodes([bare, withCode, other], text: "疾风劲草 提取码：ab12")
+    #expect(out[0].url == "https://pan.baidu.com/s/1abcdEF?pwd=ab12")
+    #expect(out[0].name == "百度链接")
+    #expect(out[1] == withCode)
+    #expect(out[2] == other)
+    #expect(TelegramSource.withTypedCodes([bare], text: "没有码").first == bare)
+    #expect(TelegramSource.withTypedCodes([bare], text: "密码: toolongcode").first == bare)
+}
