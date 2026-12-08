@@ -216,7 +216,7 @@ public enum TelegramSource {
 
     /// The setting behind Settings' Telegram proxies: one address per line, tried in order before t.me itself.
     public static let proxiesKey = "telegram.proxies"
-    public static let defaultProxy = "https://tg.gendago.cc"
+    public static let defaultProxy = "https://tg.paobei.dpdns.org"
 
     /// The proxies the viewer set (the default one when they never did), as base addresses without a trailing slash.
     public static func proxies(_ text: String? = nil) -> [String] {

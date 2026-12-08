@@ -2494,7 +2494,7 @@
 "Telegram Proxies" = "Telegram 代理";
 "Proxy addresses" = "代理地址";
 "Use Default Proxy" = "使用默认代理";
-"One https address per line, for example https://tg.gendago.cc. Each is tried in order, then Telegram's own site. Leave it empty to read Telegram directly." = "每行一个 https 地址，例如 https://tg.gendago.cc。按顺序尝试，最后才直连 Telegram。留空则直连。";
+"One https address per line, for example https://tg.paobei.dpdns.org. Each is tried in order, then Telegram's own site. Leave it empty to read Telegram directly." = "每行一个 https 地址，例如 https://tg.paobei.dpdns.org。按顺序尝试，最后才直连 Telegram。留空则直连。";
 "This Telegram channel's public preview is empty. Only public channels can be added, and some public channels do not show their posts in the web preview." = "这个 Telegram 频道的公开预览是空的。只能添加公开频道，有些公开频道不在网页预览里显示帖子。";
 
 "Sign in to Baidu Netdisk under Cloud Drive Accounts first, then play this line again: playing a share saves the video to your own Baidu drive." = "无法播放：请先在「网盘账号」中登录百度网盘，再播放这条线路。播放分享会把视频转存到你自己的百度网盘。";
