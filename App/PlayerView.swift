@@ -3202,7 +3202,7 @@ struct StreamCacheBar: View {
                             Rectangle().fill(Color(red: 0.35, green: 0.78, blue: 1)).frame(width: geometry.size.width * fraction)
                         }
                     }
-                    .frame(height: 3)
+                    .frame(height: 2)
                 }
             }
             .ignoresSafeArea(.all)
