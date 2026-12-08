@@ -349,19 +349,16 @@ struct CloudDriveView: View {
                     SettingsRow(symbol: provider.symbol, tint: provider.tint, title: provider.name,
                                 subtitle: L10n.text(signedIn ? "Signed In" : "Not Signed In")) {
                         if signedIn {
-                            Button(L10n.text("Sign Out")) { signOut(provider) }.settingsButton()
+                            HStack(spacing: 10) {
+                                // T549: Quark's saved copies (the "XiPlayer转存" folder) can be emptied right here, old ones from before the 24 hour cleanup included.
+                                if provider == .quark {
+                                    Button(L10n.text("Clear Transfers")) { confirmsClear = true }.settingsButton().disabled(clearing)
+                                }
+                                Button(L10n.text("Sign Out")) { signOut(provider) }.settingsButton()
+                            }
                         } else {
                             Button(L10n.text("Sign In")) { login = provider }.settingsButton(prominent: true)
                         }
-                    }
-                }
-            }
-            if CloudProvider.quark.isSignedIn(accounts) {
-                // T549: one button empties the whole transfer folder, old copies from before the 24 hour cleanup included.
-                SettingsGroup(footer: L10n.text("Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now.")) {
-                    SettingsRow(symbol: "trash", tint: .red, title: L10n.text("Clear “%@” Folder", QuarkShare.transferFolderName),
-                                subtitle: L10n.text("Quark")) {
-                        Button(L10n.text("Clear")) { confirmsClear = true }.settingsButton().disabled(clearing)
                     }
                 }
             }

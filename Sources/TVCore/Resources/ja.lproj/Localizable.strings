@@ -2605,3 +2605,4 @@
 "Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now." = "Quarkの共有を再生して保存された動画は24時間後に削除されます。この操作でフォルダ内のすべてのファイルを今すぐ削除します。";
 "Delete All Files" = "すべて削除";
 "Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched." = "Quarkドライブの「%@」フォルダ内のすべてのファイルを削除します。他のフォルダには触れません。";
+"Clear Transfers" = "転存を空にする";

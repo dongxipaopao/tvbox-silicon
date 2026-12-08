@@ -2517,3 +2517,4 @@
 "Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now." = "Videos saved here by playing a Quark share are deleted after 24 hours. This deletes every file in the folder now.";
 "Delete All Files" = "Delete All Files";
 "Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched." = "Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched.";
+"Clear Transfers" = "Clear Transfers";
