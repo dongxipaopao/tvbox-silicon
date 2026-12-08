@@ -115,12 +115,24 @@ public enum TelegramSource {
     /// external line, or a video too large for the public widget) goes to web detection.
     private static func play(_ address: String, host: String = "t.me", http: HTTPClient) async throws -> [String: JSONValue] {
         if QuarkShare.address(address) != nil { return try await playQuark(address) }
+        if let url = URL(string: address), let link = BaiduShareLink(url: url) { return try await playBaidu(link) }
         let header: JSONValue = .object(["Referer": .string("https://\(host)/"), "User-Agent": .string(HTTPClient.userAgent)])
         if CatalogClient.isDirectMedia(address) { return ["parse": .number(0), "url": .string(address), "header": header] }
         if let url = try? WebAddress.resolve(address), let html = try? await fetchAddress(url, host: host, http: http), let video = video(in: html) {
             return ["parse": .number(0), "url": .string(video), "header": header]
         }
         return ["parse": .number(1), "url": .string(address), "header": header]
+    }
+
+    /// A Baidu share link plays by saving its first video to the viewer's own Baidu drive and playing that copy.
+    private static func playBaidu(_ link: BaiduShareLink) async throws -> [String: JSONValue] {
+        do {
+            let saved = try await BaiduFiles.shared.saveFirstVideo(from: link)
+            let url = try await BaiduFiles.shared.stream(saved.path, name: saved.name)
+            return ["parse": .number(0), "url": .string(url.absoluteString), "header": .object([:])]
+        } catch CloudFilesError.signInRequired(_) {
+            throw TVError.unsupported(L10n.text("Sign in to Baidu Netdisk under Cloud Drive Accounts first, then play this line again: playing a share saves the video to your own Baidu drive."))
+        }
     }
 
     /// A Quark share link plays by saving its video to the viewer's own Quark drive and playing that copy.
