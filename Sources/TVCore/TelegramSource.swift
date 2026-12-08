@@ -94,6 +94,9 @@ public enum TelegramSource {
     /// The setting behind the source menu's "Hide Promotional Posts".
     public static let hidePromoKey = "telegram.hidePromo"
 
+    /// Promotion posts are hidden unless the user switched that off (T555: on by default).
+    static var hidesPromo: Bool { UserDefaults.standard.object(forKey: hidePromoKey) as? Bool ?? true }
+
     /// Advertising and promotion posts: ad and sponsorship wording, or a post with nothing to play whose text only points elsewhere.
     static func isPromo(_ post: Post) -> Bool {
         let text = post.text.lowercased()
@@ -104,6 +107,8 @@ public enum TelegramSource {
         if betting.contains(where: { text.contains($0) }) { return true }
         let weak = ["红包", "平台", "老板", "储备金", "官方网址", "专用域名", "客服", "体育"]
         if weak.filter({ text.contains($0) }).count >= 2 { return true }
+        // A bot's start link ("t.me/kuai?start=…") with nothing to play is a bot ad (T555).
+        if post.video == nil, post.links.isEmpty, text.contains("?start=") { return true }
         if post.video == nil, post.links.isEmpty, !text.contains(where: { $0.isLetter || $0.isNumber }) { return true }
         return post.video == nil && post.links.isEmpty && (text.contains("http://") || text.contains("https://"))
     }
@@ -122,7 +127,7 @@ public enum TelegramSource {
         let searching = !(query?.isEmpty ?? true)
         // Telegram searches the channel's whole history with `?q=`; every page keeps it, so `pg` walks the matches.
         let fetched = try await posts(channel: channel, page: page, query: searching ? query : nil, host: mirror, http: http)
-        let shown = UserDefaults.standard.bool(forKey: hidePromoKey) ? fetched.filter { !isPromo($0) } : fetched
+        let shown = hidesPromo ? fetched.filter { !isPromo($0) } : fetched
         let pageCount = Double(fetched.isEmpty ? page : 1000)
         if searching { return ["list": .array(shown.map { .object(videoFields($0)) }), "pagecount": .number(pageCount)] }
         if page == 1, fetched.isEmpty {
@@ -476,12 +481,15 @@ public enum TelegramSource {
     /// of the channel, and external lines. Mentions, hashtags and the channel's own
     /// address stay out.
     private static func links(in html: String, channel: String, postID: Int) -> [Link] {
-        groups("<a[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>", in: html).compactMap { match in
+        let labels = lineLabels(in: html)
+        return groups("<a[^>]+href=\"([^\"]+)\"[^>]*>(.*?)</a>", in: html).compactMap { match in
             // A web mirror writes Telegram's own addresses behind its host (`https://mirror/https://t.me/user`): unwrapped, a
             // mention is a mention again and a post link is a post link, instead of both turning into "external lines"
             // (T542: `@djya5` listed as an episode that could only be sniffed).
             let href = unwrapMirror(HTMLText.name(match[1]))
-            let name = HTMLText.name(match[2].replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))
+            var name = HTMLText.name(match[2].replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression))
+            // "夸克：<link>" lines (T554): when the link's own text is only an address, the line's label names the episode.
+            if name.isEmpty || name.lowercased().hasPrefix("http"), let label = labels[match[1]] { name = label }
             guard let url = URL(string: href), let host = url.host()?.lowercased() else { return nil }
             if officialHosts.contains(host) || url.pathComponents.filter({ $0 != "/" }).first?.lowercased() == channel.lowercased() {
                 let parts = url.pathComponents.filter { $0 != "/" }
@@ -497,6 +505,18 @@ public enum TelegramSource {
             if host.hasSuffix("xunlei.com") { return nil }
             return href.contains("?q=") ? nil : Link(name: name, url: href)
         }
+    }
+
+    /// "标签：链接" lines: each link's address mapped to the short label in front of it on its own line
+    /// ("夸克：…" gives "夸克"). Leading emoji and symbols are dropped; labels longer than 12 characters are not labels.
+    static func lineLabels(in html: String) -> [String: String] {
+        var result: [String: String] = [:]
+        for match in groups("(?:^|<br\\s*/?>|\\n)([^<>：:\\n]{1,16})[：:]\\s*<a[^>]+href=\"([^\"]+)\"", in: html) {
+            let raw = HTMLText.name(match[1])
+            let label = String(raw.drop { !$0.isLetter && !$0.isNumber }).trimmingCharacters(in: .whitespaces)
+            if !label.isEmpty, label.count <= 12, result[match[2]] == nil { result[match[2]] = label }
+        }
+        return result
     }
 
     /// A drive link whose extraction code sits beside it in the post's text ("提取码：ab12", "密码 ab12", "pwd=ab12") and not in

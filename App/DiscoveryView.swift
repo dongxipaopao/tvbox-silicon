@@ -1677,7 +1677,7 @@ struct SourceLabel {
 
 /// A Telegram source's menu entry that folds advertising and promotion posts out of its list (applies the next time the list loads).
 private struct TelegramHidePromoButton: View {
-    @AppStorage(TelegramSource.hidePromoKey) private var hidden = false
+    @AppStorage(TelegramSource.hidePromoKey) private var hidden = true
     var body: some View {
         Button { hidden.toggle() } label: {
             Label(L10n.text(hidden ? "Show Promotional Posts" : "Hide Promotional Posts"), systemImage: hidden ? "eye" : "eye.slash")

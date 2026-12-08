@@ -252,3 +252,19 @@ private let telegramPreview = """
     #expect(free.title == nil)
     #expect(free.description == nil)
 }
+
+@Test func labelledLinkLinesNameTheirEpisodes() {
+    let html = "名称：炼气十万年<br/>夸克：<a href=\"https://pan.quark.cn/s/52ea7f110396\">https://pan.quark.cn/s/52ea7f110396</a><br/>迅雷：<a href=\"https://pan.xunlei.com/s/VOr33X?pwd=kurp#\">https://pan.xunlei.com/s/VOr33X?pwd=kurp#</a><br/>📁 大小：0.7 G"
+    let labels = TelegramSource.lineLabels(in: html)
+    #expect(labels["https://pan.quark.cn/s/52ea7f110396"] == "夸克")
+    #expect(labels["https://pan.xunlei.com/s/VOr33X?pwd=kurp#"] == "迅雷")
+    #expect(labels.count == 2)
+}
+
+@Test func botStartAdsAreHiddenButResourcePostsStay() {
+    func post(_ text: String, video: String? = nil, links: [TelegramSource.Link] = []) -> TelegramSource.Post {
+        TelegramSource.Post(id: 1, title: text, text: text, poster: nil, date: "", video: video, links: links)
+    }
+    #expect(TelegramSource.isPromo(post("TG必备的搜索引擎，快搜kuai帮你发现有趣群组 机器人：@kuai https://t.me/kuai?start=a_2PGM2OR")))
+    #expect(!TelegramSource.isPromo(post("名称：炼气十万年 夸克：https://pan.quark.cn/s/52ea7f110396", links: [.init(name: "夸克", url: "https://pan.quark.cn/s/52ea7f110396")])))
+}
