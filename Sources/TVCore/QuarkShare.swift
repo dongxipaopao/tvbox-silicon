@@ -135,15 +135,17 @@ extension QuarkFiles {
         }
         let size = (item["size"] as? NSNumber)?.intValue ?? Int(file.size)
         guard size > 0, CloudFile.playsOriginal(file.name) else { throw CloudFilesError.unsupportedFormat((file.name as NSString).pathExtension) }
-        // The closure that refreshes the link is not actor-isolated, so the headers are captured, not re-read (T530).
-        let headers = cdnHeaders
-        let source = CloudStreams.Source(url: url, headers: headers, length: size, name: file.name)
-        return CloudStreams.register(source) { [self] in
-            guard let answer = try? await call("/file/download?\(query)", body: ["fids": [file.fid], "fids_token": [file.token], "pwd_id": share.id, "stoken": stoken]),
-                  let item = (answer["data"] as? [[String: Any]])?.first, let address = item["download_url"] as? String,
-                  let fresh = URL(string: address) else { return nil }
-            return CloudStreams.Source(url: fresh, headers: await cdnHeaders, length: size, name: file.name)
-        }
+        let source = CloudStreams.Source(url: url, headers: cdnHeaders, length: size, name: file.name)
+        return CloudStreams.register(source) { [self] in await sharedSource(file, share: share, stoken: stoken, size: size) }
+    }
+
+    /// The share file's link asked for again, for the stream's refreshes. The refresh closure is concurrent, so the
+    /// JSON answer must stay inside the actor and only the Sendable source crosses it (T532).
+    private func sharedSource(_ file: QuarkShare.ShareFile, share: QuarkShare.Address, stoken: String, size: Int) async -> CloudStreams.Source? {
+        guard let answer = try? await call("/file/download?\(query)", body: ["fids": [file.fid], "fids_token": [file.token], "pwd_id": share.id, "stoken": stoken]),
+              let item = (answer["data"] as? [[String: Any]])?.first, let address = item["download_url"] as? String,
+              let fresh = URL(string: address) else { return nil }
+        return CloudStreams.Source(url: fresh, headers: cdnHeaders, length: size, name: file.name)
     }
 
     /// The transfer folder's id, made when the drive has none yet.
