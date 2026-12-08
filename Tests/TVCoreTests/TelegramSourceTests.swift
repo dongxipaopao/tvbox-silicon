@@ -219,3 +219,18 @@ private let telegramPreview = """
     #expect(TelegramSource.withTypedCodes([bare], text: "没有码").first == bare)
     #expect(TelegramSource.withTypedCodes([bare], text: "密码: toolongcode").first == bare)
 }
+
+@Test func aliyunDriveLinksAreNotListedAsEpisodes() throws {
+    let html = """
+    <div class="tgme_widget_message" data-post="RMDJ33/8"><div class="tgme_widget_message_text">某剧 <a href="https://www.alipan.com/s/oLrUvM2P8r1">阿里云盘</a> <a href="https://pan.quark.cn/s/abc123">夸克链接</a></div></div>
+    """
+    let post = try #require(TelegramSource.posts(in: html, channel: "RMDJ33").first)
+    #expect(post.links.map(\.name) == ["夸克链接"])
+}
+
+@Test func subscriptionsWithoutACopyAreCategorisedByAddress() {
+    #expect(SubscriptionCategory.of(address: "https://t.me/RMDJ33", document: nil) == .telegram)
+    #expect(SubscriptionCategory.of(address: "https://example.com/a/0___555.py", document: nil) == .python)
+    #expect(SubscriptionCategory.of(address: "https://example.com/live.m3u", document: nil) == .live)
+    #expect(SubscriptionCategory.of(address: "https://example.com/tang.json", document: nil) == .tvbox)
+}

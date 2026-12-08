@@ -360,7 +360,6 @@ public enum TelegramSource {
         let host = URL(string: address)?.host()?.lowercased() ?? ""
         if host.hasSuffix("baidu.com") { return L10n.text("Baidu Netdisk") }
         if host.hasSuffix("quark.cn") { return L10n.text("Quark") }
-        if host.hasSuffix("alipan.com") || host.hasSuffix("aliyundrive.com") { return L10n.text("Aliyun Drive") }
         return L10n.text("Play")
     }
 
@@ -451,6 +450,8 @@ public enum TelegramSource {
                 if id == postID, !isComment { return nil }
                 return Link(name: name, url: href)
             }
+            // Aliyun Drive shares can't be played here (no reader for them): not listed, so no episode that can only fail.
+            if host.hasSuffix("alipan.com") || host.hasSuffix("aliyundrive.com") { return nil }
             return href.contains("?q=") ? nil : Link(name: name, url: href)
         }
     }

@@ -2484,3 +2484,5 @@
 "Expand" = "展開";
 "Added %lld Telegram channels." = "已新增 %lld 個 Telegram 頻道。";
 "Added %lld Telegram channels; %lld already there." = "已新增 %lld 個 Telegram 頻道，%lld 個已存在。";
+"CatPawOpen" = "貓源";
+"%lld subscriptions" = "%lld 個訂閱";

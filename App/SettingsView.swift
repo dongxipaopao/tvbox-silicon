@@ -244,6 +244,24 @@ extension Store {
     }
 }
 
+extension Store {
+    /// The category a subscription is listed under (T541).
+    func category(of entry: SubscriptionEntry) -> SubscriptionCategory {
+        SubscriptionCategory.of(address: entry.address, document: documents[entry.address])
+    }
+    func subscriptions(in category: SubscriptionCategory) -> [SubscriptionEntry] {
+        subscriptions.filter { self.category(of: $0) == category }
+    }
+    /// The categories that hold at least one subscription, in their fixed order, with how many.
+    var subscriptionCategories: [(category: SubscriptionCategory, count: Int)] {
+        let all = subscriptions
+        return SubscriptionCategory.allCases.compactMap { category in
+            let count = all.filter { self.category(of: $0) == category }.count
+            return count > 0 ? (category, count) : nil
+        }
+    }
+}
+
 /// What Settings › Subscriptions lists besides the subscriptions: LX Music sources and live
 /// plugins. Add Subscription adds most of them too, so each is managed and removed there as well: its row's menu, its page,
 /// or Remove Subscriptions with the subscriptions.
@@ -675,40 +693,12 @@ struct FormSettingsView: View {
             if shows(.subscriptions) {
             Section {
                 if !subscriptionsFolded {
-                ForEach(store.subscriptions) { entry in
-                    let failure = store.subscriptionErrors[entry.address]
-                    FormLink(symbol: failure == nil ? "list.bullet.rectangle.fill" : "exclamationmark.triangle.fill",
-                             tint: failure != nil ? .orange : entry.enabled ? .blue : .gray,
-                             title: entry.title, value: store.subscriptionValue(entry), warning: failure != nil) {
-                        SubscriptionDetailView(entry: entry)
+                // One row per kind (T541); a kind's page lists its subscriptions.
+                ForEach(store.subscriptionCategories, id: \.category) { item in
+                    FormLink(symbol: item.category.symbol, tint: .blue, title: item.category.title,
+                             value: L10n.text("%lld subscriptions", item.count)) {
+                        SubscriptionCategoryPage(category: item.category)
                     }
-                    // Removing one no longer means finding Remove at the bottom of its page (#669): its menu, a long
-                    // press or a right click on the Mac. Not a swipe: these rows wear the app's own fill, which a
-                    // swipe leaves behind as a square slab while the row slides out of its rounded card.
-                    .contextMenu {
-                        // On or off without opening the subscription (#730).
-                        Button {
-                            Task { await store.setSubscription(entry, enabled: !entry.enabled) }
-                        } label: {
-                            Label(L10n.text(entry.enabled ? "Turn Off" : "Turn On"), systemImage: entry.enabled ? "pause.circle" : "play.circle")
-                        }
-                        .disabled(store.importing)
-                        // Into another profile's list; the original stays (one entry, not the whole list).
-                        if Profiles.shared.all.count > 1 {
-                            Menu {
-                                ForEach(Profiles.shared.all.filter { $0.id != store.profile.id }) { other in
-                                    Button(other.title) {
-                                        copyNotice = store.copySubscription(entry, to: other)
-                                            ? L10n.text("Copied to “%@”.", other.title) : L10n.text("Already in “%@”.", other.title)
-                                    }
-                                }
-                            } label: { Label(L10n.text("Copy To"), systemImage: "square.on.square") }
-                        }
-                        // Red, icon too: the form's accent would draw the trash in blue beside a red title.
-                        Button(role: .destructive) { removingSubscription = entry } label: { Label(L10n.text("Remove"), systemImage: "trash") }
-                            .tint(.red)
-                    }
-                    .settingsAnchor(.subscription(entry.address))
                 }
                 }
                 // Next to the subscriptions they come from: hiding a source that stopped working, and showing again
@@ -1998,6 +1988,70 @@ struct SubscriptionDetailView: View {
 
 /// Removing many subscriptions at once: tick them, or take all or the switched-off ones, then remove.
 /// The subscriptions in their order, to drag into another (#1184). When two have the same source, the higher one's is used.
+/// A category's subscriptions (T541): the rows the Subscriptions section used to list, with the same menu.
+struct SubscriptionCategoryPage: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let category: SubscriptionCategory
+    @State private var removing: SubscriptionEntry?
+    @State private var copyNotice: String?
+    var body: some View {
+        let entries = store.subscriptions(in: category)
+        Form { Group {
+            Section {
+                ForEach(entries) { entry in
+                    let failure = store.subscriptionErrors[entry.address]
+                    FormLink(symbol: failure == nil ? "list.bullet.rectangle.fill" : "exclamationmark.triangle.fill",
+                             tint: failure != nil ? .orange : entry.enabled ? .blue : .gray,
+                             title: entry.title, value: store.subscriptionValue(entry), warning: failure != nil) {
+                        SubscriptionDetailView(entry: entry)
+                    }
+                    // Removing one no longer means finding Remove at the bottom of its page (#669): its menu, a long
+                    // press or a right click on the Mac. Not a swipe: these rows wear the app's own fill, which a
+                    // swipe leaves behind as a square slab while the row slides out of its rounded card.
+                    .contextMenu {
+                        // On or off without opening the subscription (#730).
+                        Button {
+                            Task { await store.setSubscription(entry, enabled: !entry.enabled) }
+                        } label: {
+                            Label(L10n.text(entry.enabled ? "Turn Off" : "Turn On"), systemImage: entry.enabled ? "pause.circle" : "play.circle")
+                        }
+                        .disabled(store.importing)
+                        // Into another profile's list; the original stays (one entry, not the whole list).
+                        if Profiles.shared.all.count > 1 {
+                            Menu {
+                                ForEach(Profiles.shared.all.filter { $0.id != store.profile.id }) { other in
+                                    Button(other.title) {
+                                        copyNotice = store.copySubscription(entry, to: other)
+                                            ? L10n.text("Copied to “%@”.", other.title) : L10n.text("Already in “%@”.", other.title)
+                                    }
+                                }
+                            } label: { Label(L10n.text("Copy To"), systemImage: "square.on.square") }
+                        }
+                        // Red, icon too: the form's accent would draw the trash in blue beside a red title.
+                        Button(role: .destructive) { removing = entry } label: { Label(L10n.text("Remove"), systemImage: "trash") }
+                            .tint(.red)
+                    }
+                    
+                }
+            } footer: {
+                if let message = store.importError ?? store.notice { Text(message) }
+            }
+        }.settingsRows() }
+        .settingsForm(category.title)
+        .onChange(of: entries.isEmpty) { _, empty in if empty { dismiss() } }
+        .alert(copyNotice ?? "", isPresented: Binding(get: { copyNotice != nil }, set: { if !$0 { copyNotice = nil } })) {
+            Button(L10n.text("OK"), role: .cancel) {}
+        }
+        .alert(L10n.text("Remove “%@”", removing?.title ?? ""),
+               isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } }),
+               presenting: removing) { entry in
+            Button(L10n.text("Remove"), role: .destructive) { store.removeSubscription(entry) }
+            Button(L10n.text("Cancel"), role: .cancel) {}
+        }
+    }
+}
+
 struct ArrangeSubscriptionsView: View {
     @Environment(Store.self) private var store
     var body: some View {
@@ -2693,29 +2747,9 @@ struct TVSettingsView: View {
     private var subscriptionSection: some View {
         TVSettingsSection(title: L10n.text("Subscriptions"), footer: store.notice, folded: $subscriptionsFolded) {
             if !subscriptionsFolded {
-            ForEach(store.subscriptions) { entry in
-                let failed = store.subscriptionErrors[entry.address] != nil
-                TVSettingsLink(title: entry.title, value: store.subscriptionValue(entry), warning: failed) { TVSubscriptionPage(entry: entry) }
-                    // Long press: on or off, copy into another profile (the original stays), remove.
-                    .contextMenu {
-                        Button {
-                            Task { await store.setSubscription(entry, enabled: !entry.enabled) }
-                        } label: {
-                            Label(L10n.text(entry.enabled ? "Turn Off" : "Turn On"), systemImage: entry.enabled ? "pause.circle" : "play.circle")
-                        }
-                        .disabled(store.importing)
-                        if Profiles.shared.all.count > 1 {
-                            Menu {
-                                ForEach(Profiles.shared.all.filter { $0.id != store.profile.id }) { other in
-                                    Button(other.title) {
-                                        copyNotice = store.copySubscription(entry, to: other)
-                                            ? L10n.text("Copied to “%@”.", other.title) : L10n.text("Already in “%@”.", other.title)
-                                    }
-                                }
-                            } label: { Label(L10n.text("Copy To"), systemImage: "square.on.square") }
-                        }
-                        Button(role: .destructive) { removingSubscription = entry } label: { Label(L10n.text("Remove"), systemImage: "trash") }
-                    }
+            ForEach(store.subscriptionCategories, id: \.category) { item in
+                TVSettingsLink(title: item.category.title, value: L10n.text("%lld subscriptions", item.count),
+                               symbol: item.category.symbol, tint: .blue) { TVSubscriptionCategoryPage(category: item.category) }
             }
             }
             TVSettingsLink(title: L10n.text("Add Subscription"), symbol: "plus.circle.fill", tint: .green) { TVAddSubscriptionPage() }
@@ -3025,6 +3059,53 @@ struct TVSettingsSymbol: View {
 }
 
 /// One subscription: switch it on or off, move it (earlier subscriptions win duplicate sources), or remove it.
+/// A category's subscriptions on Apple TV (T541): the rows the Subscriptions section used to list, with the same menu.
+struct TVSubscriptionCategoryPage: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let category: SubscriptionCategory
+    @State private var removing: SubscriptionEntry?
+    @State private var copyNotice: String?
+    var body: some View {
+        let entries = store.subscriptions(in: category)
+        TVSettingsSubpage(symbol: category.symbol, title: category.title) {
+            TVSettingsSection(footer: store.notice) {
+                ForEach(entries) { entry in
+                    let failed = store.subscriptionErrors[entry.address] != nil
+                    TVSettingsLink(title: entry.title, value: store.subscriptionValue(entry), warning: failed) { TVSubscriptionPage(entry: entry) }
+                        // Long press: on or off, copy into another profile (the original stays), remove.
+                        .contextMenu {
+                            Button {
+                                Task { await store.setSubscription(entry, enabled: !entry.enabled) }
+                            } label: {
+                                Label(L10n.text(entry.enabled ? "Turn Off" : "Turn On"), systemImage: entry.enabled ? "pause.circle" : "play.circle")
+                            }
+                            .disabled(store.importing)
+                            if Profiles.shared.all.count > 1 {
+                                Menu {
+                                    ForEach(Profiles.shared.all.filter { $0.id != store.profile.id }) { other in
+                                        Button(other.title) {
+                                            copyNotice = store.copySubscription(entry, to: other)
+                                                ? L10n.text("Copied to “%@”.", other.title) : L10n.text("Already in “%@”.", other.title)
+                                        }
+                                    }
+                                } label: { Label(L10n.text("Copy To"), systemImage: "square.on.square") }
+                            }
+                            Button(role: .destructive) { removing = entry } label: { Label(L10n.text("Remove"), systemImage: "trash") }
+                        }
+                }
+            }
+        }
+        .onChange(of: entries.isEmpty) { _, empty in if empty { dismiss() } }
+        .alert(copyNotice ?? "", isPresented: Binding(get: { copyNotice != nil }, set: { if !$0 { copyNotice = nil } })) {
+            Button(L10n.text("OK"), role: .cancel) {}
+        }
+        .confirmationDialog(L10n.text("Remove"), isPresented: Binding(get: { removing != nil }, set: { if !$0 { removing = nil } })) {
+            Button(L10n.text("Remove"), role: .destructive) { if let removing { store.removeSubscription(removing) } }
+        }
+    }
+}
+
 struct TVSubscriptionPage: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss

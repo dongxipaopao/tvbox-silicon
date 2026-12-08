@@ -2595,3 +2595,5 @@
 "Expand" = "展開";
 "Added %lld Telegram channels." = "Telegram チャンネルを %lld 件追加しました。";
 "Added %lld Telegram channels; %lld already there." = "Telegram チャンネルを %lld 件追加しました（%lld 件は追加済み）。";
+"CatPawOpen" = "CatPawOpen";
+"%lld subscriptions" = "%lld 件の購読";
