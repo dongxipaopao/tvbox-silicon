@@ -238,11 +238,12 @@ extension BaiduFiles {
         // The Android client's signed share listing answers the original file's own address with nothing saved to
         // the drive: how the pan sources (wogg/mogg) play a Baidu share. The page's sign/timestamp streaming stays
         // as the fallback for when the client API refuses (T566).
+        let sekeyFinal = sekey
         do {
-            let source = try await shareDirectSource(video, shareID: sid, shareUK: uk, sekey: sekey)
+            let source = try await shareDirectSource(video, shareID: sid, shareUK: uk, sekey: sekeyFinal)
             Diagnostics.shared.record(.info, "files", "baidu share: direct link ok, playing the original without saving")
             return CloudStreams.register(source) { [self] in
-                try? await shareDirectSource(video, shareID: sid, shareUK: uk, sekey: sekey)
+                try? await shareDirectSource(video, shareID: sid, shareUK: uk, sekey: sekeyFinal)
             }
         } catch CloudFilesError.signInRequired(let name) { throw CloudFilesError.signInRequired(name) }
         catch {
