@@ -1,0 +1,41 @@
+diff --git a/App/GlassKit.swift b/App/GlassKit.swift
+index 3d586f4d..be9d569e 100644
+--- a/App/GlassKit.swift
++++ b/App/GlassKit.swift
+@@ -1381,19 +1381,24 @@ struct ChannelSkeletonGrid: View {
+ 
+ struct ChipSkeletonRow: View {
+     var body: some View {
+-        HStack(spacing: 8) {
+-            ForEach([64, 88, 72, 100, 76, 84], id: \.self) { width in
+-                SkeletonBlock(cornerRadius: 18).frame(width: CGFloat(width), height: 36)
++        // The chips live in an overlay: their fixed widths sum wider than a phone (524pt), and a `frame(maxWidth: .infinity)`
++        // around them grew to that sum instead of the offered width, so the loading VStack, its banner and the poster
++        // skeleton were all laid out wider than the screen and cut off at both sides (user 12-07 00:14 T463, again 12-08
++        // 18:33). An overlay never changes the size of what it sits on: the row is as wide as the page, lead from the left,
++        // and the overflow is clipped like the real scrolling category bar.
++        Color.clear
++            .frame(maxWidth: .infinity)
++            .frame(height: 44)
++            .overlay(alignment: .leading) {
++                HStack(spacing: 8) {
++                    ForEach([64, 88, 72, 100, 76, 84], id: \.self) { width in
++                        SkeletonBlock(cornerRadius: 18).frame(width: CGFloat(width), height: 36)
++                    }
++                }
++                .fixedSize()
+             }
+-            Spacer(minLength: 0)
+-        }
+-        .padding(.vertical, 4)
+-        // The fixed chip widths sum wider than a phone (524pt): unconstrained they stretch the loading VStack past the
+-        // screen and shift the banner and poster skeleton with it (user 12-07 00:14, T463). Stay at the offered width,
+-        // lead from the left, and clip the overflow like the real scrolling category bar.
+-        .frame(maxWidth: .infinity, alignment: .leading)
+-        .clipped()
+-        .accessibilityHidden(true)
++            .clipped()
++            .accessibilityHidden(true)
+     }
+ }
+ 
