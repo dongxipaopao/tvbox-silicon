@@ -387,8 +387,8 @@ final class RemuxSession: @unchecked Sendable {
         let summary = plan.tracks.map { "\($0.stream.codec)\($0.mode == .copy ? "" : ">\($0.mode)")\($0.toneMap ? "(sdr)" : "")" }.joined(separator: ",")
         // The Dolby Vision choices, for green-picture reports (#T506): the source's profile and compatibility, the
         // plan's serving mode (drop, hvc1, dvh1, profile81) and whether this device takes Dolby Vision at all.
-        let video = plan.tracks[0]
-        let dv = video.stream.doviProfile > 0 ? " dv=\(video.stream.doviProfile).\(video.stream.doviCompatibility)>\(video.dolbyVision) devdv=\(device.dolbyVision)" : ""
+        let videoTrack = plan.tracks[0]
+        let dv = videoTrack.stream.doviProfile > 0 ? " dv=\(videoTrack.stream.doviProfile).\(videoTrack.stream.doviCompatibility)>\(videoTrack.dolbyVision) devdv=\(device.dolbyVision)" : ""
         Diagnostics.shared.record(.info, "remux", "open format=\(format) tracks=\(summary) segments=\(plan.segments) keyframes=\(keyframes.count) size=\(source.length) transfer=\(plan.tracks[0].stream.colorTransfer) hdr=\(device.hdr)\(dv) ms=\(Int(Date().timeIntervalSince(began) * 1000))")
     }
 
