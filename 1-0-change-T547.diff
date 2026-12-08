@@ -1,0 +1,63 @@
+diff --git a/App/PlaybackView.swift b/App/PlaybackView.swift
+index 184798a9..c5049844 100644
+--- a/App/PlaybackView.swift
++++ b/App/PlaybackView.swift
+@@ -1103,6 +1103,8 @@ import IOKit.pwr_mgt
+     private func open(_ channel: Channel) {
+         savedDownload = channel.url.scheme == DownloadLibrary.scheme
+         stop(); error = nil; errorSymbol = "play.slash.fill"; loading = true; showsPicture = false; openedAt = .now; qualities = []; quality = nil; switchNotice = nil
++        // The previous stream's cache bar must not show for this one (a source that isn't read through the cache has none).
++        StreamCacheProgress.active = nil
+         let live = false
+         begin(channel, live: live)
+         isLive = live
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index a5342a6e..945664b6 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -228,7 +228,7 @@ struct PlaybackView: View {
+         #endif
+         #if os(tvOS)
+         // The cache bar (T493): the screen's bottom edge, with the transport bar.
+-        .overlay(alignment: .bottom) { if transportBar.visible { StreamCacheBar() } }
++        .overlay(alignment: .bottom) { if transportBar.visible { StreamCacheBar().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom).ignoresSafeArea(.all) } }
+         #endif
+         #if !os(macOS)
+         // The few seconds after playback starts: the picture's size, range, codec, bitrate and sound at the top left.
+@@ -3202,10 +3202,10 @@ struct StreamCacheBar: View {
+                             Rectangle().fill(Color(red: 0.35, green: 0.78, blue: 1)).frame(width: geometry.size.width * fraction)
+                         }
+                     }
+-                    .frame(height: 8)
++                    .frame(height: 3)
+                 }
+             }
+-            .ignoresSafeArea(edges: [.bottom, .horizontal])
++            .ignoresSafeArea(.all)
+             .allowsHitTesting(false)
+         }
+     }
+diff --git a/Sources/TVCore/CloudStreams.swift b/Sources/TVCore/CloudStreams.swift
+index 16f4a477..3cd89349 100644
+--- a/Sources/TVCore/CloudStreams.swift
++++ b/Sources/TVCore/CloudStreams.swift
+@@ -269,6 +269,7 @@ actor CloudByteStream {
+     private var diskOnly = Set<Int>()
+     /// The chunk up to which everything from the player's place on is in memory or on disk.
+     private var frontier = 0
++    private var loggedBarPercent = -1
+     nonisolated let cacheProgress = StreamCacheProgress()
+     private var inflight: [Int: Task<Data, Error>] = [:]
+     /// Once the player has read the file's index (`setDuration`), a chunk's bytes go to it as they arrive instead of
+@@ -532,6 +533,11 @@ actor CloudByteStream {
+         if frontier < index { frontier = index }
+         while frontier < chunks, cache[frontier] != nil || disk.has(frontier) { frontier += 1 }
+         cacheProgress.set(aheadEnd: min(source.length, frontier * Self.chunkSize), disk: disk.bytes, limit: disk.limit, length: source.length)
++        let percent = source.length > 0 ? min(100, frontier * Self.chunkSize * 100 / source.length) / 10 * 10 : 0
++        if percent != loggedBarPercent {
++            loggedBarPercent = percent
++            Diagnostics.shared.record(.info, "cloud.stream", "cache bar \(percent)% frontier=\(frontier)/\(chunks) chunks disk=\(disk.bytes >> 20) MB length=\(source.length >> 20) MB from=\(index)")
++        }
+     }
+ 
+     /// Connections reading at once: more in a burst.
