@@ -1,0 +1,53 @@
+diff --git a/App/DiscoveryView.swift b/App/DiscoveryView.swift
+index 875f250c..93b0d3f1 100644
+--- a/App/DiscoveryView.swift
++++ b/App/DiscoveryView.swift
+@@ -839,6 +839,7 @@ struct RecommendationsView: View {
+     @State private var choosingSource = false
+     /// What clearing the Quark transfer folder (from a Telegram source's menu) answered, shown once.
+     @State private var quarkClearResult: String?
++    @State private var confirmsQuarkClear = false
+     /// A source's page opened from its long-press menu, outside a stack that takes `openRoute`.
+     @State private var openedSource: Route?
+     #if os(tvOS)
+@@ -1118,6 +1119,22 @@ struct RecommendationsView: View {
+             if rails { phoneRails } else { grid }
+             #endif
+         }
++        .confirmationDialog(L10n.text("Clear “%@” Folder", QuarkShare.transferFolderName), isPresented: $confirmsQuarkClear, titleVisibility: .visible) {
++            Button(L10n.text("Delete All Files"), role: .destructive) {
++                Task {
++                    do {
++                        let count = try await QuarkShare.clearTransfers()
++                        quarkClearResult = count == 0 ? L10n.text("Nothing to clear: no saved videos in the “%@” folder.", QuarkShare.transferFolderName)
++                                                      : L10n.text("Cleared %lld items from the “%@” folder of your Quark drive.", count, QuarkShare.transferFolderName)
++                    } catch {
++                        quarkClearResult = error.localizedDescription
++                    }
++                }
++            }
++            Button(L10n.text("Cancel"), role: .cancel) {}
++        } message: {
++            Text(L10n.text("Every file in the “%@” folder of your Quark drive will be deleted. Other folders are not touched.", QuarkShare.transferFolderName))
++        }
+         .alert(L10n.text("Quark Transfer Folder"), isPresented: Binding(get: { quarkClearResult != nil }, set: { if !$0 { quarkClearResult = nil } })) {
+             Button(L10n.text("OK"), role: .cancel) {}
+         } message: { Text(quarkClearResult ?? "") }
+@@ -1290,15 +1307,8 @@ struct RecommendationsView: View {
+         if candidate.isTelegram {
+             TelegramHidePromoButton()
+             Button(role: .destructive) {
+-                Task {
+-                    do {
+-                        let count = try await QuarkShare.clearTransfers()
+-                        quarkClearResult = count == 0 ? L10n.text("Nothing to clear: no saved videos in the “%@” folder.", QuarkShare.transferFolderName)
+-                                                      : L10n.text("Cleared %lld items from the “%@” folder of your Quark drive.", count, QuarkShare.transferFolderName)
+-                    } catch {
+-                        quarkClearResult = error.localizedDescription
+-                    }
+-                }
++                // Always confirm first: this deletes every file in the transfer folder.
++                confirmsQuarkClear = true
+             } label: { Label(L10n.text("Clear Quark Transfers"), systemImage: "trash") }
+         }
+         Button {
