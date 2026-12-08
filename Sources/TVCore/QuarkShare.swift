@@ -96,8 +96,15 @@ public enum QuarkShare {
             Diagnostics.shared.record(.info, "files", "quark share: level 1 preview link ok")
             return url
         }
-        Diagnostics.shared.record(.info, "files", "quark share: level 1 preview not offered (format or no link), trying the account's direct link")
-        // The preview wasn't offered: the signed-in account asks the share for its download link (still no save).
+        Diagnostics.shared.record(.info, "files", "quark share: level 1 preview not offered (format or no link), trying the share's transcoded preview")
+        // The original preview wasn't offered: the share's own transcoded preview (about 810p HLS) also plays with
+        // no sign-in and nothing saved to a drive, so try it before involving an account.
+        if let url = await drive.playSharePreview(file, share: share, stoken: stoken) {
+            Diagnostics.shared.record(.info, "files", "quark share: level 1.5 transcoded preview ok (about 810p)")
+            return url
+        }
+        Diagnostics.shared.record(.info, "files", "quark share: no transcoded preview, trying the account's direct link")
+        // No no-save preview at all: the signed-in account asks the share for its download link (still no save).
         let account = QuarkFiles.quark
         do { return try await account.playShared(file, share: share, stoken: stoken) }
         catch CloudFilesError.signInRequired(let name) { throw CloudFilesError.signInRequired(name) }
@@ -164,6 +171,24 @@ extension QuarkFiles {
             if items.isEmpty || files.count >= total { break }
         }
         return files
+    }
+
+    /// The share's own transcoded preview (about 810p HLS), which plays with no sign-in and nothing saved to a
+    /// drive. nil when the share offers no transcoded preview for the file.
+    func playSharePreview(_ file: QuarkShare.ShareFile, share: QuarkShare.Address, stoken: String) async -> URL? {
+        var parts = URLComponents(string: "https://drive.quark.cn/1/clouddrive/share/sharepage/video_preview")!
+        parts.queryItems = [("pwd_id", share.id), ("stoken", stoken), ("fid", file.fid), ("fid_token", file.token), ("pr", "ucpro"), ("fr", "pc")]
+            .map { URLQueryItem(name: $0.0, value: $0.1) }
+        guard let url = parts.url else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("https://pan.quark.cn/", forHTTPHeaderField: "Referer")
+        request.timeoutInterval = 20
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], (answer["code"] as? Int) == 0,
+              let info = (answer["data"] as? [String: Any])?["play_info"] as? [String: Any],
+              let link = info["url"] as? String, !link.isEmpty, let playlist = URL(string: link) else { return nil }
+        return CloudStreams.registerPlaylist(playlist, headers: ["User-Agent": Self.userAgent])
     }
 
     /// The share's preview link for the original file. It needs no account and nothing lands in any drive; the CDN
