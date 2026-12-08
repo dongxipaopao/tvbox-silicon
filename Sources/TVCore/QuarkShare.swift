@@ -6,6 +6,9 @@ import Foundation
 public enum QuarkShare {
     public static let transferFolderName = "XiPlayer转存"
     static let host = "pan.quark.cn"
+    static let ucHost = "drive.uc.cn"
+    /// The addresses UC Drive shares are posted under.
+    static let ucHosts: Set<String> = ["drive.uc.cn", "fast.uc.cn"]
 
     /// What a share address names: its id and the pass code when the link carries one.
     struct Address: Equatable {
@@ -13,21 +16,24 @@ public enum QuarkShare {
         let passcode: String
         /// The single file picked from the share, when the address names one.
         var fid: String?
+        /// A UC Drive share (`drive.uc.cn/s/…`), saved and played through the UC account.
+        var uc = false
     }
 
     /// `https://pan.quark.cn/s/<id>` (optionally `?pwd=…`, `#/list/share`, or our own `fid=` for one file).
     static func address(_ text: String) -> Address? {
-        guard let components = URLComponents(string: text), components.host?.lowercased() == host else { return nil }
+        guard let components = URLComponents(string: text), let linkHost = components.host?.lowercased(),
+              linkHost == host || ucHosts.contains(linkHost) else { return nil }
         let parts = components.path.split(separator: "/").map(String.init)
         guard parts.count >= 2, parts[0] == "s", !parts[1].isEmpty, parts[1].allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
         let items = components.queryItems ?? []
-        return Address(id: parts[1], passcode: items.first { $0.name == "pwd" }?.value ?? "", fid: items.first { $0.name == "fid" }?.value)
+        return Address(id: parts[1], passcode: items.first { $0.name == "pwd" }?.value ?? "", fid: items.first { $0.name == "fid" }?.value, uc: linkHost != host)
     }
 
     /// The address of one video inside a share: the share's own address plus the file.
     static func fileAddress(_ share: Address, fid: String) -> String {
         var components = URLComponents()
-        components.scheme = "https"; components.host = host; components.path = "/s/" + share.id
+        components.scheme = "https"; components.host = share.uc ? ucHost : host; components.path = "/s/" + share.id
         var items = [URLQueryItem(name: "fid", value: fid)]
         if !share.passcode.isEmpty { items.append(URLQueryItem(name: "pwd", value: share.passcode)) }
         components.queryItems = items
@@ -43,7 +49,8 @@ public enum QuarkShare {
     }
 
     /// Every video in a share (one level of folders deep), in natural name order, capped so a huge share stays a list.
-    static func videos(of share: Address, drive: QuarkFiles = .quark, limit: Int = 200) async throws -> [ShareFile] {
+    static func videos(of share: Address, drive: QuarkFiles? = nil, limit: Int = 200) async throws -> [ShareFile] {
+        let drive = drive ?? (share.uc ? QuarkFiles.uc : QuarkFiles.quark)
         let stoken = try await drive.shareToken(share)
         var found: [ShareFile] = []
         var folders: [String] = ["0"]
@@ -61,8 +68,9 @@ public enum QuarkShare {
     }
 
     /// Saves one video of a share into the transfer folder and gives the local address that plays it.
-    static func play(_ text: String, drive: QuarkFiles = .quark) async throws -> URL {
+    static func play(_ text: String, drive: QuarkFiles? = nil) async throws -> URL {
         guard let share = address(text) else { throw TVError.invalidURL }
+        let drive = drive ?? (share.uc ? QuarkFiles.uc : QuarkFiles.quark)
         let stoken = try await drive.shareToken(share)
         var target: ShareFile?
         var folders: [String] = ["0"]
@@ -91,7 +99,7 @@ extension QuarkShare {
 
 extension QuarkFiles {
     func shareToken(_ share: QuarkShare.Address) async throws -> String {
-        let answer = try await call("/share/sharepage/token?pr=ucpro&fr=pc&uc_param_str=", body: ["pwd_id": share.id, "passcode": share.passcode])
+        let answer = try await call("/share/sharepage/token?\(query)", body: ["pwd_id": share.id, "passcode": share.passcode])
         guard let token = (answer["data"] as? [String: Any])?["stoken"] as? String, !token.isEmpty else {
             throw TVError.unsupported(L10n.text("This Quark share is no longer available."))
         }
@@ -102,7 +110,7 @@ extension QuarkFiles {
         let token = stoken.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? stoken
         var files: [QuarkShare.ShareFile] = []
         for page in 1...20 {
-            let answer = try await call("/share/sharepage/detail?pr=ucpro&fr=pc&uc_param_str=&pwd_id=\(share.id)&stoken=\(token)&pdir_fid=\(folder)&force=0&_page=\(page)&_size=100&_fetch_banner=0&_fetch_share=0&_fetch_total=1&_sort=file_type:asc,file_name:asc")
+            let answer = try await call("/share/sharepage/detail?\(query)&pwd_id=\(share.id)&stoken=\(token)&pdir_fid=\(folder)&force=0&_page=\(page)&_size=100&_fetch_banner=0&_fetch_share=0&_fetch_total=1&_sort=file_type:asc,file_name:asc")
             let items = ((answer["data"] as? [String: Any])?["list"] as? [[String: Any]]) ?? []
             files += items.compactMap { item in
                 guard let fid = item["fid"] as? String, let name = item["file_name"] as? String else { return nil }
@@ -118,7 +126,7 @@ extension QuarkFiles {
     /// The transfer folder's id, made when the drive has none yet.
     func transferFolder() async throws -> String {
         if let folder = try await list("0").first(where: { $0.isFolder && $0.name == QuarkShare.transferFolderName }) { return folder.id }
-        let answer = try await call("/file?pr=ucpro&fr=pc&uc_param_str=", body: ["pdir_fid": "0", "file_name": QuarkShare.transferFolderName, "dir_path": "", "dir_init_lock": false])
+        let answer = try await call("/file?\(query)", body: ["pdir_fid": "0", "file_name": QuarkShare.transferFolderName, "dir_path": "", "dir_init_lock": false])
         guard let fid = (answer["data"] as? [String: Any])?["fid"] as? String, !fid.isEmpty else {
             throw TVError.unsupported(L10n.text("Quark couldn't make the transfer folder."))
         }
@@ -129,14 +137,14 @@ extension QuarkFiles {
     func save(_ file: QuarkShare.ShareFile, share: QuarkShare.Address, stoken: String) async throws -> String {
         let folder = try await transferFolder()
         if let existing = try await list(folder).first(where: { !$0.isFolder && $0.name == file.name && ($0.size == file.size || file.size == 0) }) { return existing.id }
-        let answer = try await call("/share/sharepage/save?pr=ucpro&fr=pc&uc_param_str=", body: [
+        let answer = try await call("/share/sharepage/save?\(query)", body: [
             "fid_list": [file.fid], "fid_token_list": [file.token], "to_pdir_fid": folder,
             "pwd_id": share.id, "stoken": stoken, "pdir_fid": "0", "scene": "link"])
         guard let task = (answer["data"] as? [String: Any])?["task_id"] as? String, !task.isEmpty else {
             throw TVError.unsupported(L10n.text("Quark didn't start saving this video."))
         }
         for attempt in 0..<40 {
-            let state = try await call("/task?pr=ucpro&fr=pc&uc_param_str=&task_id=\(task)&retry_index=\(attempt)")
+            let state = try await call("/task?\(query)&task_id=\(task)&retry_index=\(attempt)")
             let data = state["data"] as? [String: Any]
             switch (data?["status"] as? NSNumber)?.intValue ?? 0 {
             case 2:
@@ -157,7 +165,7 @@ extension QuarkFiles {
         guard let folder = try await list("0").first(where: { $0.isFolder && $0.name == QuarkShare.transferFolderName }) else { return 0 }
         let items = try await list(folder.id)
         guard !items.isEmpty else { return 0 }
-        _ = try await call("/file/delete?pr=ucpro&fr=pc&uc_param_str=", body: ["action_type": 2, "filelist": items.map(\.id), "exclude_fids": [String]()])
+        _ = try await call("/file/delete?\(query)", body: ["action_type": 2, "filelist": items.map(\.id), "exclude_fids": [String]()])
         return items.count
     }
 }

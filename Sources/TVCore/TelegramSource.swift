@@ -141,13 +141,16 @@ public enum TelegramSource {
             let url = try await QuarkShare.play(address)
             return ["parse": .number(0), "url": .string(url.absoluteString), "header": .object([:])]
         } catch CloudFilesError.signInRequired(_) {
+            if QuarkShare.address(address)?.uc == true {
+                throw TVError.unsupported(L10n.text("Sign in to UC Drive under Cloud Drive Accounts first, then play this line again: playing a share saves the video to your own UC drive."))
+            }
             throw TVError.unsupported(L10n.text("Sign in to Quark under Cloud Drive Accounts first: playing a share saves the video to your own Quark drive."))
         }
     }
 
     /// A Quark share link in a post's episodes becomes one episode per video in the share, so each plays on its own.
     static func expandQuarkShares(_ fields: [String: JSONValue]) async -> [String: JSONValue] {
-        guard let list = fields["vod_play_url"]?.string, list.contains("pan.quark.cn") else { return fields }
+        guard let list = fields["vod_play_url"]?.string, (list.contains("pan.quark.cn") || list.contains("uc.cn")) else { return fields }
         var result: [String] = []
         var expanded = false
         for entry in list.split(separator: "#", omittingEmptySubsequences: true) {

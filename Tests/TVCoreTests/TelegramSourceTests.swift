@@ -136,3 +136,12 @@ private let telegramPreview = """
     #expect(TelegramSource.candidates("s/ucquark", host: "mirror.example", proxies: ["https://tg.example"]).map(\.absoluteString) == ["https://mirror.example/s/ucquark"])
     #expect(TelegramSource.proxies("https://a.example/\nhttp://bad.example, https://b.example") == ["https://a.example", "https://b.example"])
 }
+
+@Test func ucDriveSharesAreRecognisedAlongsideQuarks() throws {
+    let uc = try #require(QuarkShare.address("https://drive.uc.cn/s/abc123?pwd=ab12"))
+    #expect(uc.uc && uc.id == "abc123" && uc.passcode == "ab12")
+    #expect(try #require(QuarkShare.address("https://fast.uc.cn/s/abc123")).uc)
+    #expect(try #require(QuarkShare.address("https://pan.quark.cn/s/abc123")).uc == false)
+    #expect(QuarkShare.fileAddress(uc, fid: "f1") == "https://drive.uc.cn/s/abc123?fid=f1&pwd=ab12")
+    #expect(QuarkShare.address("https://uc.cn.evil.example/s/abc123") == nil)
+}

@@ -2505,3 +2505,5 @@
 "Baidu Netdisk didn't return this share's files." = "百度网盘没有返回这个分享的文件。";
 "Baidu couldn't save this share to your drive: %@" = "百度网盘无法把这个分享转存到你的网盘：%@";
 "try again later" = "请稍后再试";
+
+"Sign in to UC Drive under Cloud Drive Accounts first, then play this line again: playing a share saves the video to your own UC drive." = "无法播放：请先在「网盘账号」中登录UC网盘，再播放这条线路。播放分享会把视频转存到你自己的UC网盘。";
