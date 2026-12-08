@@ -1,0 +1,68 @@
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index fc1118d9..dec2101c 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2512,3 +2512,4 @@
+ "A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours.";
+ "This episode has no playable link in the post." = "This episode has no playable link in the post.";
+ "Quark returned no usable video address for this file. Try again, or play another line." = "Quark returned no usable video address for this file. Try again, or play another line.";
++"Xunlei Drive shares can't be played yet. Play another line." = "Xunlei Drive shares can't be played yet. Play another line.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index fefd8d9b..a6bf97e7 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2600,3 +2600,4 @@
+ "A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "Quark 共有は共有から直接再生します。直接再生できないときだけ、動画が Quark ドライブの「%@」フォルダに保存され、24時間後に自動で削除されます。";
+ "This episode has no playable link in the post." = "この話には投稿内に再生できるリンクがありません。";
+ "Quark returned no usable video address for this file. Try again, or play another line." = "Quarkからこのファイルの再生用アドレスが返りませんでした。もう一度試すか、別の再生ルートを選んでください。";
++"Xunlei Drive shares can't be played yet. Play another line." = "Xunlei（迅雷）クラウドの共有はまだ再生できません。別のルートを選んでください。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index e211be97..df40c2e7 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2522,3 +2522,4 @@
+ "A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "播放夸克分享会直接从分享播放；只有直接播放失败时，才会把视频转存到你夸克网盘的“%@”文件夹，并在24小时后自动删除。";
+ "This episode has no playable link in the post." = "这一集在帖子里没有可播放的链接。";
+ "Quark returned no usable video address for this file. Try again, or play another line." = "夸克没有返回这个文件可用的视频地址。请重试，或换一条线路。";
++"Xunlei Drive shares can't be played yet. Play another line." = "迅雷网盘分享暂不支持播放，请换一条线路。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index abca8326..610cb415 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2489,3 +2489,4 @@
+ "A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours." = "播放夸克分享會直接從分享播放；只有直接播放失敗時，才會把影片轉存到你夸克網盤的「%@」資料夾，並在24小時後自動刪除。";
+ "This episode has no playable link in the post." = "這一集在貼文裡沒有可播放的連結。";
+ "Quark returned no usable video address for this file. Try again, or play another line." = "夸克沒有回傳這個檔案可用的影片位址。請重試，或換一條線路。";
++"Xunlei Drive shares can't be played yet. Play another line." = "迅雷雲端硬碟分享暫不支援播放，請換一條線路。";
+diff --git a/Sources/TVCore/TelegramSource.swift b/Sources/TVCore/TelegramSource.swift
+index de3b8e64..f37a11b5 100644
+--- a/Sources/TVCore/TelegramSource.swift
++++ b/Sources/TVCore/TelegramSource.swift
+@@ -147,6 +147,10 @@ public enum TelegramSource {
+             Diagnostics.shared.record(.info, "telegram", "line has no playable address: \(trimmed.prefix(80))")
+             throw TVError.unsupported(L10n.text("This episode has no playable link in the post."))
+         }
++        // Xunlei Drive shares stay listed but have no reader here (only Xunlei sign-in exists): say so, instead of the web-sniff error (T557).
++        if let host = URL(string: trimmed)?.host()?.lowercased(), host.hasSuffix("xunlei.com") {
++            throw TVError.unsupported(L10n.text("Xunlei Drive shares can't be played yet. Play another line."))
++        }
+         if QuarkShare.address(address) != nil { return try await playQuark(address) }
+         if let url = URL(string: address), let link = BaiduShareLink(url: url) { return try await playBaidu(link) }
+         let header: JSONValue = .object(["Referer": .string("https://\(host)/"), "User-Agent": .string(HTTPClient.userAgent)])
+@@ -377,6 +381,7 @@ public enum TelegramSource {
+         let host = URL(string: address)?.host()?.lowercased() ?? ""
+         if host.hasSuffix("baidu.com") { return L10n.text("Baidu Netdisk") }
+         if host.hasSuffix("quark.cn") { return L10n.text("Quark") }
++        if host.hasSuffix("xunlei.com") { return L10n.text("Xunlei") }
+         return L10n.text("Play")
+     }
+ 
+@@ -507,8 +512,6 @@ public enum TelegramSource {
+             }
+             // Aliyun Drive shares can't be played here (no reader for them): not listed, so no episode that can only fail.
+             if host.hasSuffix("alipan.com") || host.hasSuffix("aliyundrive.com") { return nil }
+-            // Xunlei Drive shares (pan.xunlei.com) have no reader either: they only ended as a "Play" line that fails (T554).
+-            if host.hasSuffix("xunlei.com") { return nil }
+             // Guangya Drive shares (guangyapan.com) have no reader either (T556).
+             if host.hasSuffix("guangyapan.com") { return nil }
+             return href.contains("?q=") ? nil : Link(name: name, url: href)
