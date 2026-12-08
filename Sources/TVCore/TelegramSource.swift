@@ -156,7 +156,7 @@ public enum TelegramSource {
         }
     }
 
-    /// A Quark share link plays by saving its video to the viewer's own Quark drive and playing that copy.
+    /// A Quark share link plays from the share's own preview link: no sign-in needed, nothing saved to a drive.
     private static func playQuark(_ address: String) async throws -> [String: JSONValue] {
         do {
             let url = try await QuarkShare.play(address)
@@ -165,7 +165,7 @@ public enum TelegramSource {
             if QuarkShare.address(address)?.uc == true {
                 throw TVError.unsupported(L10n.text("Sign in to UC Drive under Cloud Drive Accounts first, then play this line again."))
             }
-            throw TVError.unsupported(L10n.text("Sign in to Quark under Cloud Drive Accounts first: playing a share saves the video to your own Quark drive."))
+            throw TVError.unsupported(L10n.text("Quark didn't offer this share for playing without an account. Sign in to Quark under Cloud Drive Accounts, then play this line again."))
         }
     }
 

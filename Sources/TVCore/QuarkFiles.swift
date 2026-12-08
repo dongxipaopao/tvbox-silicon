@@ -7,17 +7,21 @@ actor QuarkFiles {
     enum Service { case quark, uc }
     static let quark = QuarkFiles(.quark)
     static let uc = QuarkFiles(.uc)
+    /// Quark with no sign-in: reads a public share and its preview link, which need no account.
+    static let quarkGuest = QuarkFiles(.quark, guest: true)
     static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
 
     let service: Service
+    let guest: Bool
     private let session: URLSession
     private let account: @Sendable () -> String
     /// The saved cookie the jar was built from; signing in again starts a new jar.
     private var signedIn = ""
     private var jar = CookieJar()
 
-    init(_ service: Service, session: URLSession? = nil, account: (@Sendable () -> String)? = nil) {
+    init(_ service: Service, guest: Bool = false, session: URLSession? = nil, account: (@Sendable () -> String)? = nil) {
         self.service = service
+        self.guest = guest
         self.session = session ?? {
             let configuration = URLSessionConfiguration.ephemeral
             configuration.httpShouldSetCookies = false
@@ -114,11 +118,13 @@ actor QuarkFiles {
     var cdnHeaders: [String: String] { ["Cookie": jar.header, "User-Agent": Self.userAgent, "Referer": referer] }
 
     func call(_ path: String, body: [String: Any]? = nil) async throws -> [String: Any] {
-        let saved = account().trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !saved.isEmpty else { throw CloudFilesError.signInRequired(name) }
-        if saved != signedIn { signedIn = saved; jar = CookieJar(saved) }
+        let saved = guest ? "" : account().trimmingCharacters(in: .whitespacesAndNewlines)
+        if !guest {
+            guard !saved.isEmpty else { throw CloudFilesError.signInRequired(name) }
+            if saved != signedIn { signedIn = saved; jar = CookieJar(saved) }
+        }
         var request = URLRequest(url: URL(string: api + path)!)
-        request.setValue(jar.header, forHTTPHeaderField: "Cookie")
+        if !jar.header.isEmpty { request.setValue(jar.header, forHTTPHeaderField: "Cookie") }
         request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue(referer, forHTTPHeaderField: "Referer")
         if let body {

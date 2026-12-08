@@ -2526,7 +2526,7 @@
 "Quark didn't start saving this video." = "Quark がこの動画の保存を始めませんでした。";
 "Quark couldn't save this video to your drive (is there space left?)." = "Quark がこの動画をドライブに保存できませんでした（空き容量はありますか？）。";
 "Quark took too long to save this video." = "Quark のこの動画の保存に時間がかかりすぎました。";
-"Sign in to Quark under Cloud Drive Accounts first: playing a share saves the video to your own Quark drive." = "先に「クラウドドライブのアカウント」で Quark にサインインしてください。共有の再生は動画を自分の Quark ドライブに保存します。";
+"Quark didn't offer this share for playing without an account. Sign in to Quark under Cloud Drive Accounts, then play this line again." = "Quark はこの共有を未サインインで再生できませんでした。「クラウドドライブのアカウント」で Quark にサインインしてから、もう一度再生してください。";
 "Playing a Quark share saves the video into the “%@” folder of your Quark drive. Clear it from this source's menu." = "Quark 共有を再生すると、動画が Quark ドライブの「%@」フォルダに保存されます。このソースのメニューから消せます。";
 "Scan the code with a phone or computer on the same Wi-Fi, then paste the subscription or live-list address." = "同じ Wi-Fi のスマートフォンまたはパソコンでコードを読み取り、購読またはライブリストのアドレスを貼り付けてください。";
 "Address code" = "アドレスのコード";

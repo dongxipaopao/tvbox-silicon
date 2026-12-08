@@ -313,6 +313,8 @@ import IOKit.pwr_mgt
     static let lineWait: Duration = .seconds(10)
     /// A single line that isn't ready by now gives way to another source: long enough for a slow network.
     static let sourceWait: Duration = .seconds(25)
+    /// How long a line may stay silent (no bytes received at all) before the next line is tried.
+    static let silentWait: Duration = .seconds(12)
     /// The sound tracks of a file that groups none of them (`UngroupedAudio`), for the player's Audio choice, and the
     /// one playing. Empty when AVFoundation offers the choice itself, or there is none.
     private(set) var audioChoices: [UngroupedAudio.Choice] = []
@@ -1113,8 +1115,15 @@ import IOKit.pwr_mgt
         if lines.count > 1 || onSourceExhausted != nil {
             let wait = lines.count > 1 ? Self.lineWait : Self.sourceWait
             lineWatch = Task { [weak self] in
-                try? await Task.sleep(for: wait)
+                // A source that never sends a byte (the host doesn't answer) gives way after `silentWait`; one that has
+                // started sending gets the full wait.
+                let first = min(wait, Self.silentWait)
+                try? await Task.sleep(for: first)
                 guard let self, !Task.isCancelled, self.generation == activeGeneration, self.lineReadyAt == nil, self.error == nil else { return }
+                if first < wait, self.transfer.received > 0 {
+                    try? await Task.sleep(for: wait - first)
+                    guard !Task.isCancelled, self.generation == activeGeneration, self.lineReadyAt == nil, self.error == nil else { return }
+                }
                 _ = self.tryNextLine(after: nil)
             }
         }

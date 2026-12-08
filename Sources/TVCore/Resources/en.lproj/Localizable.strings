@@ -2414,7 +2414,7 @@
 "Quark didn't start saving this video." = "Quark didn't start saving this video.";
 "Quark couldn't save this video to your drive (is there space left?)." = "Quark couldn't save this video to your drive (is there space left?).";
 "Quark took too long to save this video." = "Quark took too long to save this video.";
-"Sign in to Quark under Cloud Drive Accounts first: playing a share saves the video to your own Quark drive." = "Sign in to Quark under Cloud Drive Accounts first: playing a share saves the video to your own Quark drive.";
+"Quark didn't offer this share for playing without an account. Sign in to Quark under Cloud Drive Accounts, then play this line again." = "Quark didn't offer this share for playing without an account. Sign in to Quark under Cloud Drive Accounts, then play this line again.";
 "Playing a Quark share saves the video into the “%@” folder of your Quark drive. Clear it from this source's menu." = "Playing a Quark share saves the video into the “%@” folder of your Quark drive. Clear it from this source's menu.";
 "Scan the code with a phone or computer on the same Wi-Fi, then paste the subscription or live-list address." = "Scan the code with a phone or computer on the same Wi-Fi, then paste the subscription or live-list address.";
 "Address code" = "Address code";

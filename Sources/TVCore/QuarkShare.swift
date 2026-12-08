@@ -50,7 +50,7 @@ public enum QuarkShare {
 
     /// Every video in a share (one level of folders deep), in natural name order, capped so a huge share stays a list.
     static func videos(of share: Address, drive: QuarkFiles? = nil, limit: Int = 200) async throws -> [ShareFile] {
-        let drive = drive ?? (share.uc ? QuarkFiles.uc : QuarkFiles.quark)
+        let drive = drive ?? (share.uc ? QuarkFiles.uc : QuarkFiles.quarkGuest)
         let stoken = try await drive.shareToken(share)
         var found: [ShareFile] = []
         var folders: [String] = ["0"]
@@ -89,8 +89,19 @@ public enum QuarkShare {
         guard let file = target else { throw TVError.unsupported(L10n.text("This Quark share has no playable video.")) }
         // A UC share plays straight from the share, with nothing saved to the viewer's drive.
         if share.uc { return try await drive.playShared(file, share: share, stoken: stoken) }
-        let saved = try await drive.save(file, share: share, stoken: stoken)
-        return try await drive.stream(saved, name: file.name)
+        // A Quark share plays from the share's own preview link, with no sign-in and nothing saved to a drive.
+        if let url = try await drive.playPreview(file, share: share, stoken: stoken) { return url }
+        // The preview wasn't offered: the signed-in account asks the share for its download link (still no save).
+        let account = QuarkFiles.quark
+        let own = try await account.shareToken(share)
+        do { return try await account.playShared(file, share: share, stoken: own) }
+        catch CloudFilesError.signInRequired(let name) { throw CloudFilesError.signInRequired(name) }
+        catch {
+            // Last resort, only after both direct ways failed: save the video to the signed-in Quark drive and play that copy.
+            Diagnostics.shared.record(.info, "files", "quark share: direct play failed, falling back to saving a copy")
+            let saved = try await account.save(file, share: share, stoken: own)
+            return try await account.stream(saved, name: file.name)
+        }
     }
 }
 
@@ -123,6 +134,36 @@ extension QuarkFiles {
             if items.isEmpty || files.count >= total { break }
         }
         return files
+    }
+
+    /// The share's preview link for the original file. It needs no account and nothing lands in any drive; the CDN
+    /// only wants an ordinary browser user agent. nil when the share doesn't offer one.
+    func playPreview(_ file: QuarkShare.ShareFile, share: QuarkShare.Address, stoken: String) async throws -> URL? {
+        // Formats the device can't play as the file itself fall through to the later steps (the saved copy is transcoded).
+        guard file.size > 0, CloudFile.playsOriginal(file.name) else { return nil }
+        guard let first = await previewLink(file, share: share, stoken: stoken), let url = URL(string: first) else { return nil }
+        let source = CloudStreams.Source(url: url, headers: ["User-Agent": Self.userAgent], length: Int(file.size), name: file.name)
+        return CloudStreams.register(source) { [self] in
+            guard let fresh = await previewLink(file, share: share, stoken: stoken), let next = URL(string: fresh) else { return nil }
+            return CloudStreams.Source(url: next, headers: ["User-Agent": Self.userAgent], length: Int(file.size), name: file.name)
+        }
+    }
+
+    private func previewLink(_ file: QuarkShare.ShareFile, share: QuarkShare.Address, stoken: String) async -> String? {
+        var parts = URLComponents(string: "https://drive.quark.cn/1/clouddrive/share/sharepage/rich_text/preview")!
+        parts.queryItems = [("fid", file.fid), ("fid_token", file.token), ("fr", "h5"), ("pr", "ucpro"), ("pwd_id", share.id), ("stoken", stoken)]
+            .map { URLQueryItem(name: $0.0, value: $0.1) }
+        guard let url = parts.url else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("https://vt.quark.cn/", forHTTPHeaderField: "Referer")
+        request.setValue("https://vt.quark.cn", forHTTPHeaderField: "Origin")
+        request.setValue("null", forHTTPHeaderField: "x-clouddrive-st")
+        request.timeoutInterval = 20
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], (answer["code"] as? Int) == 0,
+              let link = (answer["data"] as? [String: Any])?["download_url"] as? String, !link.isEmpty else { return nil }
+        return link
     }
 
     /// A share file's own download link, asked of the share rather than of a saved copy, so nothing lands in the
