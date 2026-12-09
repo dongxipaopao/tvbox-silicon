@@ -106,9 +106,10 @@ struct DiscoverLibraryView: View {
     #if os(tvOS)
     @FocusState private var tvFocus: DiscoverTVFocus?
     @State private var tvDefaultFocused = false
-    /// The last time a Right move was seen on the top row: only a Right from the capsule may keep the magnifier's focus
-    /// (Dong, T581). The engine's own re-picks (content reloads, view rebuilds) are sent back to the capsule.
-    @State private var lastRightMove = Date.distantPast
+    /// Armed only by a Right from the source capsule (Dong, T599): the magnifier stays out of the focus graph until
+    /// then, so the engine's own picks (entering the page, an Up from below, a re-pick after a reload) can never
+    /// land on it, and a Right always can. Disarmed again when the focus leaves it.
+    @State private var searchArmed = false
     /// Just switched to this page in the Discover tab's menu: the first hero cover takes focus once it loads (T581).
     @Environment(\.tvDiscoverSwitched) private var discoverSwitched
     /// Bumped to scroll the page back to its top (Back from below, to reach the first row again).
@@ -264,7 +265,10 @@ struct DiscoverLibraryView: View {
                     .glassPill()
                     .focused($tvFocus, equals: .source)
                     .onMoveCommand { direction in
-                        if direction == .down, heroShown, !featured.isEmpty {
+                        // Right is the magnifier's only entrance (Dong, T599): arm it first, then focus it a tick
+                        // later, once the focusable change has landed.
+                        if direction == .right { searchArmed = true; Task { @MainActor in tvFocus = .search } }
+                        else if direction == .down, heroShown, !featured.isEmpty {
                             tvFocus = .page(featured.firstIndex { $0.key == heroState.id } ?? 0)
                         }
                     }
@@ -279,8 +283,12 @@ struct DiscoverLibraryView: View {
                 Button { searchShown = true } label: { Image(systemName: "text.magnifyingglass") }
                     .glassRoundIcon(side: 76)
                     .focused($tvFocus, equals: .search)
+                    // Out of the focus graph until the capsule arms it (Dong, T599): Up and Down moves skip it, they
+                    // never enter, so there is nothing to bounce back. With no capsule it stays reachable, as before.
+                    .focusable(onSwitchSource == nil || searchArmed)
                     .onMoveCommand { direction in
-                        if direction == .down, heroShown, !featured.isEmpty {
+                        if direction == .left, onSwitchSource != nil { tvFocus = .source }
+                        else if direction == .down, heroShown, !featured.isEmpty {
                             tvFocus = .page(featured.firstIndex { $0.key == heroState.id } ?? 0)
                         }
                     }
@@ -289,7 +297,6 @@ struct DiscoverLibraryView: View {
                     .padding(.trailing, 50)
             }
             .frame(maxWidth: .infinity).focusSection()
-            .onMoveCommand { direction in if direction == .right { lastRightMove = Date() } }
             // 38, not 50: the 76-point circle sets the row's height, and at 50 the row's center measured ~12 points
             // below the back pill's center on the R33 device photo (user 23:33).
             .padding(.top, 38)
@@ -315,11 +322,8 @@ struct DiscoverLibraryView: View {
             if focus != .source, menuBackedOut { menuBackedOut = false }
             // The switch's first-cover move landed: the flag is spent whatever path brought the focus there.
             if case .page = focus, discoverSwitched?.wrappedValue == true { discoverSwitched?.wrappedValue = false }
-            // The magnifier is rarely used (Dong, T551): with a source capsule on the row, focus reaches the magnifier
-            // only by moving right from that capsule. Entering the page, or moving up from the content below, lands on the capsule.
-            // T581: the check is the Right move itself, not the previous value. The engine's re-pick after a reload can
-            // report the capsule as the old value and leave the magnifier focused, which is what kept regressing.
-            if focus == .search, onSwitchSource != nil, !TVMagnifierRule.allows(sinceRightMove: lastRightMove) { tvFocus = .source }
+            // The magnifier was left: disarm it, so the engine's next vertical pick skips it again (Dong, T599).
+            if old == .search, focus != .search { searchArmed = false }
         }
         // Entering the page lands on the source capsule (the magnifier only when there is no source switch), once (T476).
         // defaultFocus makes the engine's own first pick that button, so nothing moves afterwards and the page
