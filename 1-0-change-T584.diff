@@ -1,0 +1,120 @@
+diff --git a/Sources/TVCore/TelegramSource.swift b/Sources/TVCore/TelegramSource.swift
+index 5a4cb983..2e554065 100644
+--- a/Sources/TVCore/TelegramSource.swift
++++ b/Sources/TVCore/TelegramSource.swift
+@@ -433,6 +433,9 @@ public enum TelegramSource {
+         var episodes: [(name: String, address: String)] = []
+         var seen = Set<String>()
+         func add(_ name: String, _ address: String) {
++            // A 139 share's own address carries its id in the fragment, and a `#` splits an episode list (T584):
++            // it is stored in the fragment-free line form.
++            let address = Yun139Share.lineAddress(address) ?? address
+             guard seen.insert(address).inserted else { return }
+             episodes.append((lineName(name.isEmpty || name.hasPrefix("http") ? linkLabel(address) : name), address))
+         }
+diff --git a/Sources/TVCore/Yun139Share.swift b/Sources/TVCore/Yun139Share.swift
+index c36cd684..a5f8cf5f 100644
+--- a/Sources/TVCore/Yun139Share.swift
++++ b/Sources/TVCore/Yun139Share.swift
+@@ -34,26 +34,45 @@ public enum Yun139Share {
+         public let presentURL: String?
+     }
+ 
+-    /// `https://yun.139.com/shareweb/#/w/i/<linkID>`: the id rides in the fragment. Our own file addresses add
+-    /// `?coID=…&pCaID=…` before the fragment, the way QuarkShare adds `fid=`.
++    /// Two spellings: the share's own address carries the id in the fragment (`…/shareweb/#/w/i/<linkID>`), and our
++    /// line and file addresses carry it in a `link` query item instead. A `#` can never appear in one of ours: TVBox's
++    /// play lists separate episodes with `#`, so a fragment address split in two on the way to the player — one half
++    /// asked for web detection, the other "had no playable link" (T584).
+     public static func address(_ text: String) -> Address? {
+         guard let components = URLComponents(string: text), components.host?.lowercased() == host else { return nil }
+-        let parts = (components.fragment ?? "").split(separator: "/").map(String.init)
+-        guard parts.count >= 3, parts[0] == "w", parts[1] == "i", !parts[2].isEmpty,
+-              parts[2].allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
+         let items = components.queryItems ?? []
+-        return Address(id: parts[2], passcode: items.first { $0.name == "pwd" }?.value ?? "",
++        let id: String
++        if let link = items.first(where: { $0.name == "link" })?.value, !link.isEmpty {
++            id = link
++        } else {
++            let parts = (components.fragment ?? "").split(separator: "/").map(String.init)
++            guard parts.count >= 3, parts[0] == "w", parts[1] == "i", !parts[2].isEmpty,
++                  parts[2].allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
++            id = parts[2]
++        }
++        return Address(id: id, passcode: items.first { $0.name == "pwd" }?.value ?? "",
+                        coID: items.first { $0.name == "coID" }?.value, folder: items.first { $0.name == "pCaID" }?.value)
+     }
+ 
+-    /// The address of one video inside a share: the share's own address plus the file and its folder chain.
++    /// A share address with the id in the query, safe to store in an episode list; nil when the text is not a 139 share.
++    public static func lineAddress(_ text: String) -> String? {
++        guard let share = address(text) else { return nil }
++        var components = URLComponents()
++        components.scheme = "https"; components.host = host; components.path = "/shareweb/"
++        var items = [URLQueryItem(name: "link", value: share.id)]
++        if !share.passcode.isEmpty { items.append(URLQueryItem(name: "pwd", value: share.passcode)) }
++        components.queryItems = items
++        return components.url?.absoluteString
++    }
++
++    /// The address of one video inside a share: the share's line address plus the file and its folder chain.
+     public static func fileAddress(_ share: Address, file: ShareFile) -> String {
+         var components = URLComponents()
+         components.scheme = "https"; components.host = host; components.path = "/shareweb/"
+-        var items = [URLQueryItem(name: "coID", value: file.coID), URLQueryItem(name: "pCaID", value: file.folder)]
++        var items = [URLQueryItem(name: "link", value: share.id),
++                     URLQueryItem(name: "coID", value: file.coID), URLQueryItem(name: "pCaID", value: file.folder)]
+         if !share.passcode.isEmpty { items.append(URLQueryItem(name: "pwd", value: share.passcode)) }
+         components.queryItems = items
+-        components.fragment = "/w/i/" + share.id
+         return components.url?.absoluteString ?? ""
+     }
+ 
+diff --git a/Tests/TVCoreTests/TelegramSourceTests.swift b/Tests/TVCoreTests/TelegramSourceTests.swift
+index f054375e..873d8d5a 100644
+--- a/Tests/TVCoreTests/TelegramSourceTests.swift
++++ b/Tests/TVCoreTests/TelegramSourceTests.swift
+@@ -268,3 +268,42 @@ private let telegramPreview = """
+     #expect(TelegramSource.isPromo(post("TG必备的搜索引擎，快搜kuai帮你发现有趣群组 机器人：@kuai https://t.me/kuai?start=a_2PGM2OR")))
+     #expect(!TelegramSource.isPromo(post("名称：炼气十万年 夸克：https://pan.quark.cn/s/52ea7f110396", links: [.init(name: "夸克", url: "https://pan.quark.cn/s/52ea7f110396")])))
+ }
++
++@Test func yun139AddressesKeepTheLinkOutOfTheFragment() {
++    // The share's own spelling carries the id in the fragment.
++    let raw = Yun139Share.address("https://yun.139.com/shareweb/#/w/i/2zwSff3ZaDYj2")
++    #expect(raw?.id == "2zwSff3ZaDYj2")
++    #expect(raw?.passcode == "")
++    #expect(Yun139Share.address("https://yun.139.com/shareweb/?pwd=abc1#/w/i/2zwSff3ZaDYj2")?.passcode == "abc1")
++    #expect(Yun139Share.address("https://yun.139.com/m") == nil)
++    #expect(Yun139Share.address("https://example.com/#/w/i/2zwSff3ZaDYj2") == nil)
++    // Ours carries it in the query: a `#` would split the episode list (T584).
++    let line = Yun139Share.lineAddress("https://yun.139.com/shareweb/#/w/i/2zwSff3ZaDYj2")
++    #expect(line == "https://yun.139.com/shareweb/?link=2zwSff3ZaDYj2")
++    #expect(line?.contains("#") == false)
++    #expect(Yun139Share.address(line ?? "")?.id == "2zwSff3ZaDYj2")
++    #expect(Yun139Share.lineAddress("https://pan.quark.cn/s/abc123") == nil)
++    let share = Yun139Share.Address(id: "2zwSff3ZaDYj2", passcode: "abc1")
++    let file = Yun139Share.fileAddress(share, file: .init(coID: "co1", name: "e1.mp4", size: 1, folder: "root", presentURL: "https://x"))
++    #expect(!file.contains("#"))
++    let parsed = Yun139Share.address(file)
++    #expect(parsed?.id == "2zwSff3ZaDYj2")
++    #expect(parsed?.coID == "co1")
++    #expect(parsed?.folder == "root")
++    #expect(parsed?.passcode == "abc1")
++}
++
++@Test func telegramDetailsStoreYun139LinksWithoutAFragment() throws {
++    let post = TelegramSource.Post(id: 1, title: "信号", text: "名称：信号", poster: nil, date: "", video: nil,
++                                   links: [.init(name: "139云盘", url: "https://yun.139.com/shareweb/#/w/i/2zwSff3ZaDYj2")])
++    let fields = try TelegramSource.details(post, channel: "RMDJ33")
++    let list = fields["vod_play_url"]?.string ?? ""
++    // One episode, and the only safe separator count: a fragment here made two broken episodes (T584).
++    #expect(list.components(separatedBy: "#").count == 1)
++    #expect(list.contains("link=2zwSff3ZaDYj2"))
++    let two = try TelegramSource.details(TelegramSource.Post(id: 1, title: "信号", text: "名称：信号", poster: nil, date: "",
++        video: "https://cdn4.telesco.pe/file/x.mp4",
++        links: [.init(name: "139云盘", url: "https://yun.139.com/shareweb/#/w/i/2zwSff3ZaDYj2")]), channel: "RMDJ33")
++    let pair = two["vod_play_url"]?.string ?? ""
++    #expect(pair.components(separatedBy: "#").count == 2)
++}
