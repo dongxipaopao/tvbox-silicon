@@ -1,0 +1,669 @@
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index d04ad52e..6c6599e8 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -25,6 +25,7 @@ struct MusicView: View {
+     @State private var resolvingLink: String?
+     @State private var failedLink: String?
+     @State private var showsSettings = false
++    @State private var showsImport = false
+     /// The keyboard screen of the magnifier in the page's first row (tvOS); other platforms only pass it along.
+     @State private var searching = false
+     /// Apple TV opens on the first playlist shelf's first cover, not on the search.
+@@ -91,9 +92,14 @@ struct MusicView: View {
+             // After Music Settings, the same size and row; only while Immersive Display is on (T420).
+             Button { showsSettings = true } label: { Image(systemName: "gearshape") }
+                 .glassPill()
+-                .onMoveCommand(perform: shuffleShown ? nil : { direction in if direction == .right { magnifierGate.enter() } })
+                 .accessibilityLabel(L10n.text("Music Settings"))
+                 .accessibilityIdentifier("music.settings")
++            // Import a playlist (T605), right of the gear; the magnifier's gate opens from it when no shuffle shows.
++            Button { showsImport = true } label: { Image(systemName: "square.and.arrow.down") }
++                .glassPill()
++                .onMoveCommand(perform: shuffleShown ? nil : { direction in if direction == .right { magnifierGate.enter() } })
++                .accessibilityLabel(L10n.text("Import Playlist"))
++                .accessibilityIdentifier("music.import")
+             MusicWallShuffleButton()
+                 .onMoveCommand { direction in if direction == .right { magnifierGate.enter() } }
+         })
+@@ -224,6 +230,8 @@ struct MusicView: View {
+             MusicWallShuffleButton()
+             Button { showsSettings = true } label: { Image(systemName: "slider.horizontal.3") }
+                 .accessibilityLabel(L10n.text("Music Settings"))
++            Button { showsImport = true } label: { Image(systemName: "square.and.arrow.down") }
++                .accessibilityLabel(L10n.text("Import Playlist"))
+         }
+         #endif
+         #if os(tvOS)
+@@ -231,6 +239,11 @@ struct MusicView: View {
+         #else
+         .sheet(isPresented: $showsSettings) { MusicSettingsView() }
+         #endif
++        #if os(tvOS)
++        .fullScreenCover(isPresented: $showsImport) { MusicImportView() }
++        #else
++        .sheet(isPresented: $showsImport) { MusicImportView() }
++        #endif
+         #if DEBUG
+         // `-qaQueryAfterSettings <text>` searches songs for that text when Music Settings closes, the way typing it would.
+         .onChange(of: showsSettings) { _, open in
+@@ -1347,3 +1360,139 @@ struct MusicRecentView: View {
+     }
+ }
+ 
++
++
++// MARK: - Import playlist (T605)
++
++/// Reads a pasted playlist link or song list, matches its songs in the music sources and keeps the playlist
++/// once the listener has seen the matches.
++@MainActor @Observable final class MusicImportModel {
++    enum Phase { case input, reading, matching(done: Int, total: Int), results }
++    var phase: Phase = .input
++    var name = ""
++    var matches: [MusicImportMatch] = []
++    var message: String?
++    private var task: Task<Void, Never>?
++
++    var matchedCount: Int { matches.filter { $0.track != nil }.count }
++
++    func start(_ typed: String) {
++        let input = typed.trimmingCharacters(in: .whitespacesAndNewlines)
++        guard !input.isEmpty else { return }
++        message = nil
++        task?.cancel()
++        task = Task { [weak self] in
++            var songs: [MusicImportSong]
++            var title = ""
++            if MusicPlaylistImport.containsLink(input) {
++                self?.phase = .reading
++                do {
++                    let list = try await MusicPlaylistLinks.read(input)
++                    songs = list.songs; title = list.name
++                } catch {
++                    self?.message = L10n.text("This link is no longer valid")
++                    self?.phase = .input
++                    return
++                }
++            } else {
++                songs = MusicPlaylistImport.songs(inList: input)
++            }
++            guard !songs.isEmpty else {
++                self?.message = L10n.text("No songs found")
++                self?.phase = .input
++                return
++            }
++            let total = songs.count
++            self?.name = title
++            self?.phase = .matching(done: 0, total: total)
++            let found = await MusicPlaylistImport.match(songs, search: { await MusicPlaylistImport.searchSources($0) },
++                                                        progress: { done in await self?.progress(done, total) })
++            guard !Task.isCancelled else { return }
++            self?.matches = found
++            self?.phase = .results
++        }
++    }
++
++    private func progress(_ done: Int, _ total: Int) { phase = .matching(done: done, total: total) }
++
++    func cancel() { task?.cancel(); task = nil }
++}
++
++struct MusicImportView: View {
++    @Environment(Store.self) private var store
++    @Environment(\.dismiss) private var dismiss
++    @State private var model = MusicImportModel()
++    @State private var text = ""
++
++    var body: some View {
++        NavigationStack {
++            VStack(alignment: .leading, spacing: 20) {
++                switch model.phase {
++                case .input: inputPage
++                case .reading: ProgressView(L10n.text("Reading the link"))
++                case .matching(let done, let total):
++                    ProgressView(value: Double(done), total: Double(max(total, 1)))
++                    Text(String(format: L10n.text("Matching %lld of %lld"), done, total))
++                case .results: resultsPage
++                }
++                Spacer(minLength: 0)
++            }
++            .padding(.horizontal, 24)
++            .navigationTitle(L10n.text("Import Playlist"))
++            #if !os(tvOS)
++            .navigationBarTitleDisplayMode(.inline)
++            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L10n.text("Close")) { model.cancel(); dismiss() } } }
++            #endif
++        }
++    }
++
++    private var inputPage: some View {
++        VStack(alignment: .leading, spacing: 16) {
++            Text(L10n.text("Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving."))
++                .font(.callout).foregroundStyle(.secondary)
++            #if os(tvOS)
++            TextField(L10n.text("Playlist link or \"Song - Artist\""), text: $text)
++            #else
++            TextField(L10n.text("Playlist link or \"Song - Artist\""), text: $text, axis: .vertical)
++                .lineLimit(4...12)
++                .textFieldStyle(.roundedBorder)
++            Button(L10n.text("Paste")) { if let pasted = UIPasteboard.general.string { text = pasted } }
++            #endif
++            if let message = model.message { Text(message).foregroundStyle(.red) }
++            Button(L10n.text("Import")) { model.start(text) }
++                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
++                #if os(tvOS)
++                .buttonStyle(.borderedProminent)
++                #endif
++        }
++    }
++
++    private var resultsPage: some View {
++        let skipped = model.matches.count - model.matchedCount
++        return VStack(alignment: .leading, spacing: 12) {
++            Text(String(format: L10n.text("Matched %lld, unmatched %lld"), model.matchedCount, skipped)).font(.headline)
++            List(model.matches) { item in
++                HStack(spacing: 12) {
++                    Image(systemName: item.track == nil ? "questionmark.circle" : "checkmark.circle.fill")
++                        .foregroundStyle(item.track == nil ? Color.secondary : Color.green)
++                    VStack(alignment: .leading, spacing: 2) {
++                        Text(item.song.line).lineLimit(1)
++                        if let track = item.track {
++                            Text("\(track.title) - \(track.artistLine)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
++                        }
++                    }
++                }
++            }
++            if skipped > 0 { Text(String(format: L10n.text("%lld unmatched songs will be skipped"), skipped)).font(.footnote).foregroundStyle(.secondary) }
++            Button(L10n.text("Save Playlist")) {
++                let tracks = model.matches.compactMap(\.track)
++                store.playlists.create(name: model.name, fallback: L10n.text("Imported Playlist"), tracks: tracks)
++                dismiss()
++            }
++            .disabled(model.matchedCount == 0)
++            #if os(tvOS)
++            .buttonStyle(.borderedProminent)
++            #endif
++        }
++    }
++}
+diff --git a/Sources/TVCore/MusicPlaylistImport.swift b/Sources/TVCore/MusicPlaylistImport.swift
+new file mode 100644
+index 00000000..bf4470a3
+--- /dev/null
++++ b/Sources/TVCore/MusicPlaylistImport.swift
+@@ -0,0 +1,132 @@
++import Foundation
++
++/// One song a listener wants imported: the name, and the artist when the source said who sang it.
++public struct MusicImportSong: Hashable, Sendable {
++    public var title: String
++    public var artist: String?
++    public init(title: String, artist: String? = nil) { self.title = title; self.artist = artist }
++    /// What the music sources are searched with.
++    public var query: String { [title, artist].compactMap { $0 }.joined(separator: " ") }
++    /// What the check page shows for the wanted song.
++    public var line: String { artist.map { "\(title) - \($0)" } ?? title }
++}
++
++/// A song wanted and the recording found for it, nil when no source had it.
++public struct MusicImportMatch: Identifiable, Hashable, Sendable {
++    public var song: MusicImportSong
++    public var track: MusicTrack?
++    public var id: String { song.line + "#" + (track?.id ?? "-") }
++}
++
++/// The streaming services a playlist link can come from.
++public enum MusicImportPlatform: String, CaseIterable, Sendable {
++    case netease, qq, kugou, kuwo, migu, qishui, appleMusic, spotify, youtubeMusic
++
++    /// The service a link belongs to, by its host. Nil for a host that is none of them.
++    public static func platform(of url: URL) -> MusicImportPlatform? {
++        guard let host = url.host()?.lowercased() else { return nil }
++        func on(_ domains: String...) -> Bool { domains.contains { host == $0 || host.hasSuffix("." + $0) } }
++        if on("music.163.com", "163cn.tv") { return .netease }
++        if on("y.qq.com") { return .qq }
++        if on("kugou.com") { return .kugou }
++        if on("kuwo.cn") { return .kuwo }
++        if on("migu.cn") { return .migu }
++        if on("qishui.com", "douyin.com", "qishui.douyin.com") { return .qishui }
++        if on("music.apple.com") { return .appleMusic }
++        if on("spotify.com", "spotify.link") { return .spotify }
++        if on("music.youtube.com") { return .youtubeMusic }
++        return nil
++    }
++
++    /// The service the pasted text links to, taking the first link in it.
++    public static func platform(in text: String) -> MusicImportPlatform? {
++        MusicSharedLink.url(in: text).flatMap { platform(of: $0) }
++    }
++}
++
++/// Reading a pasted song list and matching its songs to the music sources.
++public enum MusicPlaylistImport {
++    /// Songs from pasted lines. Each line is `title - artist` (a hyphen, en or em dash, or a slash
++    /// with spaces around it), `title` alone, or `title` then `artist` after a tab. Numbering such as
++    /// "1." or "01 " in front, blank lines and repeated songs are dropped.
++    public static func songs(inList text: String) -> [MusicImportSong] {
++        var seen = Set<String>()
++        var songs: [MusicImportSong] = []
++        for raw in text.split(whereSeparator: \.isNewline) {
++            var line = raw.trimmingCharacters(in: .whitespacesAndNewlines)
++            line = line.replacingOccurrences(of: #"^\s*\d{1,4}\s*[.、)）]\s*|^\s*0\d\s+(?=\S)"#, with: "", options: .regularExpression)
++            guard !line.isEmpty else { continue }
++            let song = split(line)
++            guard !song.title.isEmpty else { continue }
++            let key = MusicMatching.normalize(song.title) + "|" + MusicMatching.normalize(song.artist ?? "")
++            if seen.insert(key).inserted { songs.append(song) }
++        }
++        return songs
++    }
++
++    private static func split(_ line: String) -> MusicImportSong {
++        if let tab = line.firstIndex(of: "\t") {
++            let title = line[..<tab].trimmingCharacters(in: .whitespaces)
++            let artist = line[line.index(after: tab)...].trimmingCharacters(in: .whitespaces)
++            return MusicImportSong(title: title, artist: artist.isEmpty ? nil : artist)
++        }
++        for divider in [" - ", " – ", " — ", " / ", "-", "–", "—"] {
++            guard let range = line.range(of: divider) else { continue }
++            let title = line[..<range.lowerBound].trimmingCharacters(in: .whitespaces)
++            let artist = line[range.upperBound...].trimmingCharacters(in: .whitespaces)
++            guard !title.isEmpty, !artist.isEmpty else { continue }
++            return MusicImportSong(title: title, artist: artist)
++        }
++        return MusicImportSong(title: line)
++    }
++
++    /// The recording to take for a wanted song among a search's results, nil when none is a fair
++    /// answer: the title must be the song's (a version the listener did not name loses to the original).
++    public static func best(for song: MusicImportSong, in results: [MusicTrack]) -> MusicTrack? {
++        let ranked = MusicMatching.rank(results, query: song.query)
++        guard let top = ranked.first else { return nil }
++        return MusicMatching.score(top, query: song.query) >= 60 ? top : nil
++    }
++
++    /// Looks each song up and pairs it with the best result, in the list's order. `search` runs one
++    /// query over the enabled sources. `progress` gets the number done so far.
++    public static func match(_ songs: [MusicImportSong],
++                             search: @Sendable (String) async -> [MusicTrack],
++                             progress: @Sendable (Int) async -> Void = { _ in }) async -> [MusicImportMatch] {
++        var matches: [MusicImportMatch] = []
++        for (index, song) in songs.enumerated() {
++            if Task.isCancelled { break }
++            var found = best(for: song, in: await search(song.query))
++            // A title with the artist glued on can miss: the title alone, judged against the artist's name.
++            if found == nil, song.artist != nil {
++                let loose = await search(song.title)
++                found = best(for: song, in: loose.filter { track in
++                    let wanted = MusicMatching.normalize(song.artist ?? "")
++                    return track.artists.contains { MusicMatching.normalize($0).contains(wanted) || wanted.contains(MusicMatching.normalize($0)) }
++                })
++            }
++            matches.append(MusicImportMatch(song: song, track: found))
++            await progress(index + 1)
++        }
++        return matches
++    }
++
++    /// One query over every catalog at once, the way a music search does, the answers merged. A catalog
++    /// that fails or is slow adds nothing.
++    public static func searchSources(_ query: String, catalogs: [any MusicCatalogSource] = MusicSearchModel.defaultCatalogs()) async -> [MusicTrack] {
++        var lists: [Int: [MusicTrack]] = [:]
++        await withTaskGroup(of: (Int, [MusicTrack]).self) { group in
++            for (index, catalog) in catalogs.enumerated() {
++                group.addTask { (index, (try? await catalog.search(query, page: 1)) ?? []) }
++            }
++            for await (index, tracks) in group { lists[index] = tracks }
++        }
++        return MusicMatching.merge(catalogs.indices.map { lists[$0] ?? [] })
++    }
++
++    /// Whether the pasted text holds a web link, so it is read as a playlist link rather than a song list.
++    public static func containsLink(_ text: String) -> Bool { MusicSharedLink.url(in: text) != nil }
++
++    /// Why a link could not be read, for the page to say.
++    public enum LinkError: Error, Sendable { case invalidLink }
++}
+diff --git a/Sources/TVCore/MusicPlaylistLinks.swift b/Sources/TVCore/MusicPlaylistLinks.swift
+new file mode 100644
+index 00000000..42c69e25
+--- /dev/null
++++ b/Sources/TVCore/MusicPlaylistLinks.swift
+@@ -0,0 +1,211 @@
++import Foundation
++
++/// A playlist read from a share link: its name and the songs in it.
++public struct MusicImportedList: Sendable {
++    public var name: String
++    public var songs: [MusicImportSong]
++}
++
++/// Reads a playlist's songs from a streaming service's share link, anonymously (no sign-in, no cookies of the
++/// listener's). Any failure reads as an invalid link: the services change their pages without notice.
++public enum MusicPlaylistLinks {
++    static let limit = MusicCollections.trackLimit
++
++    public static func read(_ text: String) async throws -> MusicImportedList {
++        guard var url = MusicSharedLink.url(in: text), let platform = MusicImportPlatform.platform(of: url) else {
++            throw MusicPlaylistImport.LinkError.invalidLink
++        }
++        do {
++            let list: MusicImportedList?
++            switch platform {
++            case .netease: list = try await netease(text)
++            case .qq: url = await resolved(url); list = try await qq(url)
++            case .kugou: url = await resolved(url); list = try await kugou(url)
++            case .kuwo: list = try await kuwo(await resolved(url))
++            case .migu: list = try await migu(await resolved(url))
++            case .qishui: list = try await qishui(await resolved(url))
++            case .appleMusic: list = try await appleMusic(url)
++            case .spotify: list = try await spotify(await resolved(url))
++            case .youtubeMusic: list = try await youtube(url)
++            }
++            guard let list, !list.songs.isEmpty else { throw MusicPlaylistImport.LinkError.invalidLink }
++            return MusicImportedList(name: list.name, songs: Array(list.songs.prefix(limit)))
++        } catch {
++            throw MusicPlaylistImport.LinkError.invalidLink
++        }
++    }
++
++    // MARK: - Pieces
++
++    /// Where a short link leads, the link itself when it leads nowhere new.
++    static func resolved(_ url: URL) async -> URL { await MusicSharedLink.follow(url) ?? url }
++
++    static func page(_ url: URL, headers: [String: String] = [:]) async throws -> String {
++        let (data, response) = try await URLSession.shared.data(for: MusicHTTP.request(url, timeout: 20, headers: headers))
++        guard (response as? HTTPURLResponse)?.statusCode ?? 0 < 400, data.count < 8_000_000 else { throw MusicPlaylistImport.LinkError.invalidLink }
++        return String(decoding: data, as: UTF8.self)
++    }
++
++    static func object(_ text: String) -> Any? { try? JSONSerialization.jsonObject(with: Data(text.utf8)) }
++
++    /// The text between two markers, for pulling JSON out of a page.
++    static func between(_ text: String, _ start: String, _ end: String) -> String? {
++        guard let a = text.range(of: start), let b = text.range(of: end, range: a.upperBound..<text.endIndex) else { return nil }
++        return String(text[a.upperBound..<b.lowerBound])
++    }
++
++    /// The first number after `key=` or `key/` in a link.
++    static func number(in url: URL, keys: [String]) -> String? {
++        let whole = url.absoluteString
++        for key in keys {
++            if let match = whole.range(of: "\(key)[=/]\\w+", options: .regularExpression) {
++                return String(whole[match].dropFirst(key.count + 1))
++            }
++        }
++        return nil
++    }
++
++    static func songs(_ tracks: [MusicTrack]) -> [MusicImportSong] {
++        tracks.map { MusicImportSong(title: $0.title, artist: $0.artists.first) }
++    }
++
++    // MARK: - Services with a catalog in the app
++
++    static func netease(_ text: String) async throws -> MusicImportedList? {
++        guard let collection = await MusicSharedLink.neteasePlaylist(in: text) else { return nil }
++        let tracks = try await NeteaseMusicCatalog().tracks(of: collection)
++        return MusicImportedList(name: collection.title, songs: songs(tracks))
++    }
++
++    static func qq(_ url: URL) async throws -> MusicImportedList? {
++        guard let id = number(in: url, keys: ["playlist", "id", "disstid"]), Int(id) != nil else { return nil }
++        let collection = MusicCollection(kind: .playlist, platform: .qq, collectionID: id, title: "")
++        let tracks = try await QQMusicCatalog().tracks(of: collection)
++        return MusicImportedList(name: "", songs: songs(tracks))
++    }
++
++    // MARK: - Services read from their public endpoints
++
++    static func kugou(_ url: URL) async throws -> MusicImportedList? {
++        let whole = url.absoluteString
++        guard let id = number(in: url, keys: ["special_id", "specialid", "single", "special"]) ?? whole.range(of: #"\d{4,}(?=\.html)"#, options: .regularExpression).map({ String(whole[$0]) }) else { return nil }
++        let api = MusicHTTP.url("https://mobiles.kugou.com/api/v5/special/song", [("specialid", id), ("page", "1"), ("pagesize", "\(limit)"), ("plat", "0"), ("version", "8000")])
++        guard let json = object(try await page(api)) as? [String: Any], let info = (json["data"] as? [String: Any])?["info"] as? [[String: Any]] else { return nil }
++        // Kugou lists a song as "artist - title".
++        let songs: [MusicImportSong] = info.compactMap { item in
++            guard let name = item["filename"] as? String else { return nil }
++            let parts = name.components(separatedBy: " - ")
++            return parts.count >= 2 ? MusicImportSong(title: parts.dropFirst().joined(separator: " - "), artist: parts[0]) : MusicImportSong(title: name)
++        }
++        return MusicImportedList(name: "", songs: songs)
++    }
++
++    static func kuwo(_ url: URL) async throws -> MusicImportedList? {
++        guard let id = number(in: url, keys: ["playlist_detail", "pid", "playlist"]) else { return nil }
++        let api = MusicHTTP.url("http://nplserver.kuwo.cn/pl.svc", [("op", "getlistinfo"), ("pid", id), ("pn", "0"), ("rn", "\(limit)"), ("encode", "utf8"), ("keyset", "pl2012"), ("identity", "kuwo"), ("pcmp4", "1"), ("vipver", "MUSIC_9.0.5.0_W1")])
++        guard let json = object(try await page(api)) as? [String: Any], let list = json["musiclist"] as? [[String: Any]] else { return nil }
++        let songs = list.compactMap { item -> MusicImportSong? in
++            guard let name = item["name"] as? String, !name.isEmpty else { return nil }
++            return MusicImportSong(title: name.replacingOccurrences(of: "&nbsp;", with: " "), artist: (item["artist"] as? String)?.replacingOccurrences(of: "&nbsp;", with: " "))
++        }
++        return MusicImportedList(name: (json["title"] as? String) ?? "", songs: songs)
++    }
++
++    static func migu(_ url: URL) async throws -> MusicImportedList? {
++        guard let id = number(in: url, keys: ["playlist", "playlistId", "id"]) else { return nil }
++        let api = MusicHTTP.url("https://m.music.migu.cn/migumusic/h5/playlist/songsInfo", [("palbumId", id), ("pageNo", "1"), ("pageSize", "\(limit)")])
++        let text = try await page(api, headers: ["Referer": "https://m.music.migu.cn/", "By": "7242bd16f68cd9ebb42c32e0a5cd4be6"])
++        guard let json = object(text) as? [String: Any], let list = (json["data"] as? [String: Any])?["items"] as? [[String: Any]] ?? json["items"] as? [[String: Any]] else { return nil }
++        let songs = list.compactMap { item -> MusicImportSong? in
++            guard let name = (item["songName"] as? String) ?? (item["name"] as? String), !name.isEmpty else { return nil }
++            let singer = ((item["singers"] as? [[String: Any]])?.first?["name"] as? String) ?? (item["singer"] as? String)
++            return MusicImportSong(title: name, artist: singer)
++        }
++        return MusicImportedList(name: "", songs: songs)
++    }
++
++    static func qishui(_ url: URL) async throws -> MusicImportedList? {
++        let html = try await page(url)
++        // The share page carries its data as JSON in a script; its tracks have a name and artists.
++        var songs: [MusicImportSong] = []
++        let pattern = #""title":"([^"]{1,120})","[^}]{0,400}?"artists":\[\{[^}]*?"name":"([^"]{1,80})""#
++        if let regex = try? NSRegularExpression(pattern: pattern) {
++            let range = NSRange(html.startIndex..., in: html)
++            for match in regex.matches(in: html, range: range) {
++                guard let t = Range(match.range(at: 1), in: html), let a = Range(match.range(at: 2), in: html) else { continue }
++                songs.append(MusicImportSong(title: unescaped(String(html[t])), artist: unescaped(String(html[a]))))
++            }
++        }
++        return MusicImportedList(name: "", songs: songs)
++    }
++
++    static func appleMusic(_ url: URL) async throws -> MusicImportedList? {
++        let html = try await page(url)
++        guard let blob = between(html, #"<script name="schema:music-playlist" type="application/ld+json">"#, "</script>"),
++              let json = object(blob) as? [String: Any], let tracks = json["track"] as? [[String: Any]] else { return nil }
++        let songs = tracks.compactMap { item -> MusicImportSong? in
++            guard let name = item["name"] as? String else { return nil }
++            return MusicImportSong(title: name, artist: (item["byArtist"] as? [String: Any])?["name"] as? String ?? (item["byArtist"] as? [[String: Any]])?.first?["name"] as? String)
++        }
++        return MusicImportedList(name: (json["name"] as? String) ?? "", songs: songs)
++    }
++
++    static func spotify(_ url: URL) async throws -> MusicImportedList? {
++        guard let id = whole(url, after: "playlist/") else { return nil }
++        let html = try await page(URL(string: "https://open.spotify.com/embed/playlist/\(id)")!)
++        guard let blob = between(html, #"<script id="__NEXT_DATA__" type="application/json">"#, "</script>"),
++              let json = object(blob) as? [String: Any] else { return nil }
++        let entity = (((json["props"] as? [String: Any])?["pageProps"] as? [String: Any])?["state"] as? [String: Any])?["data"] as? [String: Any]
++        let list = (entity?["entity"] as? [String: Any]) ?? entity
++        guard let tracks = list?["trackList"] as? [[String: Any]] else { return nil }
++        let songs = tracks.compactMap { item -> MusicImportSong? in
++            guard let title = item["title"] as? String else { return nil }
++            return MusicImportSong(title: title, artist: item["subtitle"] as? String)
++        }
++        return MusicImportedList(name: (list?["name"] as? String) ?? (list?["title"] as? String) ?? "", songs: songs)
++    }
++
++    static func youtube(_ url: URL) async throws -> MusicImportedList? {
++        guard let id = number(in: url, keys: ["list"]) else { return nil }
++        let html = try await page(URL(string: "https://www.youtube.com/playlist?list=\(id)")!, headers: ["Accept-Language": "en-US,en;q=0.9"])
++        guard let blob = between(html, "var ytInitialData = ", ";</script>"), let json = object(blob) else { return nil }
++        var songs: [MusicImportSong] = []
++        collect(json, key: "playlistVideoRenderer") { item in
++            guard let title = ((item["title"] as? [String: Any])?["runs"] as? [[String: Any]])?.first?["text"] as? String else { return }
++            let channel = (((item["shortBylineText"] as? [String: Any])?["runs"] as? [[String: Any]])?.first?["text"] as? String)?
++                .replacingOccurrences(of: " - Topic", with: "")
++            // A video title often reads "Artist - Song"; a topic channel's name is the artist.
++            if let parsed = MusicPlaylistImport.songs(inList: title).first, let first = parsed.artist {
++                songs.append(MusicImportSong(title: first, artist: parsed.title))
++            } else {
++                songs.append(MusicImportSong(title: title, artist: channel))
++            }
++        }
++        return MusicImportedList(name: "", songs: songs)
++    }
++
++    // MARK: - Helpers
++
++    static func whole(_ url: URL, after marker: String) -> String? {
++        guard let range = url.absoluteString.range(of: marker) else { return nil }
++        let rest = url.absoluteString[range.upperBound...]
++        let id = rest.prefix { $0.isLetter || $0.isNumber }
++        return id.isEmpty ? nil : String(id)
++    }
++
++    /// Every dictionary found under `key` anywhere in a JSON tree, depth first.
++    static func collect(_ node: Any, key: String, _ visit: ([String: Any]) -> Void) {
++        if let dict = node as? [String: Any] {
++            for (name, value) in dict {
++                if name == key, let item = value as? [String: Any] { visit(item) } else { collect(value, key: key, visit) }
++            }
++        } else if let array = node as? [Any] {
++            for value in array { collect(value, key: key, visit) }
++        }
++    }
++
++    static func unescaped(_ text: String) -> String {
++        guard let data = "\"\(text)\"".data(using: .utf8), let value = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) as? String else { return text }
++        return value
++    }
++}
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 63a180d8..61e678b8 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2555,3 +2555,17 @@
+ "Encrypt and Continue" = "Encrypt and Continue";
+ "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password.";
+ "Downloaded. The listener is closed." = "Downloaded. The listener is closed.";
++/* 导入歌单 (#T605) */
++"Import Playlist" = "Import Playlist";
++"Import" = "Import";
++"Paste" = "Paste";
++"Reading the link" = "Reading the link";
++"Matching %lld of %lld" = "Matching %lld of %lld";
++"Matched %lld, unmatched %lld" = "Matched %lld, unmatched %lld";
++"%lld unmatched songs will be skipped" = "%lld unmatched songs will be skipped";
++"Save Playlist" = "Save Playlist";
++"Imported Playlist" = "Imported Playlist";
++"This link is no longer valid" = "This link is no longer valid";
++"No songs found" = "No songs found";
++"Playlist link or \"Song - Artist\"" = "Playlist link or \"Song - Artist\"";
++"Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving." = "Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 782c9d7f..2b34491e 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2643,3 +2643,17 @@
+ "Encrypt and Continue" = "暗号化して続ける";
+ "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "同じWi-Fiのスマホやパソコンでコードを読み取り、ページのバックアップをダウンロードをタップしてください。ファイルはバックアップのパスワードで暗号化されています。";
+ "Downloaded. The listener is closed." = "ダウンロード済み。リスナーは閉じました。";
++/* 导入歌单 (#T605) */
++"Import Playlist" = "プレイリストを読み込む";
++"Import" = "読み込む";
++"Paste" = "ペースト";
++"Reading the link" = "リンクを読み込み中";
++"Matching %lld of %lld" = "照合中 %lld/%lld";
++"Matched %lld, unmatched %lld" = "一致 %lld 曲、不一致 %lld 曲";
++"%lld unmatched songs will be skipped" = "一致しなかった %lld 曲は保存時にスキップされます";
++"Save Playlist" = "プレイリストを保存";
++"Imported Playlist" = "読み込んだプレイリスト";
++"This link is no longer valid" = "このリンクは無効です";
++"No songs found" = "曲が見つかりません";
++"Playlist link or \"Song - Artist\"" = "プレイリストのリンクまたは「曲名 - アーティスト」";
++"Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving." = "NetEase、QQ Music、Kugou、Kuwo、Migu、汽水音楽、Apple Music、Spotify、YouTube Music のプレイリストリンク、または1行に1曲「曲名 - アーティスト」の曲リストを貼り付けてください。曲は名前で音楽ソースと照合され、保存前に結果を確認できます。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index cbfb216f..6342319d 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2572,3 +2572,17 @@
+ "Encrypt and Continue" = "加密并继续";
+ "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "用同一 Wi-Fi 下的手机或电脑扫码，在页面上点下载备份。文件已用你的备份密码加密。";
+ "Downloaded. The listener is closed." = "已下载，监听已关闭。";
++/* 导入歌单 (#T605) */
++"Import Playlist" = "导入歌单";
++"Import" = "导入";
++"Paste" = "粘贴";
++"Reading the link" = "正在读取链接";
++"Matching %lld of %lld" = "正在匹配 %lld/%lld";
++"Matched %lld, unmatched %lld" = "已匹配 %lld 首，未匹配 %lld 首";
++"%lld unmatched songs will be skipped" = "未匹配的 %lld 首保存时会跳过";
++"Save Playlist" = "保存歌单";
++"Imported Playlist" = "导入的歌单";
++"This link is no longer valid" = "链接失效";
++"No songs found" = "没有找到歌曲";
++"Playlist link or \"Song - Artist\"" = "歌单链接或“歌名 - 歌手”";
++"Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving." = "可粘贴网易云、QQ音乐、酷狗、酷我、咪咕、汽水音乐、Apple Music、Spotify、YouTube Music 的歌单分享链接，或每行一首“歌名 - 歌手”的歌曲列表。歌曲会按名称在音乐源中匹配，保存前可先检查匹配结果。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index a203d8d9..7d2cc600 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2532,3 +2532,17 @@
+ "Encrypt and Continue" = "加密並繼續";
+ "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "用同一 Wi-Fi 下的手機或電腦掃碼，在頁面上點下載備份。檔案已用你的備份密碼加密。";
+ "Downloaded. The listener is closed." = "已下載，監聽已關閉。";
++/* 导入歌单 (#T605) */
++"Import Playlist" = "匯入歌單";
++"Import" = "匯入";
++"Paste" = "貼上";
++"Reading the link" = "正在讀取連結";
++"Matching %lld of %lld" = "正在比對 %lld/%lld";
++"Matched %lld, unmatched %lld" = "已比對 %lld 首，未比對 %lld 首";
++"%lld unmatched songs will be skipped" = "未比對的 %lld 首儲存時會略過";
++"Save Playlist" = "儲存歌單";
++"Imported Playlist" = "匯入的歌單";
++"This link is no longer valid" = "連結失效";
++"No songs found" = "沒有找到歌曲";
++"Playlist link or \"Song - Artist\"" = "歌單連結或「歌名 - 歌手」";
++"Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving." = "可貼上網易雲、QQ音樂、酷狗、酷我、咪咕、汽水音樂、Apple Music、Spotify、YouTube Music 的歌單分享連結，或每行一首「歌名 - 歌手」的歌曲清單。歌曲會依名稱在音樂來源中比對，儲存前可先檢查比對結果。";
+diff --git a/Tests/TVCoreTests/MusicPlaylistImportTests.swift b/Tests/TVCoreTests/MusicPlaylistImportTests.swift
+new file mode 100644
+index 00000000..51704cfa
+--- /dev/null
++++ b/Tests/TVCoreTests/MusicPlaylistImportTests.swift
+@@ -0,0 +1,31 @@
++import Testing
++import Foundation
++@testable import TVCore
++
++@Suite struct MusicPlaylistImportTests {
++    @Test func readsLines() {
++        let list = MusicPlaylistImport.songs(inList: "1. 七里香 - 周杰伦\n晴天-周杰伦\n\nBlinding Lights – The Weeknd\n七里香 - 周杰伦\nSolo Title\n03 夜曲 / 周杰伦")
++        #expect(list.map(\.title) == ["七里香", "晴天", "Blinding Lights", "Solo Title", "夜曲"])
++        #expect(list.map(\.artist) == ["周杰伦", "周杰伦", "The Weeknd", nil, "周杰伦"])
++    }
++
++    @Test func platformsByHost() {
++        func p(_ s: String) -> MusicImportPlatform? { MusicImportPlatform.platform(in: s) }
++        #expect(p("分享歌单 https://music.163.com/playlist?id=1 (来自网易云)") == .netease)
++        #expect(p("https://music.apple.com/us/playlist/x/pl.abc") == .appleMusic)
++        #expect(p("https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M?si=x") == .spotify)
++        #expect(p("https://music.youtube.com/playlist?list=PLx") == .youtubeMusic)
++        #expect(p("https://www.kugou.com/songlist/gcid_1/") == .kugou)
++        #expect(p("https://example.com/a") == nil)
++    }
++
++    @Test func matchesBestOrSkips() async {
++        let right = MusicTrack(platform: .netease, songID: "1", title: "七里香", artists: ["周杰伦"])
++        let other = MusicTrack(platform: .netease, songID: "2", title: "七里香 (Live)", artists: ["某人"])
++        let matches = await MusicPlaylistImport.match(
++            [MusicImportSong(title: "七里香", artist: "周杰伦"), MusicImportSong(title: "不存在的歌", artist: "无名")],
++            search: { query in query.contains("七里香") ? [other, right] : [] })
++        #expect(matches[0].track?.id == right.id)
++        #expect(matches[1].track == nil)
++    }
++}
