@@ -1,0 +1,593 @@
+diff --git a/App/MusicExtensionReceiver.swift b/App/MusicExtensionReceiver.swift
+index 20c652e0..0eb6da0e 100644
+--- a/App/MusicExtensionReceiver.swift
++++ b/App/MusicExtensionReceiver.swift
+@@ -87,6 +87,8 @@ import TVCore
+         private var listener: NWListener?
+         private let lock = NSLock()
+         private var open = 0
++        /// Runs after the download's bytes are processed (#T602: the export listener closes the moment it served).
++        var onDownloaded: (@Sendable () -> Void)?
+         init(token: String, page: String = Server.page, download: (name: String, data: Data)? = nil,
+              deliver: @escaping @Sendable (String) async -> Bool) {
+             self.token = token; self.html = page; self.download = download; self.deliver = deliver
+@@ -121,13 +123,14 @@ import TVCore
+             read(connection, Data())
+         }
+ 
+-        private func finish(_ connection: NWConnection, _ status: String, _ type: String, _ body: Data, extraHeaders: String = "") {
++        private func finish(_ connection: NWConnection, _ status: String, _ type: String, _ body: Data, extraHeaders: String = "", afterSend: (@Sendable () -> Void)? = nil) {
+             var head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nConnection: close\r\nCache-Control: no-store\r\n\(extraHeaders)\r\n"
+             head += ""
+             var out = Data(head.utf8); out.append(body)
+             connection.send(content: out, completion: .contentProcessed { [weak self] _ in
+                 connection.cancel()
+                 self?.lock.lock(); self?.open -= 1; self?.lock.unlock()
++                afterSend?()
+             })
+         }
+ 
+@@ -148,7 +151,7 @@ import TVCore
+                     guard parts.count >= 2 else { self.finish(connection, "404 Not Found", "text/plain", Data("not found".utf8)); return }
+                     if parts[0] == "GET", parts[1] == "/\(self.token)/dl", let download = self.download {
+                         self.finish(connection, "200 OK", "application/json", download.data,
+-                                    extraHeaders: "Content-Disposition: attachment; filename=\"\(download.name)\"\r\n")
++                                    extraHeaders: "Content-Disposition: attachment; filename=\"\(download.name)\"\r\n") { self.onDownloaded?() }
+                         return
+                     }
+                     guard parts[1] == "/\(self.token)" else { self.finish(connection, "404 Not Found", "text/plain", Data("not found".utf8)); return }
+@@ -329,16 +332,20 @@ struct SubscriptionReceiveScreen: View {
+     }
+ }
+ 
+-/// The export listener (#T592): the TV serves one page whose button downloads the backup file the TV made.
++/// The export listener (#T592, locked down in #T602): the TV serves one page whose button downloads the
++/// already-encrypted backup file once, then the listener closes.
+ @MainActor @Observable final class BackupExportServer {
+     private(set) var address: String?
+     private(set) var note: String?
++    /// True after the one download went out and the listener closed.
++    private(set) var sent = false
+     private var server: MusicExtensionReceiver.Server?
+ 
+     func start(backup: Data, name: String) {
+         guard server == nil else { return }
+         let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+         let made = MusicExtensionReceiver.Server(token: token, page: Self.page, download: (name, backup)) { _ in false }
++        made.onDownloaded = { [weak self] in Task { @MainActor in self?.sent = true; self?.stop() } }
+         server = made
+         Task {
+             do {
+@@ -355,18 +362,21 @@ struct SubscriptionReceiveScreen: View {
+     <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+     <title>XiPlayer</title></head><body style="font-family:-apple-system,sans-serif;max-width:560px;margin:32px auto;padding:0 16px">
+     <h2>XiPlayer backup</h2>
+-    <p>Download the backup file from your Apple TV. It holds every subscription and the saved sign-ins; keep it safe.</p>
++    <p>Download the backup file from your Apple TV. It is encrypted with the backup password set on the TV; you need it to restore.</p>
+     <p><a id="d" style="font-size:18px"><button style="font-size:18px;padding:10px 20px">Download Backup</button></a></p>
+     <script>document.getElementById('d').href = location.pathname + '/dl';</script>
+     </body></html>
+     """
+ }
+ 
+-/// The restore listener (#T592): a phone picks the backup file on the TV's page and sends it; the TV asks
+-/// before merging it in.
++/// The restore listener (#T592, locked down in #T602): a phone picks the backup file on the TV's page and sends
++/// it; the TV asks before merging it in. A locked file waits for its password first; the listener closes the
++/// moment a restore succeeds.
+ @MainActor @Observable final class BackupRestoreServer {
+     private(set) var address: String?
+     private(set) var pending: SubscriptionBackup?
++    /// A locked file that arrived whole, waiting for its password.
++    private(set) var locked: String?
+     private(set) var note: String?
+     private var server: MusicExtensionReceiver.Server?
+ 
+@@ -386,18 +396,26 @@ struct SubscriptionReceiveScreen: View {
+         }
+     }
+ 
+-    func stop() { server?.stop(); server = nil; address = nil; pending = nil }
++    func stop() { server?.stop(); server = nil; address = nil; pending = nil; locked = nil }
+ 
+     private func received(_ text: String) -> Bool {
+-        guard pending == nil else { return false }
+-        guard let backup = SubscriptionBackup.decode(text) else { note = L10n.text("This file is not a XiPlayer backup."); return false }
++        guard pending == nil, locked == nil else { return false }
++        if let backup = SubscriptionBackup.decode(text) { pending = backup; note = nil; return true }
++        if BackupProtection.isProtected(text) { locked = text; note = nil; return true }
++        note = L10n.text("This file is not a XiPlayer backup.")
++        return false
++    }
++
++    func reject() { pending = nil; locked = nil }
++
++    /// Tries the password on the waiting locked file. True when it opened and became the pending restore.
++    func unlock(_ password: String) -> Bool {
++        guard let text = locked, let backup = BackupProtection.decrypt(text, password: password) else { return false }
++        locked = nil
+         pending = backup
+-        note = nil
+         return true
+     }
+ 
+-    func reject() { pending = nil }
+-
+     static let page = """
+     <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+     <title>XiPlayer</title></head><body style="font-family:-apple-system,sans-serif;max-width:560px;margin:32px auto;padding:0 16px">
+@@ -455,33 +473,57 @@ private struct TVBackupExportScreen: View {
+     @Environment(Store.self) private var store
+     @Environment(\.dismiss) private var dismiss
+     @State private var server = BackupExportServer()
++    // #T602: the backup is encrypted with this password before the listener even starts.
++    @State private var password = ""
++    @State private var passwordCheck = ""
++    @State private var failed: String?
+     var body: some View {
+         VStack(spacing: 24) {
+             Text(L10n.text("Export Backup")).font(.title2.bold())
+-            Text(L10n.text("Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe."))
+-                .multilineTextAlignment(.center)
+-            if let address = server.address {
+-                if let image = QRCode.image(address, scale: 8) {
+-                    Image(image, scale: 1, label: Text(L10n.text("Address code"))).interpolation(.none).resizable().scaledToFit()
+-                        .frame(width: 320, height: 320).background(.white)
+-                }
+-                Text(address).font(.system(size: 28, weight: .semibold, design: .monospaced)).accessibilityIdentifier("backup.export.address")
++            if server.address == nil, !server.sent {
++                Text(L10n.text("Set a backup password. The whole backup file is encrypted with it before it leaves the Apple TV; you need it to restore."))
++                    .multilineTextAlignment(.center)
++                SecureField(L10n.text("Password (6+ characters)"), text: $password).frame(width: 520)
++                SecureField(L10n.text("Confirm password"), text: $passwordCheck).frame(width: 520)
++                if let failed { Text(failed).foregroundStyle(.secondary) }
++                Button(L10n.text("Encrypt and Continue")) { start() }.accessibilityIdentifier("backup.export.start")
+             } else {
+-                Text(L10n.text("Starting…")).font(.title3)
++                Text(L10n.text("Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password."))
++                    .multilineTextAlignment(.center)
++                if let address = server.address {
++                    if let image = QRCode.image(address, scale: 8) {
++                        Image(image, scale: 1, label: Text(L10n.text("Address code"))).interpolation(.none).resizable().scaledToFit()
++                            .frame(width: 320, height: 320).background(.white)
++                    }
++                    Text(address).font(.system(size: 28, weight: .semibold, design: .monospaced)).accessibilityIdentifier("backup.export.address")
++                } else if server.sent {
++                    Text(L10n.text("Downloaded. The listener is closed.")).font(.title3)
++                } else {
++                    Text(L10n.text("Starting…")).font(.title3)
++                }
++                if let note = server.note { Text(note).foregroundStyle(.secondary) }
+             }
+-            if let note = server.note { Text(note).foregroundStyle(.secondary) }
+             Button(L10n.text("Close")) { dismiss() }
+         }
+         .padding(50)
+         .frame(maxWidth: .infinity, maxHeight: .infinity)
+         .background(Color(red: 0.03, green: 0.03, blue: 0.10).ignoresSafeArea())
+-        .onAppear {
+-            if let data = try? store.makeSubscriptionBackup().encoded() {
+-                server.start(backup: data, name: SubscriptionBackup.fileName())
+-            }
+-        }
+         .onDisappear { server.stop() }
+     }
++
++    private func start() {
++        guard BackupProtection.acceptable(password) else { failed = L10n.text("The password needs at least 6 characters."); return }
++        guard password == passwordCheck else { failed = L10n.text("Passwords don't match."); return }
++        failed = nil
++        let chosen = password
++        password = ""; passwordCheck = ""
++        do {
++            let data = try BackupProtection.encrypt(store.makeSubscriptionBackup(), password: chosen)
++            server.start(backup: data, name: SubscriptionBackup.fileName())
++        } catch {
++            failed = L10n.text("Couldn't write the backup: %@", error.localizedDescription)
++        }
++    }
+ }
+ 
+ private struct TVBackupRestoreScreen: View {
+@@ -489,6 +531,8 @@ private struct TVBackupRestoreScreen: View {
+     @Environment(\.dismiss) private var dismiss
+     @State private var server = BackupRestoreServer()
+     @State private var restored: String?
++    @State private var unlock = ""
++    @State private var unlockNote: String?
+     private enum Field { case accept, discard, close }
+     @FocusState private var focus: Field?
+     var body: some View {
+@@ -501,15 +545,26 @@ private struct TVBackupRestoreScreen: View {
+                         .frame(width: 320, height: 320).background(.white)
+                 }
+                 Text(address).font(.system(size: 28, weight: .semibold, design: .monospaced)).accessibilityIdentifier("backup.restore.address")
+-            } else {
++            } else if restored == nil {
+                 Text(L10n.text("Starting…")).font(.title3)
+             }
++            if server.locked != nil {
++                Text(L10n.text("This backup is locked. Enter the password it was exported with.")).multilineTextAlignment(.center)
++                SecureField(L10n.text("Password"), text: $unlock).frame(width: 520)
++                Button(L10n.text("Unlock")) {
++                    unlockNote = server.unlock(unlock) ? nil : L10n.text("Wrong password or damaged file.")
++                    unlock = ""
++                }
++                .accessibilityIdentifier("backup.restore.unlock")
++                if let unlockNote { Text(unlockNote).foregroundStyle(.secondary) }
++            }
+             if let backup = server.pending {
+                 Text(backupRestorePrompt(backup, store: store)).font(.headline).multilineTextAlignment(.center).accessibilityIdentifier("backup.restore.pending")
+                 HStack(spacing: 24) {
+                     Button(L10n.text("Restore")) {
++                        // The merge succeeded: the listener has done its job and closes right away (#T602).
+                         restored = store.restoreSubscriptionBackup(backup)
+-                        server.reject()
++                        server.stop()
+                     }
+                     .accessibilityIdentifier("backup.restore.accept").focused($focus, equals: .accept)
+                     Button(L10n.text("Discard")) { server.reject() }.focused($focus, equals: .discard)
+diff --git a/App/SettingsView.swift b/App/SettingsView.swift
+index 881f85de..ffdf393a 100644
+--- a/App/SettingsView.swift
++++ b/App/SettingsView.swift
+@@ -3493,13 +3493,19 @@ private struct BackupSubscriptionsPage: View {
+     @State private var pending: SubscriptionBackup?
+     @State private var message: String?
+     @State private var failure: String?
++    // #T602: the file is encrypted with a password the user sets at export and re-enters at restore.
++    @State private var settingPassword = false
++    @State private var password = ""
++    @State private var passwordCheck = ""
++    @State private var locked: String?
++    @State private var unlock = ""
+ 
+     private struct ShareFile: Identifiable { let id = UUID(); let url: URL }
+ 
+     var body: some View {
+         Form { Group {
+             Section {
+-                Button { export() } label: {
++                Button { password = ""; passwordCheck = ""; settingPassword = true } label: {
+                     FormLabel(symbol: "square.and.arrow.up", tint: .blue, title: L10n.text("Export Backup")).foregroundStyle(.primary)
+                 }
+                 .accessibilityIdentifier("backup.export")
+@@ -3516,6 +3522,21 @@ private struct BackupSubscriptionsPage: View {
+         .sheet(isPresented: $picking) {
+             CopyingDocumentPicker(types: [.json], onPick: picked, onCancel: { picking = false })
+         }
++        .alert(L10n.text("Set a backup password"), isPresented: $settingPassword) {
++            SecureField(L10n.text("Password (6+ characters)"), text: $password)
++            SecureField(L10n.text("Confirm password"), text: $passwordCheck)
++            Button(L10n.text("Encrypt and Share")) { export() }
++            Button(L10n.text("Cancel"), role: .cancel) { password = ""; passwordCheck = "" }
++        } message: {
++            Text(L10n.text("The whole backup file is encrypted with this password. You need it to restore."))
++        }
++        .alert(L10n.text("Backup password"), isPresented: Binding(get: { locked != nil }, set: { if !$0 { locked = nil; unlock = "" } })) {
++            SecureField(L10n.text("Password"), text: $unlock)
++            Button(L10n.text("Unlock")) { openLocked() }
++            Button(L10n.text("Cancel"), role: .cancel) { locked = nil; unlock = "" }
++        } message: {
++            Text(L10n.text("This backup is locked. Enter the password it was exported with."))
++        }
+         .alert(L10n.text("Merge this backup into your subscriptions?"),
+                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+                presenting: pending) { backup in
+@@ -3533,8 +3554,20 @@ private struct BackupSubscriptionsPage: View {
+     }
+ 
+     private func export() {
++        let chosen = password
++        let check = passwordCheck
++        password = ""; passwordCheck = ""
++        guard BackupProtection.acceptable(chosen) else {
++            failure = L10n.text("The password needs at least 6 characters.")
++            return
++        }
++        guard chosen == check else {
++            failure = L10n.text("Passwords don't match.")
++            return
++        }
+         do {
+-            let data = try store.makeSubscriptionBackup().encoded()
++            // Encrypted before it touches disk: the temp file and everything the share sheet does with it are ciphertext (#T602).
++            let data = try BackupProtection.encrypt(store.makeSubscriptionBackup(), password: chosen)
+             let url = URL.temporaryDirectory.appending(path: SubscriptionBackup.fileName())
+             try data.write(to: url, options: .atomic)
+             share = ShareFile(url: url)
+@@ -3546,11 +3579,30 @@ private struct BackupSubscriptionsPage: View {
+     private func picked(_ url: URL) {
+         picking = false
+         defer { try? FileManager.default.removeItem(at: url) }
+-        guard let text = try? String(contentsOf: url, encoding: .utf8), let backup = SubscriptionBackup.decode(text) else {
++        guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+             failure = L10n.text("This file is not a XiPlayer backup.")
+             return
+         }
+-        pending = backup
++        if let backup = SubscriptionBackup.decode(text) {
++            pending = backup
++        } else if BackupProtection.isProtected(text) {
++            unlock = ""
++            locked = text
++        } else {
++            failure = L10n.text("This file is not a XiPlayer backup.")
++        }
++    }
++
++    private func openLocked() {
++        guard let text = locked else { return }
++        if let backup = BackupProtection.decrypt(text, password: unlock) {
++            locked = nil; unlock = ""
++            pending = backup
++        } else {
++            unlock = ""
++            failure = L10n.text("Wrong password or damaged file.")
++            locked = nil
++        }
+     }
+ 
+     /// What the restore asks before merging: how many subscriptions are new, and which sign-ins travel along.
+diff --git a/Sources/TVCore/BackupProtection.swift b/Sources/TVCore/BackupProtection.swift
+new file mode 100644
+index 00000000..0925a378
+--- /dev/null
++++ b/Sources/TVCore/BackupProtection.swift
+@@ -0,0 +1,99 @@
++import CommonCrypto
++import CryptoKit
++import Foundation
++
++/// The backup password envelope (#T602, 打包前闸门): a backup that carries sign-ins never travels or rests as
++/// plaintext. Export encrypts the whole file with a backup password the user sets (PBKDF2-SHA256, 250k rounds,
++/// AES-256-GCM, random salt and nonce per file), so the tvOS local-HTTP hop only ever serves ciphertext and the
++/// phone page / share sheet / Files copy are equally safe. Restore asks for the password. Nothing here is
++/// logged. v1 plaintext backups still decode through SubscriptionBackup.decode for reading only; new exports
++/// are always encrypted.
++public enum BackupProtection {
++    /// The envelope as it sits in the file: metadata in the clear, every secret inside `ciphertext`.
++    public struct Envelope: Codable, Sendable {
++        public struct Protection: Codable, Sendable {
++            public var kdf = "pbkdf2-sha256"
++            public var rounds = 250_000
++            public var salt: String
++            public var cipher = "aes-256-gcm"
++            public var nonce: String
++            public var ciphertext: String
++        }
++        public var app = "XiPlayer"
++        public var kind = "subscriptions-backup"
++        public var version = 2
++        public var created = Date()
++        public var platform = ""
++        public var protection: Protection
++    }
++
++    /// True when the text is a locked backup envelope (vs a v1 plaintext file, vs not a backup at all).
++    public static func isProtected(_ text: String) -> Bool {
++        guard let data = text.data(using: .utf8),
++              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
++              object["app"] as? String == "XiPlayer", object["kind"] as? String == "subscriptions-backup" else { return false }
++        return object["protection"] is [String: Any]
++    }
++
++    /// The floor the screens enforce before they even call encrypt: six characters, on any keyboard.
++    public static func acceptable(_ password: String) -> Bool {
++        password.count >= 6
++    }
++
++    /// Encrypts an encoded backup with the user's password. The password never leaves the call.
++    public static func encrypt(_ backup: SubscriptionBackup, password: String) throws -> Data {
++        let plain = try backup.encoded()
++        let salt = Data((0 ..< 16).map { _ in UInt8.random(in: .min ... .max) })
++        let rounds = 250_000
++        guard let key = key(password: password, salt: salt, rounds: rounds) else { throw CocoaError(.coderWriteError) }
++        let nonce = AES.GCM.Nonce()
++        let sealed = try AES.GCM.seal(plain, using: key, nonce: nonce)
++        var envelope = Envelope(protection: .init(salt: salt.base64EncodedString(),
++                                                  nonce: Data(nonce).base64EncodedString(),
++                                                  ciphertext: (sealed.ciphertext + sealed.tag).base64EncodedString()))
++        envelope.platform = backup.platform
++        let encoder = JSONEncoder()
++        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
++        encoder.dateEncodingStrategy = .iso8601
++        return try encoder.encode(envelope)
++    }
++
++    /// Opens an envelope with the password. Nil on a wrong password, a damaged file, or a file that is not an
++    /// envelope at all (a v1 plaintext backup decodes through SubscriptionBackup.decode instead).
++    public static func decrypt(_ text: String, password: String) -> SubscriptionBackup? {
++        guard let data = text.data(using: .utf8) else { return nil }
++        let decoder = JSONDecoder()
++        decoder.dateDecodingStrategy = .iso8601
++        guard let envelope = try? decoder.decode(Envelope.self, from: data),
++              envelope.app == "XiPlayer", envelope.kind == "subscriptions-backup",
++              envelope.protection.kdf == "pbkdf2-sha256", envelope.protection.cipher == "aes-256-gcm",
++              let salt = Data(base64Encoded: envelope.protection.salt),
++              let nonceData = Data(base64Encoded: envelope.protection.nonce),
++              let combined = Data(base64Encoded: envelope.protection.ciphertext), combined.count > 16,
++              let key = key(password: password, salt: salt, rounds: envelope.protection.rounds),
++              let nonce = try? AES.GCM.Nonce(data: nonceData) else { return nil }
++        let box = try? AES.GCM.SealedBox(nonce: nonce, ciphertext: Data(combined.dropLast(16)), tag: Data(combined.suffix(16)))
++        guard let box, let plain = try? AES.GCM.open(box, using: key) else { return nil }
++        return try? SubscriptionBackup.decoder.decode(SubscriptionBackup.self, from: plain)
++    }
++
++    /// PBKDF2-HMAC-SHA256 through CommonCrypto (CryptoKit has no password KDF). Nil only on a parameter error.
++    private static func key(password: String, salt: Data, rounds: Int) -> SymmetricKey? {
++        var derived = Data(repeating: 0, count: 32)
++        let status: Int32 = derived.withUnsafeMutableBytes { derivedBytes in
++            password.withCString { passwordBytes in
++                salt.withUnsafeBytes { saltBytes in
++                    CCKeyDerivationPBKDF(CCPBKDFAlgorithm(kCCPBKDF2),
++                                         passwordBytes, strlen(passwordBytes),
++                                         saltBytes.baseAddress?.assumingMemoryBound(to: UInt8.self), salt.count,
++                                         CCPseudoRandomAlgorithm(kCCPRFHmacAlgSHA256), UInt32(rounds),
++                                         derivedBytes.baseAddress, derivedBytes.count)
++                }
++            }
++        }
++        guard status == kCCSuccess else { return nil }
++        let key = SymmetricKey(data: derived)
++        derived.resetBytes(in: derived.indices)
++        return key
++    }
++}
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 50812111..63a180d8 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2540,3 +2540,18 @@
+ "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe.";
+ "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page.";
+ "Couldn't write the backup: %@" = "Couldn't write the backup: %@";
++/* 备份口令加密 (#T602) */
++"Set a backup password" = "Set a backup password";
++"Password (6+ characters)" = "Password (6+ characters)";
++"Confirm password" = "Confirm password";
++"Encrypt and Share" = "Encrypt and Share";
++"The whole backup file is encrypted with this password. You need it to restore." = "The whole backup file is encrypted with this password. You need it to restore.";
++"Backup password" = "Backup password";
++"This backup is locked. Enter the password it was exported with." = "This backup is locked. Enter the password it was exported with.";
++"Wrong password or damaged file." = "Wrong password or damaged file.";
++"The password needs at least 6 characters." = "The password needs at least 6 characters.";
++"Passwords don't match." = "Passwords don't match.";
++"Set a backup password. The whole backup file is encrypted with it before it leaves the Apple TV; you need it to restore." = "Set a backup password. The whole backup file is encrypted with it before it leaves the Apple TV; you need it to restore.";
++"Encrypt and Continue" = "Encrypt and Continue";
++"Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password.";
++"Downloaded. The listener is closed." = "Downloaded. The listener is closed.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index 9e82994a..782c9d7f 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2628,3 +2628,18 @@
+ "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "同じ Wi-Fi 上のスマホやパソコンでコードを読み取り、ページの Download Backup をタップしてください。ログイン情報を含むので、大切に保管してください。";
+ "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "同じ Wi-Fi 上のスマホやパソコンでコードを読み取り、ページでバックアップファイルを選んでください。";
+ "Couldn't write the backup: %@" = "バックアップを書き込めませんでした：%@";
++/* 备份口令加密 (#T602) */
++"Set a backup password" = "バックアップのパスワードを設定";
++"Password (6+ characters)" = "パスワード（6文字以上）";
++"Confirm password" = "パスワード（確認）";
++"Encrypt and Share" = "暗号化して共有";
++"The whole backup file is encrypted with this password. You need it to restore." = "バックアップファイル全体がこのパスワードで暗号化されます。復元時に必要です。";
++"Backup password" = "バックアップのパスワード";
++"This backup is locked. Enter the password it was exported with." = "このバックアップは暗号化されています。書き出し時のパスワードを入力してください。";
++"Wrong password or damaged file." = "パスワードが違うか、ファイルが壊れています。";
++"The password needs at least 6 characters." = "パスワードは6文字以上にしてください。";
++"Passwords don't match." = "パスワードが一致しません。";
++"Set a backup password. The whole backup file is encrypted with it before it leaves the Apple TV; you need it to restore." = "バックアップのパスワードを設定してください。ファイルはApple TVから出る前に全体が暗号化されます。復元時に必要です。";
++"Encrypt and Continue" = "暗号化して続ける";
++"Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "同じWi-Fiのスマホやパソコンでコードを読み取り、ページのバックアップをダウンロードをタップしてください。ファイルはバックアップのパスワードで暗号化されています。";
++"Downloaded. The listener is closed." = "ダウンロード済み。リスナーは閉じました。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 9717f468..cbfb216f 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2557,3 +2557,18 @@
+ "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "用同一 Wi-Fi 下的手机或电脑扫码，在页面上点下载备份。文件含登录信息，请妥善保管。";
+ "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "用同一 Wi-Fi 下的手机或电脑扫码，在页面上选择备份文件。";
+ "Couldn't write the backup: %@" = "无法写入备份：%@";
++/* 备份口令加密 (#T602) */
++"Set a backup password" = "设置备份密码";
++"Password (6+ characters)" = "密码（至少 6 位）";
++"Confirm password" = "确认密码";
++"Encrypt and Share" = "加密并分享";
++"The whole backup file is encrypted with this password. You need it to restore." = "整个备份文件将用该密码加密，恢复时需要输入。";
++"Backup password" = "备份密码";
++"This backup is locked. Enter the password it was exported with." = "此备份已加密，请输入导出时设置的密码。";
++"Wrong password or damaged file." = "密码错误或文件已损坏。";
++"The password needs at least 6 characters." = "密码至少需要 6 位。";
++"Passwords don't match." = "两次输入的密码不一致。";
++"Set a backup password. The whole backup file is encrypted with it before it leaves the Apple TV; you need it to restore." = "设置备份密码。备份文件在离开 Apple TV 前即整体加密，恢复时需要输入该密码。";
++"Encrypt and Continue" = "加密并继续";
++"Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "用同一 Wi-Fi 下的手机或电脑扫码，在页面上点下载备份。文件已用你的备份密码加密。";
++"Downloaded. The listener is closed." = "已下载，监听已关闭。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 064b3551..a203d8d9 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2517,3 +2517,18 @@
+ "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "用同一 Wi-Fi 下的手機或電腦掃碼，在頁面上點「下載備份」。檔案含登入資訊，請妥善保管。";
+ "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "用同一 Wi-Fi 下的手機或電腦掃碼，在頁面上選擇備份檔案。";
+ "Couldn't write the backup: %@" = "無法寫入備份：%@";
++/* 备份口令加密 (#T602) */
++"Set a backup password" = "設定備份密碼";
++"Password (6+ characters)" = "密碼（至少 6 位）";
++"Confirm password" = "確認密碼";
++"Encrypt and Share" = "加密並分享";
++"The whole backup file is encrypted with this password. You need it to restore." = "整個備份檔案將用該密碼加密，還原時需要輸入。";
++"Backup password" = "備份密碼";
++"This backup is locked. Enter the password it was exported with." = "此備份已加密，請輸入匯出時設定的密碼。";
++"Wrong password or damaged file." = "密碼錯誤或檔案已損毀。";
++"The password needs at least 6 characters." = "密碼至少需要 6 位。";
++"Passwords don't match." = "兩次輸入的密碼不一致。";
++"Set a backup password. The whole backup file is encrypted with it before it leaves the Apple TV; you need it to restore." = "設定備份密碼。備份檔案在離開 Apple TV 前即整體加密，還原時需要輸入該密碼。";
++"Encrypt and Continue" = "加密並繼續";
++"Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "用同一 Wi-Fi 下的手機或電腦掃碼，在頁面上點下載備份。檔案已用你的備份密碼加密。";
++"Downloaded. The listener is closed." = "已下載，監聽已關閉。";
+diff --git a/Tests/TVCoreTests/BackupProtectionTests.swift b/Tests/TVCoreTests/BackupProtectionTests.swift
+new file mode 100644
+index 00000000..4cfd3a8a
+--- /dev/null
++++ b/Tests/TVCoreTests/BackupProtectionTests.swift
+@@ -0,0 +1,59 @@
++import Foundation
++import Testing
++@testable import TVCore
++
++/// #T602: every account here is made up; no real cookie, token or password ever enters a test.
++private func fakeBackup() -> SubscriptionBackup {
++    var backup = SubscriptionBackup()
++    backup.platform = "tvos"
++    backup.subscriptions = [SubscriptionBackup.Entry(address: "https://fake.example/list.json", name: "Fake", enabled: true, rank: 0)]
++    backup.importedFiles = ["fake.txt": "FakeChannel,http://fake.example/stream"]
++    var accounts = CloudDriveAccounts()
++    accounts.quarkCookie = "FAKE-COOKIE-NOT-REAL"
++    backup.cloudDriveAccounts = accounts
++    return backup
++}
++
++@Test func encryptedBackupRoundTripsWithTheRightPassword() throws {
++    let data = try BackupProtection.encrypt(fakeBackup(), password: "fake-pass-1")
++    let text = String(decoding: data, as: UTF8.self)
++    #expect(BackupProtection.isProtected(text))
++    // The ciphertext never contains a sign-in or a subscription address in the clear.
++    #expect(!text.contains("FAKE-COOKIE-NOT-REAL"))
++    #expect(!text.contains("fake.example"))
++    // A locked file is not mistaken for a plaintext backup.
++    #expect(SubscriptionBackup.decode(text) == nil)
++    let opened = BackupProtection.decrypt(text, password: "fake-pass-1")
++    #expect(opened?.subscriptions.first?.address == "https://fake.example/list.json")
++    #expect(opened?.cloudDriveAccounts?.quarkCookie == "FAKE-COOKIE-NOT-REAL")
++    #expect(opened?.importedFiles["fake.txt"] == "FakeChannel,http://fake.example/stream")
++}
++
++@Test func wrongPasswordAndTamperingBothFailClosed() throws {
++    let text = String(decoding: try BackupProtection.encrypt(fakeBackup(), password: "fake-pass-1"), as: UTF8.self)
++    #expect(BackupProtection.decrypt(text, password: "fake-pass-2") == nil)
++    #expect(BackupProtection.decrypt(text, password: "") == nil)
++    // One flipped character in the ciphertext breaks the GCM tag: nothing decrypts.
++    var tampered = text
++    if let index = tampered.lastIndex(of: "A") {
++        tampered.replaceSubrange(index ... index, with: "B")
++        #expect(BackupProtection.decrypt(tampered, password: "fake-pass-1") == nil)
++    }
++    // A plaintext v1 file is not an envelope and never opens through the password path.
++    let plain = String(decoding: try fakeBackup().encoded(), as: UTF8.self)
++    #expect(!BackupProtection.isProtected(plain))
++    #expect(BackupProtection.decrypt(plain, password: "fake-pass-1") == nil)
++    #expect(SubscriptionBackup.decode(plain) != nil)
++}
++
++@Test func twoExportsOfTheSameBackupDiffer() throws {
++    let first = try BackupProtection.encrypt(fakeBackup(), password: "fake-pass-1")
++    let second = try BackupProtection.encrypt(fakeBackup(), password: "fake-pass-1")
++    // Random salt and nonce per file: identical inputs never give identical files.
++    #expect(first != second)
++}
++
++@Test func passwordFloorIsSixCharacters() {
++    #expect(!BackupProtection.acceptable("12345"))
++    #expect(BackupProtection.acceptable("123456"))
++}
