@@ -36,17 +36,21 @@ public struct MusicMVResolver: Sendable {
         self.bilibiliSearch = bilibiliSearch
     }
 
-    public func resolve(_ track: MusicTrack) async -> MusicMVSource? {
+    public func resolve(_ track: MusicTrack, excluding: [MusicMVSource] = []) async -> MusicMVSource? {
         guard track.source == nil else { return nil }
-        let steps: [@Sendable () async throws -> URL?] = [
-            { try await netease(track) }, { try await qq(track) }, { try await kuwo(track) }, { try await kugou(track) },
+        let steps: [@Sendable () async throws -> MusicMVSource?] = [
+            { try await netease(track).map { MusicMVSource.direct($0, platform: .netease) } },
+            { try await qq(track).map { MusicMVSource.direct($0, platform: .qq) } },
+            { try await kuwo(track).map { MusicMVSource.direct($0, platform: .kuwo) } },
+            { try await kugou(track).map { MusicMVSource.direct($0, platform: .kugou) } },
+            { try await bilibili(track) },
         ]
-        let platforms: [MusicPlatform] = [.netease, .qq, .kuwo, .kugou]
-        for (platform, step) in zip(platforms, steps) {
+        // The chain is deterministic, so a playback failure retries it with the tried sources excluded: the next
+        // platform's video comes out (#T587).
+        for step in steps {
             if Task.isCancelled { return nil }
-            if let url = try? await MusicHTTP.withTimeout(Self.stepTimeout, step) { return .direct(url, platform: platform) }
+            if let source = try? await MusicHTTP.withTimeout(Self.stepTimeout, step), !excluding.contains(source) { return source }
         }
-        if let hit = try? await MusicHTTP.withTimeout(Self.stepTimeout, { try await bilibili(track) }) { return hit }
         return nil
     }
 
@@ -88,8 +92,25 @@ public struct MusicMVResolver: Sendable {
 
     // MARK: NetEase
 
+    /// NetEase's own MV: by the song's NetEase id when the track carries one. A song playing from another catalog
+    /// has none, so it is looked up by title and artist with the strict match, then its id's MV the same way (#T587).
     func netease(_ track: MusicTrack) async throws -> URL? {
-        guard let songID = track.ids[.netease] else { return nil }
+        if let songID = track.ids[.netease] { return try await neteaseMV(songID, for: track) }
+        let keyword = track.title + " " + (track.artists.first ?? "")
+        let search = try await MusicHTTP.json(transport, MusicHTTP.request(
+            MusicHTTP.url("https://music.163.com/api/search/get", [("s", keyword), ("type", "1"), ("limit", "10")]), timeout: Self.stepTimeout,
+            headers: ["Referer": "https://music.163.com/"]), timeout: Self.stepTimeout)
+        for item in search[path: "result", "songs"]?.array ?? [] {
+            guard let songID = item["id"]?.int else { continue }
+            let artist = (item["artists"]?.array ?? []).compactMap { $0["name"]?.string }.joined(separator: "/")
+            guard Self.accepts(title: item["name"]?.string ?? "", author: artist,
+                               duration: item["duration"]?.double.map { $0 / 1000 }, for: track) else { continue }
+            if let url = try await neteaseMV(String(songID), for: track) { return url }
+        }
+        return nil
+    }
+
+    private func neteaseMV(_ songID: String, for track: MusicTrack) async throws -> URL? {
         let detail = try await MusicHTTP.json(transport, MusicHTTP.request(
             MusicHTTP.url("https://music.163.com/api/song/detail/", [("ids", "[\(songID)]")]), timeout: Self.stepTimeout,
             headers: ["Referer": "https://music.163.com/"]), timeout: Self.stepTimeout)

@@ -1115,49 +1115,93 @@ struct MusicExtensionsSection: View {
 
 // MARK: - Music video (#T504)
 
-/// A music video ready to play over Now Playing.
+/// A music video ready to play over Now Playing, carrying the way to the song's next platform when this address
+/// will not play (#T587).
 struct MusicMVPlayback: Identifiable {
     let id = UUID()
     let url: URL
     let headers: [String: String]
+    /// The next platform's video readied for play, or nil when the song has no more candidates.
+    let advance: @MainActor () async -> MusicMVPlayback?
 
-    /// Resolves the song's video and pauses the music for it; nil when the address could not be had.
+    /// Resolves the song's video and pauses the music for it; nil when no address could be had.
     @MainActor static func start(_ music: MusicPlaybackSession) async -> MusicMVPlayback? {
-        guard let stream = await music.mvStream() else { return nil }
+        guard let candidate = music.mv, let playback = await make(music, candidate: candidate, tried: []) else { return nil }
         music.willPlayMV()
-        return MusicMVPlayback(url: stream.url, headers: stream.headers)
+        return playback
+    }
+
+    @MainActor private static func make(_ music: MusicPlaybackSession, candidate: MusicMVSource, tried: [MusicMVSource]) async -> MusicMVPlayback? {
+        guard let stream = await music.mvStream(for: candidate) else { return await next(music, tried: tried + [candidate]) }
+        return MusicMVPlayback(url: stream.url, headers: stream.headers, advance: { await next(music, tried: tried + [candidate]) })
+    }
+
+    @MainActor private static func next(_ music: MusicPlaybackSession, tried: [MusicMVSource]) async -> MusicMVPlayback? {
+        guard let track = music.track else { return nil }
+        var tried = tried
+        while let candidate = await MusicMVResolver().resolve(track, excluding: tried) {
+            tried.append(candidate)
+            if let stream = await music.mvStream(for: candidate) {
+                return MusicMVPlayback(url: stream.url, headers: stream.headers, advance: { await next(music, tried: tried) })
+            }
+        }
+        return nil
     }
 }
 
 /// The video full screen. Leaving it, by the close button or the remote's Menu button, puts the music back.
+/// A video that will not play moves to the song's next platform; when none play, a message replaces the black
+/// screen (#T587).
 struct MusicMVCover: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
-    let playback: MusicMVPlayback
+    @State private var playback: MusicMVPlayback
+    @State private var exhausted = false
+
+    init(playback: MusicMVPlayback) { _playback = State(initialValue: playback) }
 
     var body: some View {
-        MusicMVPlayerController(playback: playback)
-            .ignoresSafeArea()
-            .background(Color.black.ignoresSafeArea())
-            #if os(iOS)
-            .overlay(alignment: .topLeading) {
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.body.weight(.bold)).foregroundStyle(.white)
-                        .frame(width: 40, height: 40).background(.black.opacity(0.5), in: Circle())
-                }
-                .padding(16).accessibilityLabel(L10n.text("Close"))
+        Group {
+            if exhausted {
+                Text(L10n.text("No playable music video was found for this song."))
+                    .foregroundStyle(.white).multilineTextAlignment(.center).padding(40)
+            } else {
+                MusicMVPlayerController(playback: playback, onFailure: advance)
+                    .id(playback.id)
             }
-            #endif
-            .onDisappear { store.music.didEndMV() }
+        }
+        .ignoresSafeArea()
+        .background(Color.black.ignoresSafeArea())
+        #if os(iOS)
+        .overlay(alignment: .topLeading) {
+            Button { dismiss() } label: {
+                Image(systemName: "xmark").font(.body.weight(.bold)).foregroundStyle(.white)
+                    .frame(width: 40, height: 40).background(.black.opacity(0.5), in: Circle())
+            }
+            .padding(16).accessibilityLabel(L10n.text("Close"))
+        }
+        #endif
+        .onDisappear { store.music.didEndMV() }
+    }
+
+    private func advance() {
+        Task { @MainActor in
+            if let next = await playback.advance() { playback = next } else { exhausted = true }
+        }
     }
 }
 
 private struct MusicMVPlayerController: UIViewControllerRepresentable {
     let playback: MusicMVPlayback
+    let onFailure: () -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onFailure: onFailure) }
 
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let options: [String: Any]? = playback.headers.isEmpty ? nil : ["AVURLAssetHTTPHeaderFieldsKey": playback.headers]
-        let player = AVPlayer(playerItem: AVPlayerItem(asset: AVURLAsset(url: playback.url, options: options)))
+        let item = AVPlayerItem(asset: AVURLAsset(url: playback.url, options: options))
+        let player = AVPlayer(playerItem: item)
+        context.coordinator.watch(item: item)
         let controller = AVPlayerViewController()
         controller.player = player
         player.play()
@@ -1166,8 +1210,51 @@ private struct MusicMVPlayerController: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
 
-    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: ()) {
+    static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: Coordinator) {
+        coordinator.stop()
         controller.player?.pause()
         controller.player = nil
+    }
+
+    /// Reports a video that will not play, once: a failed item, a failed end, or twelve seconds without playback.
+    final class Coordinator {
+        let onFailure: () -> Void
+        private var observation: NSKeyValueObservation?
+        private var timeout: DispatchWorkItem?
+        private var item: AVPlayerItem?
+        private var fired = false
+
+        init(onFailure: @escaping () -> Void) { self.onFailure = onFailure }
+
+        func watch(item: AVPlayerItem) {
+            self.item = item
+            observation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+                guard item.status == .failed else { return }
+                self?.fire()
+            }
+            NotificationCenter.default.addObserver(self, selector: #selector(failedToEnd), name: .AVPlayerItemFailedToPlayToEndTime, object: item)
+            let timeout = DispatchWorkItem { [weak self] in
+                guard let self, let item = self.item, item.status != .readyToPlay else { return }
+                self.fire()
+            }
+            self.timeout = timeout
+            DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: timeout)
+        }
+
+        @objc private func failedToEnd() { fire() }
+
+        private func fire() {
+            guard !fired else { return }
+            fired = true
+            DispatchQueue.main.async { self.onFailure() }
+        }
+
+        func stop() {
+            timeout?.cancel()
+            observation?.invalidate()
+            NotificationCenter.default.removeObserver(self)
+        }
+
+        deinit { NotificationCenter.default.removeObserver(self) }
     }
 }

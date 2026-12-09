@@ -448,14 +448,13 @@ typealias MusicTrack = TVCore.MusicTrack
     }
 
     /// The video's address and headers, ready to play. Bilibili's is resolved to a plain file, which AVPlayer opens.
-    func mvStream() async -> (url: URL, headers: [String: String])? {
-        switch mv {
+    func mvStream(for source: MusicMVSource) async -> (url: URL, headers: [String: String])? {
+        switch source {
         case .direct(let url, _): return (url, [:])
         case .bilibili(let bvid, let title):
             guard let channel = try? await BilibiliHome.channel(bvid: bvid, title: title, quality: 32),
                   ["http", "https"].contains(channel.url.scheme?.lowercased() ?? "") else { return nil }
             return (channel.url, channel.headers)
-        case nil: return nil
         }
     }
 
