@@ -18,9 +18,13 @@ public enum CloudStreams {
         public let name: String
         /// Headers made afresh for every request, for a server that signs each one with the time (飞牛影视's `Authx`).
         public let freshHeaders: (@Sendable (URL) -> [String: String])?
+        /// Domain suffixes the Cookie header may travel to, and only over HTTPS: a redirect anywhere else drops it,
+        /// so a drive's signed address can't hand the account's cookies to a foreign host (T578). Nil keeps every header.
+        public let cookieHosts: [String]?
         public init(url: URL, headers: [String: String], length: Int, name: String,
-                    freshHeaders: (@Sendable (URL) -> [String: String])? = nil) {
+                    freshHeaders: (@Sendable (URL) -> [String: String])? = nil, cookieHosts: [String]? = nil) {
             self.url = url; self.headers = headers; self.length = length; self.name = name; self.freshHeaders = freshHeaders
+            self.cookieHosts = cookieHosts
         }
     }
 
@@ -174,7 +178,12 @@ public enum CloudStreams {
 private final class CloudFetch: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     enum Event: Sendable { case response(URLResponse), data(Data), done(Error?) }
     private let sink: AsyncStream<Event>.Continuation
-    init(_ sink: AsyncStream<Event>.Continuation) { self.sink = sink }
+    private let cookieHosts: [String]?
+    init(_ sink: AsyncStream<Event>.Continuation, cookieHosts: [String]? = nil) { self.sink = sink; self.cookieHosts = cookieHosts }
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(CloudStreams.redirectRequest(request, cookieHosts: cookieHosts))
+    }
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
         sink.yield(.response(response))
@@ -188,6 +197,23 @@ private final class CloudFetch: NSObject, URLSessionDataDelegate, @unchecked Sen
 }
 
 extension CloudStreams {
+    /// A redirect's follow-up request with the Cookie header kept when the target is an HTTPS host inside
+    /// `cookieHosts` (a suffix match), and stripped anywhere else — a foreign host, or anywhere over plain HTTP.
+    /// A nil `cookieHosts` leaves the request untouched, as drives without the rule behave today.
+    static func redirectRequest(_ request: URLRequest, cookieHosts: [String]?) -> URLRequest {
+        guard let cookieHosts else { return request }
+        guard let url = request.url, let host = url.host?.lowercased(), url.scheme?.lowercased() == "https",
+              cookieHosts.contains(where: { allowed in
+                  let allowed = allowed.lowercased()
+                  return host == allowed || host.hasSuffix("." + allowed)
+              }) else {
+            var copy = request
+            copy.setValue(nil, forHTTPHeaderField: "Cookie")
+            return copy
+        }
+        return request
+    }
+
     /// Where an MP4's index (moov) is, from the file's first bytes: the top-level boxes' sizes lead there. When the
     /// media (`mdat`) comes first, everything after it. Nil when the boxes can't be followed.
     static func indexRange(_ head: Data, length: Int) -> Range<Int>? {
@@ -589,7 +615,7 @@ actor CloudByteStream {
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         let (events, sink) = AsyncStream.makeStream(of: CloudFetch.Event.self)
         let task = session.dataTask(with: request)
-        task.delegate = CloudFetch(sink)
+        task.delegate = CloudFetch(sink, cookieHosts: current.cookieHosts)
         var bytes = Data(), status = 0, flowing = false
         bytes.reserveCapacity(range.count)
         await withTaskCancellationHandler {
@@ -655,7 +681,7 @@ actor CloudByteStream {
             do {
                 let (events, sink) = AsyncStream.makeStream(of: CloudFetch.Event.self)
                 let task = session.dataTask(with: request)
-                task.delegate = CloudFetch(sink)
+                task.delegate = CloudFetch(sink, cookieHosts: current.cookieHosts)
                 var status = 0, end: Int?, body = Data(), failure: Error?, flowing = false
                 try await withTaskCancellationHandler {
                     task.resume()

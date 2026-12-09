@@ -11,6 +11,9 @@ actor BaiduFiles {
     static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
     /// The User-Agent Baidu's download links are handed to (its own clients'; as AList/OpenList send).
     static let downloadAgent = "pan.baidu.com"
+    /// The hosts a download may carry the account's cookies to (its CDN hosts answer the signed address on their
+    /// own): anywhere else, or anywhere on plain HTTP, the Cookie header is dropped at the redirect (T578).
+    static let downloadHosts = ["baidu.com", "baidupcs.com", "bcebos.com"]
     static let api = "https://pan.baidu.com/api"
     /// The web app's id, which every web API call names.
     static let appID = "250528"
@@ -139,7 +142,8 @@ actor BaiduFiles {
               let url = URL(string: address), let size = Self.number(item["size"]), size > 0 else {
             throw TVError.unsupported(L10n.text("%@ didn't return a link for this file. Try again.", self.name))
         }
-        return CloudStreams.Source(url: url, headers: ["Cookie": jar.header, "User-Agent": Self.downloadAgent], length: Int(size), name: name)
+        return CloudStreams.Source(url: url, headers: ["Cookie": jar.header, "User-Agent": Self.downloadAgent], length: Int(size), name: name,
+                                   cookieHosts: Self.downloadHosts)
     }
 
     static func isPlaylist(_ data: Data) -> Bool {
@@ -419,7 +423,7 @@ extension BaiduFiles {
         // The cookies ride along: without them Baidu answers the link's redirect with its sign-in page (a 200 the
         // player reads as broken media), which played as the bare "This operation couldn't be completed" (T576).
         return CloudStreams.Source(url: address, headers: ["User-Agent": agent, "Referer": "https://pan.baidu.com", "Cookie": jar.header],
-                                   length: Int(video.size), name: video.name)
+                                   length: Int(video.size), name: video.name, cookieHosts: Self.downloadHosts)
     }
 
     /// List a folder of the share. The parameters mirror the ones the drive's own share page sends.

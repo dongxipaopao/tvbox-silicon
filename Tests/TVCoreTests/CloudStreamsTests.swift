@@ -486,3 +486,33 @@ final class RangeServer: URLProtocol, @unchecked Sendable {
         Self.lock.withLock { if Self.limits[name] != nil, !answered { Self.cancelled[name, default: 0] += 1 } }
     }
 }
+
+struct CloudRedirectCookieTests {
+    private let hosts = ["baidu.com", "baidupcs.com", "bcebos.com"]
+    private func request(_ url: String) -> URLRequest {
+        var request = URLRequest(url: URL(string: url)!)
+        request.setValue("BDUSS=fake-test-cookie-not-real", forHTTPHeaderField: "Cookie")
+        request.setValue("netdisk;P2SP;", forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    @Test func cookieStaysOnBaiduHTTPSHosts() {
+        for url in ["https://d.pcs.baidu.com/file/1", "https://baidu.com/x", "https://ckjz2-d.baidupcs.com/file/1", "https://bj.bcebos.com/v"] {
+            let followed = CloudStreams.redirectRequest(request(url), cookieHosts: hosts)
+            #expect(followed.value(forHTTPHeaderField: "Cookie") == "BDUSS=fake-test-cookie-not-real", "cookie dropped for \(url)")
+        }
+    }
+
+    @Test func cookieIsDroppedOffListOrOffHTTPS() {
+        for url in ["https://evil-cdn.example.com/file/1", "https://baidu.com.evil.example/x", "http://d.pcs.baidu.com/file/1", "https://notbaidupcs.com/x"] {
+            let followed = CloudStreams.redirectRequest(request(url), cookieHosts: hosts)
+            #expect(followed.value(forHTTPHeaderField: "Cookie") == nil, "cookie leaked to \(url)")
+            #expect(followed.value(forHTTPHeaderField: "User-Agent") == "netdisk;P2SP;")
+        }
+    }
+
+    @Test func sourcesWithoutTheRuleAreUntouched() {
+        let followed = CloudStreams.redirectRequest(request("https://evil-cdn.example.com/file/1"), cookieHosts: nil)
+        #expect(followed.value(forHTTPHeaderField: "Cookie") == "BDUSS=fake-test-cookie-not-real")
+    }
+}
