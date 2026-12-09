@@ -1,0 +1,128 @@
+diff --git a/App/SettingsView.swift b/App/SettingsView.swift
+index 63170f43..881f85de 100644
+--- a/App/SettingsView.swift
++++ b/App/SettingsView.swift
+@@ -581,6 +581,11 @@ struct FormSettingsView: View {
+         self.group = group
+         _jumpTarget = State(initialValue: jump)
+     }
++    /// Fresh Bilibili, Douyin, source and cloud drive summaries for the account rows: on appearing, and whenever a
++    /// sign-in on this device changes (the accounts page can stay mounted under the page the sign-in happened on).
++    private func refreshAccountSummaries() {
++        bilibiliSummary = BilibiliAccount.load().summary; douyinSummary = DouyinAccount.load().summary; sourceSignIns = SourceSignIn.all.map { ($0, SourceAccount.load($0.id).summary) }; cloudSummary = CloudProvider.summary()
++    }
+     /// Whether the page draws `target`'s rows: always on the Mac, only on its own page on iPhone and iPad.
+     #if os(iOS)
+     /// A group's page. Player Settings is the playback page itself, with its switches on it, not a link to it.
+@@ -1140,8 +1145,9 @@ struct FormSettingsView: View {
+         .onAppear { if UserDefaults.standard.bool(forKey: "qaAddSubscription") { addingSubscription = true } }
+         #endif
+         #endif
+-        // Refreshed whenever Settings reappears, so a sign-in on the account page shows here.
+-        .onAppear { bilibiliSummary = BilibiliAccount.load().summary; douyinSummary = DouyinAccount.load().summary; sourceSignIns = SourceSignIn.all.map { ($0, SourceAccount.load($0.id).summary) }; cloudSummary = CloudProvider.summary() }
++        // Refreshed whenever Settings reappears or a sign-in on this device changes, so a sign-in on the account page shows here.
++        .onAppear { refreshAccountSummaries() }
++        .onReceive(NotificationCenter.default.publisher(for: .accountSignInsChanged).receive(on: RunLoop.main)) { _ in refreshAccountSummaries() }
+     }
+ 
+     @ViewBuilder private var heroSection: some View {
+@@ -2582,6 +2588,11 @@ struct TVSettingsView: View {
+     /// The page for one group; `nil` is the home with the six groups.
+     var group: SettingsCategory? = nil
+     init(group: SettingsCategory? = nil) { self.group = group }
++    /// Fresh Bilibili, Douyin, source and cloud drive summaries for the account rows: on appearing, and whenever a
++    /// sign-in on this device changes (the accounts page can stay mounted under the page the sign-in happened on).
++    private func refreshAccountSummaries() {
++        bilibiliSummary = BilibiliAccount.load().summary; douyinSummary = DouyinAccount.load().summary; sourceSignIns = SourceSignIn.all.map { ($0, SourceAccount.load($0.id).summary) }; cloudSummary = CloudProvider.summary()
++    }
+ 
+     var body: some View {
+         Group {
+@@ -2593,8 +2604,9 @@ struct TVSettingsView: View {
+         .confirmationDialog(L10n.text("Remove"), isPresented: Binding(get: { removingSubscription != nil }, set: { if !$0 { removingSubscription = nil } })) {
+             Button(L10n.text("Remove"), role: .destructive) { if let removingSubscription { store.removeSubscription(removingSubscription) } }
+         }
+-        // Refreshed whenever Settings reappears, so a sign-in on the account page shows here.
+-        .onAppear { bilibiliSummary = BilibiliAccount.load().summary; douyinSummary = DouyinAccount.load().summary; sourceSignIns = SourceSignIn.all.map { ($0, SourceAccount.load($0.id).summary) }; cloudSummary = CloudProvider.summary() }
++        // Refreshed whenever Settings reappears or a sign-in on this device changes, so a sign-in on the account page shows here.
++        .onAppear { refreshAccountSummaries() }
++        .onReceive(NotificationCenter.default.publisher(for: .accountSignInsChanged).receive(on: RunLoop.main)) { _ in refreshAccountSummaries() }
+     }
+ 
+     private var homePage: some View {
+diff --git a/Sources/TVCore/Bilibili.swift b/Sources/TVCore/Bilibili.swift
+index 1ff72089..ac9d81dc 100644
+--- a/Sources/TVCore/Bilibili.swift
++++ b/Sources/TVCore/Bilibili.swift
+@@ -52,10 +52,12 @@ public struct BilibiliAccount: Codable, Equatable, Sendable {
+         #if os(tvOS)
+         UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+         #endif
++        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
+     }
+     public static func signOut() {
+         try? FileManager.default.removeItem(at: fileURL)
+         UserDefaults.standard.removeObject(forKey: defaultsKey)
++        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
+     }
+ 
+     /// Refreshes the name and membership shown in Settings; false when the login has expired.
+diff --git a/Sources/TVCore/CloudDriveAccounts.swift b/Sources/TVCore/CloudDriveAccounts.swift
+index 2a67c144..120407a4 100644
+--- a/Sources/TVCore/CloudDriveAccounts.swift
++++ b/Sources/TVCore/CloudDriveAccounts.swift
+@@ -1,5 +1,10 @@
+ import Foundation
+ 
++public extension Notification.Name {
++    /// A sign-in on this device changed: Settings refreshes the account summaries it shows.
++    static let accountSignInsChanged = Notification.Name("accountSignInsChanged")
++}
++
+ /// Kept outside disposable plugin caches; never included in subscription exports.
+ public struct CloudDriveAccounts: Codable, Sendable {
+     public var quarkCookie = ""
+@@ -93,6 +98,7 @@ public struct CloudDriveAccounts: Codable, Sendable {
+         UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+         #endif
+         NotificationCenter.default.post(name: CloudFiles.drivesChanged, object: nil)
++        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
+     }
+     /// Changes whenever the saved accounts do; empty when nothing is saved.
+     public static var revision: String {
+diff --git a/Sources/TVCore/DouyinAccount.swift b/Sources/TVCore/DouyinAccount.swift
+index 0897ec20..10008738 100644
+--- a/Sources/TVCore/DouyinAccount.swift
++++ b/Sources/TVCore/DouyinAccount.swift
+@@ -44,10 +44,12 @@ public struct DouyinAccount: Codable, Equatable, Sendable {
+         #if os(tvOS)
+         UserDefaults.standard.set(data, forKey: Self.defaultsKey)
+         #endif
++        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
+     }
+     public static func signOut() {
+         try? FileManager.default.removeItem(at: fileURL)
+         UserDefaults.standard.removeObject(forKey: defaultsKey)
++        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
+     }
+ 
+     /// The account from a signed-in web view's cookies (any for douyin.com), or nil before sign-in.
+diff --git a/Sources/TVCore/SourceAccount.swift b/Sources/TVCore/SourceAccount.swift
+index b3f381ba..21c8f66d 100644
+--- a/Sources/TVCore/SourceAccount.swift
++++ b/Sources/TVCore/SourceAccount.swift
+@@ -48,12 +48,14 @@ public struct SourceAccount: Codable, Equatable, Sendable {
+         #if os(tvOS)
+         UserDefaults.standard.set(data, forKey: Self.defaultsKey(id))
+         #endif
++        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
+     }
+ 
+     public static func signOut(_ id: String) {
+         guard valid(id) else { return }
+         try? FileManager.default.removeItem(at: fileURL(id))
+         UserDefaults.standard.removeObject(forKey: defaultsKey(id))
++        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
+     }
+ }
+ 
