@@ -96,6 +96,13 @@ struct MusicView: View {
     private var musicTopTrailing: AnyView? { nil }
     #endif
 
+    /// The magnifier rule's landing spot (T583); a no-op elsewhere, where the focus state and its target don't exist.
+    private func musicEntryRefocus() {
+        #if os(tvOS)
+        musicFocus = entryFocus
+        #endif
+    }
+
     var body: some View {
         let search = store.musicSearch
         ScrollView {
@@ -136,7 +143,7 @@ struct MusicView: View {
         // 59, not the catalog pages' 50: this page's back pill sits lower, and at 50 the top row's center measured
         // 9 points above the pill's (the user's R33 photo, T458).
         .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), leading: musicTopLeading, trailing: musicTopTrailing,
-                       lift: musicTopLift, external: searchExternal, top: 59, redirect: { musicFocus = entryFocus }) {
+                       lift: musicTopLift, external: searchExternal, top: 59, redirect: musicEntryRefocus) {
             guard !openLinkedPlaylist(query) else { return }
             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()

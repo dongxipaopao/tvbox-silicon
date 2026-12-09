@@ -52,6 +52,12 @@ struct SitesView: View {
     }
     private static let foldKey = "sources.foldedGroups"
     private static var savedFold: Set<String> { Set(UserDefaults.standard.stringArray(forKey: foldKey) ?? []) }
+    /// Where the top-row rule sends a stray magnifier focus: the page's first source (T583). Computed here, not in
+    /// the body's local scope, so the modifier below the page can read it.
+    private var firstShownSiteKey: String? {
+        let groups = store.sourceGroups(includeHidden: false).filtered(by: query).limited(to: pick == nil ? nil : Set(pickable.map(\.key)))
+        return shown(groups).first(where: { !folded.contains($0.id) })?.sites.first?.key
+    }
     var body: some View {
         Group {
             if let config = store.subscription {
@@ -153,7 +159,7 @@ struct SitesView: View {
         .screenBackdrop()
         // The picker has no search at all (user 23:30, T459): hidden only made the magnifier invisible, and the
         // focus engine still landed on it and trapped the remote. `hidden` drops the whole search entry here.
-        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: 92, hidden: pick != nil, redirect: { focusedSite = shown(groups).first(where: { !folded.contains($0.id) })?.sites.first?.key })
+        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: 92, hidden: pick != nil, redirect: { focusedSite = firstShownSiteKey })
         .modifier(SitesTitle(picking: pick != nil))
         #if DEBUG
         // `-qaSection sites -qaQuery <text>` shows the Sources page's search.
@@ -1718,9 +1724,9 @@ struct SiteBrowseView: View {
                     query = value
                     if value.isEmpty && !browser.query.isEmpty { startRequest { await home() } }
                 }), prompt: L10n.text("Search videos"), leading: tvHasLeading ? AnyView(tvSourceTitle) : nil,
+                lift: inDiscover ? TVSearchEntry.topRowLift : 0, hidden: (folder != nil || site.isCloudFiles || browser.videos.first?.isFolder == true) && !site.isBilibili,
                 // The Discover tab's capsule keeps the 225 gap after the collapsed tab pill (user 23:34).
                 leadingPadding: inDiscover ? 225 : nil,
-                lift: inDiscover ? TVSearchEntry.topRowLift : 0, hidden: (folder != nil || site.isCloudFiles || browser.videos.first?.isFolder == true) && !site.isBilibili,
                 // The row's own rule sends a stray magnifier focus back to the capsule; the Bilibili space has no capsule,
                 // so there it goes to the first tile (T583).
                 redirect: tvHasLeading ? nil : { tvFocus = "site.firstPoster" }) { startRequest { await search() } }

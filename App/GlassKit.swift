@@ -29,7 +29,7 @@ extension View {
     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
     @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, inset: CGFloat? = nil, leadingPadding: CGFloat? = nil, trailingPadding: CGFloat? = nil, rowTop: CGFloat? = nil, top: CGFloat = TVTopRowMetrics.top, redirect: (() -> Void)? = nil, onMagnifier: (() -> Void)? = nil, onSubmit: @escaping () -> Void = {}) -> some View {
         #if os(tvOS)
-        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, leadingPadding: leadingPadding, trailingPadding: trailingPadding, rowTop: rowTop, top: top, redirect: redirect, onMagnifier: onMagnifier, onSubmit: onSubmit)) }
+        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, leadingPadding: leadingPadding, trailingPadding: trailingPadding, rowTop: rowTop, redirect: redirect, onMagnifier: onMagnifier, top: top, onSubmit: onSubmit)) }
         #else
         catalogSearchable(text: text, prompt: prompt)
         #endif
