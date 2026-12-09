@@ -48,12 +48,14 @@ public struct SourceAccount: Codable, Equatable, Sendable {
         #if os(tvOS)
         UserDefaults.standard.set(data, forKey: Self.defaultsKey(id))
         #endif
+        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
     }
 
     public static func signOut(_ id: String) {
         guard valid(id) else { return }
         try? FileManager.default.removeItem(at: fileURL(id))
         UserDefaults.standard.removeObject(forKey: defaultsKey(id))
+        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
     }
 }
 

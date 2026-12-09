@@ -1,5 +1,10 @@
 import Foundation
 
+public extension Notification.Name {
+    /// A sign-in on this device changed: Settings refreshes the account summaries it shows.
+    static let accountSignInsChanged = Notification.Name("accountSignInsChanged")
+}
+
 /// Kept outside disposable plugin caches; never included in subscription exports.
 public struct CloudDriveAccounts: Codable, Sendable {
     public var quarkCookie = ""
@@ -93,6 +98,7 @@ public struct CloudDriveAccounts: Codable, Sendable {
         UserDefaults.standard.set(data, forKey: Self.defaultsKey)
         #endif
         NotificationCenter.default.post(name: CloudFiles.drivesChanged, object: nil)
+        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
     }
     /// Changes whenever the saved accounts do; empty when nothing is saved.
     public static var revision: String {

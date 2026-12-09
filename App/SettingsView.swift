@@ -581,6 +581,11 @@ struct FormSettingsView: View {
         self.group = group
         _jumpTarget = State(initialValue: jump)
     }
+    /// Fresh Bilibili, Douyin, source and cloud drive summaries for the account rows: on appearing, and whenever a
+    /// sign-in on this device changes (the accounts page can stay mounted under the page the sign-in happened on).
+    private func refreshAccountSummaries() {
+        bilibiliSummary = BilibiliAccount.load().summary; douyinSummary = DouyinAccount.load().summary; sourceSignIns = SourceSignIn.all.map { ($0, SourceAccount.load($0.id).summary) }; cloudSummary = CloudProvider.summary()
+    }
     /// Whether the page draws `target`'s rows: always on the Mac, only on its own page on iPhone and iPad.
     #if os(iOS)
     /// A group's page. Player Settings is the playback page itself, with its switches on it, not a link to it.
@@ -1140,8 +1145,9 @@ struct FormSettingsView: View {
         .onAppear { if UserDefaults.standard.bool(forKey: "qaAddSubscription") { addingSubscription = true } }
         #endif
         #endif
-        // Refreshed whenever Settings reappears, so a sign-in on the account page shows here.
-        .onAppear { bilibiliSummary = BilibiliAccount.load().summary; douyinSummary = DouyinAccount.load().summary; sourceSignIns = SourceSignIn.all.map { ($0, SourceAccount.load($0.id).summary) }; cloudSummary = CloudProvider.summary() }
+        // Refreshed whenever Settings reappears or a sign-in on this device changes, so a sign-in on the account page shows here.
+        .onAppear { refreshAccountSummaries() }
+        .onReceive(NotificationCenter.default.publisher(for: .accountSignInsChanged).receive(on: RunLoop.main)) { _ in refreshAccountSummaries() }
     }
 
     @ViewBuilder private var heroSection: some View {
@@ -2582,6 +2588,11 @@ struct TVSettingsView: View {
     /// The page for one group; `nil` is the home with the six groups.
     var group: SettingsCategory? = nil
     init(group: SettingsCategory? = nil) { self.group = group }
+    /// Fresh Bilibili, Douyin, source and cloud drive summaries for the account rows: on appearing, and whenever a
+    /// sign-in on this device changes (the accounts page can stay mounted under the page the sign-in happened on).
+    private func refreshAccountSummaries() {
+        bilibiliSummary = BilibiliAccount.load().summary; douyinSummary = DouyinAccount.load().summary; sourceSignIns = SourceSignIn.all.map { ($0, SourceAccount.load($0.id).summary) }; cloudSummary = CloudProvider.summary()
+    }
 
     var body: some View {
         Group {
@@ -2593,8 +2604,9 @@ struct TVSettingsView: View {
         .confirmationDialog(L10n.text("Remove"), isPresented: Binding(get: { removingSubscription != nil }, set: { if !$0 { removingSubscription = nil } })) {
             Button(L10n.text("Remove"), role: .destructive) { if let removingSubscription { store.removeSubscription(removingSubscription) } }
         }
-        // Refreshed whenever Settings reappears, so a sign-in on the account page shows here.
-        .onAppear { bilibiliSummary = BilibiliAccount.load().summary; douyinSummary = DouyinAccount.load().summary; sourceSignIns = SourceSignIn.all.map { ($0, SourceAccount.load($0.id).summary) }; cloudSummary = CloudProvider.summary() }
+        // Refreshed whenever Settings reappears or a sign-in on this device changes, so a sign-in on the account page shows here.
+        .onAppear { refreshAccountSummaries() }
+        .onReceive(NotificationCenter.default.publisher(for: .accountSignInsChanged).receive(on: RunLoop.main)) { _ in refreshAccountSummaries() }
     }
 
     private var homePage: some View {

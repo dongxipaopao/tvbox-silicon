@@ -44,10 +44,12 @@ public struct DouyinAccount: Codable, Equatable, Sendable {
         #if os(tvOS)
         UserDefaults.standard.set(data, forKey: Self.defaultsKey)
         #endif
+        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
     }
     public static func signOut() {
         try? FileManager.default.removeItem(at: fileURL)
         UserDefaults.standard.removeObject(forKey: defaultsKey)
+        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
     }
 
     /// The account from a signed-in web view's cookies (any for douyin.com), or nil before sign-in.

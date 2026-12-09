@@ -52,10 +52,12 @@ public struct BilibiliAccount: Codable, Equatable, Sendable {
         #if os(tvOS)
         UserDefaults.standard.set(data, forKey: Self.defaultsKey)
         #endif
+        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
     }
     public static func signOut() {
         try? FileManager.default.removeItem(at: fileURL)
         UserDefaults.standard.removeObject(forKey: defaultsKey)
+        NotificationCenter.default.post(name: .accountSignInsChanged, object: nil)
     }
 
     /// Refreshes the name and membership shown in Settings; false when the login has expired.
