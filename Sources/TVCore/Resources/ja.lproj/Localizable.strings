@@ -2628,3 +2628,18 @@
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "同じ Wi-Fi 上のスマホやパソコンでコードを読み取り、ページの Download Backup をタップしてください。ログイン情報を含むので、大切に保管してください。";
 "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "同じ Wi-Fi 上のスマホやパソコンでコードを読み取り、ページでバックアップファイルを選んでください。";
 "Couldn't write the backup: %@" = "バックアップを書き込めませんでした：%@";
+/* 备份口令加密 (#T602) */
+"Set a backup password" = "バックアップのパスワードを設定";
+"Password (6+ characters)" = "パスワード（6文字以上）";
+"Confirm password" = "パスワード（確認）";
+"Encrypt and Share" = "暗号化して共有";
+"The whole backup file is encrypted with this password. You need it to restore." = "バックアップファイル全体がこのパスワードで暗号化されます。復元時に必要です。";
+"Backup password" = "バックアップのパスワード";
+"This backup is locked. Enter the password it was exported with." = "このバックアップは暗号化されています。書き出し時のパスワードを入力してください。";
+"Wrong password or damaged file." = "パスワードが違うか、ファイルが壊れています。";
+"The password needs at least 6 characters." = "パスワードは6文字以上にしてください。";
+"Passwords don't match." = "パスワードが一致しません。";
+"Set a backup password. The whole backup file is encrypted with it before it leaves the Apple TV; you need it to restore." = "バックアップのパスワードを設定してください。ファイルはApple TVから出る前に全体が暗号化されます。復元時に必要です。";
+"Encrypt and Continue" = "暗号化して続ける";
+"Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "同じWi-Fiのスマホやパソコンでコードを読み取り、ページのバックアップをダウンロードをタップしてください。ファイルはバックアップのパスワードで暗号化されています。";
+"Downloaded. The listener is closed." = "ダウンロード済み。リスナーは閉じました。";

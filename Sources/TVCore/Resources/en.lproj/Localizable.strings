@@ -2540,3 +2540,18 @@
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe.";
 "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page.";
 "Couldn't write the backup: %@" = "Couldn't write the backup: %@";
+/* 备份口令加密 (#T602) */
+"Set a backup password" = "Set a backup password";
+"Password (6+ characters)" = "Password (6+ characters)";
+"Confirm password" = "Confirm password";
+"Encrypt and Share" = "Encrypt and Share";
+"The whole backup file is encrypted with this password. You need it to restore." = "The whole backup file is encrypted with this password. You need it to restore.";
+"Backup password" = "Backup password";
+"This backup is locked. Enter the password it was exported with." = "This backup is locked. Enter the password it was exported with.";
+"Wrong password or damaged file." = "Wrong password or damaged file.";
+"The password needs at least 6 characters." = "The password needs at least 6 characters.";
+"Passwords don't match." = "Passwords don't match.";
+"Set a backup password. The whole backup file is encrypted with it before it leaves the Apple TV; you need it to restore." = "Set a backup password. The whole backup file is encrypted with it before it leaves the Apple TV; you need it to restore.";
+"Encrypt and Continue" = "Encrypt and Continue";
+"Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password.";
+"Downloaded. The listener is closed." = "Downloaded. The listener is closed.";

@@ -87,6 +87,8 @@ import TVCore
         private var listener: NWListener?
         private let lock = NSLock()
         private var open = 0
+        /// Runs after the download's bytes are processed (#T602: the export listener closes the moment it served).
+        var onDownloaded: (@Sendable () -> Void)?
         init(token: String, page: String = Server.page, download: (name: String, data: Data)? = nil,
              deliver: @escaping @Sendable (String) async -> Bool) {
             self.token = token; self.html = page; self.download = download; self.deliver = deliver
@@ -121,13 +123,14 @@ import TVCore
             read(connection, Data())
         }
 
-        private func finish(_ connection: NWConnection, _ status: String, _ type: String, _ body: Data, extraHeaders: String = "") {
+        private func finish(_ connection: NWConnection, _ status: String, _ type: String, _ body: Data, extraHeaders: String = "", afterSend: (@Sendable () -> Void)? = nil) {
             var head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nConnection: close\r\nCache-Control: no-store\r\n\(extraHeaders)\r\n"
             head += ""
             var out = Data(head.utf8); out.append(body)
             connection.send(content: out, completion: .contentProcessed { [weak self] _ in
                 connection.cancel()
                 self?.lock.lock(); self?.open -= 1; self?.lock.unlock()
+                afterSend?()
             })
         }
 
@@ -148,7 +151,7 @@ import TVCore
                     guard parts.count >= 2 else { self.finish(connection, "404 Not Found", "text/plain", Data("not found".utf8)); return }
                     if parts[0] == "GET", parts[1] == "/\(self.token)/dl", let download = self.download {
                         self.finish(connection, "200 OK", "application/json", download.data,
-                                    extraHeaders: "Content-Disposition: attachment; filename=\"\(download.name)\"\r\n")
+                                    extraHeaders: "Content-Disposition: attachment; filename=\"\(download.name)\"\r\n") { self.onDownloaded?() }
                         return
                     }
                     guard parts[1] == "/\(self.token)" else { self.finish(connection, "404 Not Found", "text/plain", Data("not found".utf8)); return }
@@ -329,16 +332,20 @@ struct SubscriptionReceiveScreen: View {
     }
 }
 
-/// The export listener (#T592): the TV serves one page whose button downloads the backup file the TV made.
+/// The export listener (#T592, locked down in #T602): the TV serves one page whose button downloads the
+/// already-encrypted backup file once, then the listener closes.
 @MainActor @Observable final class BackupExportServer {
     private(set) var address: String?
     private(set) var note: String?
+    /// True after the one download went out and the listener closed.
+    private(set) var sent = false
     private var server: MusicExtensionReceiver.Server?
 
     func start(backup: Data, name: String) {
         guard server == nil else { return }
         let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
         let made = MusicExtensionReceiver.Server(token: token, page: Self.page, download: (name, backup)) { _ in false }
+        made.onDownloaded = { [weak self] in Task { @MainActor in self?.sent = true; self?.stop() } }
         server = made
         Task {
             do {
@@ -355,18 +362,21 @@ struct SubscriptionReceiveScreen: View {
     <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>XiPlayer</title></head><body style="font-family:-apple-system,sans-serif;max-width:560px;margin:32px auto;padding:0 16px">
     <h2>XiPlayer backup</h2>
-    <p>Download the backup file from your Apple TV. It holds every subscription and the saved sign-ins; keep it safe.</p>
+    <p>Download the backup file from your Apple TV. It is encrypted with the backup password set on the TV; you need it to restore.</p>
     <p><a id="d" style="font-size:18px"><button style="font-size:18px;padding:10px 20px">Download Backup</button></a></p>
     <script>document.getElementById('d').href = location.pathname + '/dl';</script>
     </body></html>
     """
 }
 
-/// The restore listener (#T592): a phone picks the backup file on the TV's page and sends it; the TV asks
-/// before merging it in.
+/// The restore listener (#T592, locked down in #T602): a phone picks the backup file on the TV's page and sends
+/// it; the TV asks before merging it in. A locked file waits for its password first; the listener closes the
+/// moment a restore succeeds.
 @MainActor @Observable final class BackupRestoreServer {
     private(set) var address: String?
     private(set) var pending: SubscriptionBackup?
+    /// A locked file that arrived whole, waiting for its password.
+    private(set) var locked: String?
     private(set) var note: String?
     private var server: MusicExtensionReceiver.Server?
 
@@ -386,17 +396,25 @@ struct SubscriptionReceiveScreen: View {
         }
     }
 
-    func stop() { server?.stop(); server = nil; address = nil; pending = nil }
+    func stop() { server?.stop(); server = nil; address = nil; pending = nil; locked = nil }
 
     private func received(_ text: String) -> Bool {
-        guard pending == nil else { return false }
-        guard let backup = SubscriptionBackup.decode(text) else { note = L10n.text("This file is not a XiPlayer backup."); return false }
-        pending = backup
-        note = nil
-        return true
+        guard pending == nil, locked == nil else { return false }
+        if let backup = SubscriptionBackup.decode(text) { pending = backup; note = nil; return true }
+        if BackupProtection.isProtected(text) { locked = text; note = nil; return true }
+        note = L10n.text("This file is not a XiPlayer backup.")
+        return false
     }
 
-    func reject() { pending = nil }
+    func reject() { pending = nil; locked = nil }
+
+    /// Tries the password on the waiting locked file. True when it opened and became the pending restore.
+    func unlock(_ password: String) -> Bool {
+        guard let text = locked, let backup = BackupProtection.decrypt(text, password: password) else { return false }
+        locked = nil
+        pending = backup
+        return true
+    }
 
     static let page = """
     <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -455,32 +473,56 @@ private struct TVBackupExportScreen: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
     @State private var server = BackupExportServer()
+    // #T602: the backup is encrypted with this password before the listener even starts.
+    @State private var password = ""
+    @State private var passwordCheck = ""
+    @State private var failed: String?
     var body: some View {
         VStack(spacing: 24) {
             Text(L10n.text("Export Backup")).font(.title2.bold())
-            Text(L10n.text("Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe."))
-                .multilineTextAlignment(.center)
-            if let address = server.address {
-                if let image = QRCode.image(address, scale: 8) {
-                    Image(image, scale: 1, label: Text(L10n.text("Address code"))).interpolation(.none).resizable().scaledToFit()
-                        .frame(width: 320, height: 320).background(.white)
-                }
-                Text(address).font(.system(size: 28, weight: .semibold, design: .monospaced)).accessibilityIdentifier("backup.export.address")
+            if server.address == nil, !server.sent {
+                Text(L10n.text("Set a backup password. The whole backup file is encrypted with it before it leaves the Apple TV; you need it to restore."))
+                    .multilineTextAlignment(.center)
+                SecureField(L10n.text("Password (6+ characters)"), text: $password).frame(width: 520)
+                SecureField(L10n.text("Confirm password"), text: $passwordCheck).frame(width: 520)
+                if let failed { Text(failed).foregroundStyle(.secondary) }
+                Button(L10n.text("Encrypt and Continue")) { start() }.accessibilityIdentifier("backup.export.start")
             } else {
-                Text(L10n.text("Starting…")).font(.title3)
+                Text(L10n.text("Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password."))
+                    .multilineTextAlignment(.center)
+                if let address = server.address {
+                    if let image = QRCode.image(address, scale: 8) {
+                        Image(image, scale: 1, label: Text(L10n.text("Address code"))).interpolation(.none).resizable().scaledToFit()
+                            .frame(width: 320, height: 320).background(.white)
+                    }
+                    Text(address).font(.system(size: 28, weight: .semibold, design: .monospaced)).accessibilityIdentifier("backup.export.address")
+                } else if server.sent {
+                    Text(L10n.text("Downloaded. The listener is closed.")).font(.title3)
+                } else {
+                    Text(L10n.text("Starting…")).font(.title3)
+                }
+                if let note = server.note { Text(note).foregroundStyle(.secondary) }
             }
-            if let note = server.note { Text(note).foregroundStyle(.secondary) }
             Button(L10n.text("Close")) { dismiss() }
         }
         .padding(50)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(red: 0.03, green: 0.03, blue: 0.10).ignoresSafeArea())
-        .onAppear {
-            if let data = try? store.makeSubscriptionBackup().encoded() {
-                server.start(backup: data, name: SubscriptionBackup.fileName())
-            }
-        }
         .onDisappear { server.stop() }
+    }
+
+    private func start() {
+        guard BackupProtection.acceptable(password) else { failed = L10n.text("The password needs at least 6 characters."); return }
+        guard password == passwordCheck else { failed = L10n.text("Passwords don't match."); return }
+        failed = nil
+        let chosen = password
+        password = ""; passwordCheck = ""
+        do {
+            let data = try BackupProtection.encrypt(store.makeSubscriptionBackup(), password: chosen)
+            server.start(backup: data, name: SubscriptionBackup.fileName())
+        } catch {
+            failed = L10n.text("Couldn't write the backup: %@", error.localizedDescription)
+        }
     }
 }
 
@@ -489,6 +531,8 @@ private struct TVBackupRestoreScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var server = BackupRestoreServer()
     @State private var restored: String?
+    @State private var unlock = ""
+    @State private var unlockNote: String?
     private enum Field { case accept, discard, close }
     @FocusState private var focus: Field?
     var body: some View {
@@ -501,15 +545,26 @@ private struct TVBackupRestoreScreen: View {
                         .frame(width: 320, height: 320).background(.white)
                 }
                 Text(address).font(.system(size: 28, weight: .semibold, design: .monospaced)).accessibilityIdentifier("backup.restore.address")
-            } else {
+            } else if restored == nil {
                 Text(L10n.text("Starting…")).font(.title3)
+            }
+            if server.locked != nil {
+                Text(L10n.text("This backup is locked. Enter the password it was exported with.")).multilineTextAlignment(.center)
+                SecureField(L10n.text("Password"), text: $unlock).frame(width: 520)
+                Button(L10n.text("Unlock")) {
+                    unlockNote = server.unlock(unlock) ? nil : L10n.text("Wrong password or damaged file.")
+                    unlock = ""
+                }
+                .accessibilityIdentifier("backup.restore.unlock")
+                if let unlockNote { Text(unlockNote).foregroundStyle(.secondary) }
             }
             if let backup = server.pending {
                 Text(backupRestorePrompt(backup, store: store)).font(.headline).multilineTextAlignment(.center).accessibilityIdentifier("backup.restore.pending")
                 HStack(spacing: 24) {
                     Button(L10n.text("Restore")) {
+                        // The merge succeeded: the listener has done its job and closes right away (#T602).
                         restored = store.restoreSubscriptionBackup(backup)
-                        server.reject()
+                        server.stop()
                     }
                     .accessibilityIdentifier("backup.restore.accept").focused($focus, equals: .accept)
                     Button(L10n.text("Discard")) { server.reject() }.focused($focus, equals: .discard)

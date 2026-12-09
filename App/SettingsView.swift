@@ -3493,13 +3493,19 @@ private struct BackupSubscriptionsPage: View {
     @State private var pending: SubscriptionBackup?
     @State private var message: String?
     @State private var failure: String?
+    // #T602: the file is encrypted with a password the user sets at export and re-enters at restore.
+    @State private var settingPassword = false
+    @State private var password = ""
+    @State private var passwordCheck = ""
+    @State private var locked: String?
+    @State private var unlock = ""
 
     private struct ShareFile: Identifiable { let id = UUID(); let url: URL }
 
     var body: some View {
         Form { Group {
             Section {
-                Button { export() } label: {
+                Button { password = ""; passwordCheck = ""; settingPassword = true } label: {
                     FormLabel(symbol: "square.and.arrow.up", tint: .blue, title: L10n.text("Export Backup")).foregroundStyle(.primary)
                 }
                 .accessibilityIdentifier("backup.export")
@@ -3515,6 +3521,21 @@ private struct BackupSubscriptionsPage: View {
         .sheet(item: $share) { ActivityView(url: $0.url) }
         .sheet(isPresented: $picking) {
             CopyingDocumentPicker(types: [.json], onPick: picked, onCancel: { picking = false })
+        }
+        .alert(L10n.text("Set a backup password"), isPresented: $settingPassword) {
+            SecureField(L10n.text("Password (6+ characters)"), text: $password)
+            SecureField(L10n.text("Confirm password"), text: $passwordCheck)
+            Button(L10n.text("Encrypt and Share")) { export() }
+            Button(L10n.text("Cancel"), role: .cancel) { password = ""; passwordCheck = "" }
+        } message: {
+            Text(L10n.text("The whole backup file is encrypted with this password. You need it to restore."))
+        }
+        .alert(L10n.text("Backup password"), isPresented: Binding(get: { locked != nil }, set: { if !$0 { locked = nil; unlock = "" } })) {
+            SecureField(L10n.text("Password"), text: $unlock)
+            Button(L10n.text("Unlock")) { openLocked() }
+            Button(L10n.text("Cancel"), role: .cancel) { locked = nil; unlock = "" }
+        } message: {
+            Text(L10n.text("This backup is locked. Enter the password it was exported with."))
         }
         .alert(L10n.text("Merge this backup into your subscriptions?"),
                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
@@ -3533,8 +3554,20 @@ private struct BackupSubscriptionsPage: View {
     }
 
     private func export() {
+        let chosen = password
+        let check = passwordCheck
+        password = ""; passwordCheck = ""
+        guard BackupProtection.acceptable(chosen) else {
+            failure = L10n.text("The password needs at least 6 characters.")
+            return
+        }
+        guard chosen == check else {
+            failure = L10n.text("Passwords don't match.")
+            return
+        }
         do {
-            let data = try store.makeSubscriptionBackup().encoded()
+            // Encrypted before it touches disk: the temp file and everything the share sheet does with it are ciphertext (#T602).
+            let data = try BackupProtection.encrypt(store.makeSubscriptionBackup(), password: chosen)
             let url = URL.temporaryDirectory.appending(path: SubscriptionBackup.fileName())
             try data.write(to: url, options: .atomic)
             share = ShareFile(url: url)
@@ -3546,11 +3579,30 @@ private struct BackupSubscriptionsPage: View {
     private func picked(_ url: URL) {
         picking = false
         defer { try? FileManager.default.removeItem(at: url) }
-        guard let text = try? String(contentsOf: url, encoding: .utf8), let backup = SubscriptionBackup.decode(text) else {
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else {
             failure = L10n.text("This file is not a XiPlayer backup.")
             return
         }
-        pending = backup
+        if let backup = SubscriptionBackup.decode(text) {
+            pending = backup
+        } else if BackupProtection.isProtected(text) {
+            unlock = ""
+            locked = text
+        } else {
+            failure = L10n.text("This file is not a XiPlayer backup.")
+        }
+    }
+
+    private func openLocked() {
+        guard let text = locked else { return }
+        if let backup = BackupProtection.decrypt(text, password: unlock) {
+            locked = nil; unlock = ""
+            pending = backup
+        } else {
+            unlock = ""
+            failure = L10n.text("Wrong password or damaged file.")
+            locked = nil
+        }
     }
 
     /// What the restore asks before merging: how many subscriptions are new, and which sign-ins travel along.

@@ -2557,3 +2557,18 @@
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "用同一 Wi-Fi 下的手机或电脑扫码，在页面上点下载备份。文件含登录信息，请妥善保管。";
 "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "用同一 Wi-Fi 下的手机或电脑扫码，在页面上选择备份文件。";
 "Couldn't write the backup: %@" = "无法写入备份：%@";
+/* 备份口令加密 (#T602) */
+"Set a backup password" = "设置备份密码";
+"Password (6+ characters)" = "密码（至少 6 位）";
+"Confirm password" = "确认密码";
+"Encrypt and Share" = "加密并分享";
+"The whole backup file is encrypted with this password. You need it to restore." = "整个备份文件将用该密码加密，恢复时需要输入。";
+"Backup password" = "备份密码";
+"This backup is locked. Enter the password it was exported with." = "此备份已加密，请输入导出时设置的密码。";
+"Wrong password or damaged file." = "密码错误或文件已损坏。";
+"The password needs at least 6 characters." = "密码至少需要 6 位。";
+"Passwords don't match." = "两次输入的密码不一致。";
+"Set a backup password. The whole backup file is encrypted with it before it leaves the Apple TV; you need it to restore." = "设置备份密码。备份文件在离开 Apple TV 前即整体加密，恢复时需要输入该密码。";
+"Encrypt and Continue" = "加密并继续";
+"Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "用同一 Wi-Fi 下的手机或电脑扫码，在页面上点下载备份。文件已用你的备份密码加密。";
+"Downloaded. The listener is closed." = "已下载，监听已关闭。";
