@@ -1463,36 +1463,59 @@ struct SiteBrowseView: View {
     #if os(tvOS)
     /// Apple TV opens on the first cover (`.defaultFocus`), not the source's name above it.
     @FocusState private var tvFocus: String?
+    /// Inside the Discover tab: the tab's source menu, drawn as this row's capsule (T581).
+    @Environment(\.discoverSwitchSource) private var discoverSwitch
+    /// Just switched here from the Discover tab's menu: the first cover takes focus once the covers load (T581).
+    @Environment(\.tvDiscoverSwitched) private var discoverSwitched
     #endif
     #if os(tvOS)
     /// The source's name with its down arrow, on the magnifier's row at the top: the page opens focused on it.
+    /// Inside the Discover tab the capsule opens the tab's own source menu instead (T581): drawing it here, inside the
+    /// magnifier's focus section, keeps the capsule the page's entry focus and the magnifier on its right-only rule.
     @ViewBuilder private var tvSourceTitle: some View {
-        if folder == nil, !isBilibiliSpace, !inDiscover {
+        if folder == nil, !isBilibiliSpace, !showsBilibiliTVSpace {
             HStack(spacing: 16) {
-                if switcher != nil, !showsBilibiliTVSpace {
-                    Button { switching = true } label: {
-                        HStack(spacing: 10) {
+                if inDiscover, let discoverSwitch {
+                    Button(action: discoverSwitch) {
+                        HStack(spacing: 6) {
                             Text(site.name).lineLimit(1)
-                            Image(systemName: "chevron.down").font(.system(size: 22, weight: .semibold))
+                            Image(systemName: "chevron.down").font(.system(size: 13, weight: .semibold))
                         }.font(.system(size: 30, weight: .semibold))
                     }
                     .glassPill()
                     .focused($tvFocus, equals: "site.switcher")
                     .accessibilityLabel(L10n.text("Switch Source"))
                     .accessibilityValue(site.name)
-                    .accessibilityIdentifier("site.switcher")
-                } else {
-                    Text(site.name).font(.system(size: 30, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
-                }
-                // Apple TV hides this page's navigation bar, so the toolbar's buttons never render there: the
-                // covers' layout toggle (#T264) lives in the header row instead.
-                if !isIndex && !site.isCloudFiles {
-                    PosterLayoutButton(site: site, origin: origin).environment(store).glassPill()
+                    .accessibilityIdentifier("discover.source")
+                } else if !inDiscover {
+                    if switcher != nil {
+                        Button { switching = true } label: {
+                            HStack(spacing: 10) {
+                                Text(site.name).lineLimit(1)
+                                Image(systemName: "chevron.down").font(.system(size: 22, weight: .semibold))
+                            }.font(.system(size: 30, weight: .semibold))
+                        }
+                        .glassPill()
+                        .focused($tvFocus, equals: "site.switcher")
+                        .accessibilityLabel(L10n.text("Switch Source"))
+                        .accessibilityValue(site.name)
+                        .accessibilityIdentifier("site.switcher")
+                    } else {
+                        Text(site.name).font(.system(size: 30, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    // Apple TV hides this page's navigation bar, so the toolbar's buttons never render there: the
+                    // covers' layout toggle (#T264) lives in the header row instead.
+                    if !isIndex && !site.isCloudFiles {
+                        PosterLayoutButton(site: site, origin: origin).environment(store).glassPill()
+                    }
                 }
             }
         }
     }
-    private var tvOpensOnSwitcher: Bool { !inDiscover && folder == nil && !isBilibiliSpace && switcher != nil && !showsBilibiliTVSpace }
+    /// The top row's leading is passed only when it holds something focusable: an empty or plain-text leading still took
+    /// the row's default focus and the engine fell back to the magnifier on entry (T581).
+    private var tvHasLeading: Bool { folder == nil && !isBilibiliSpace && !showsBilibiliTVSpace && (inDiscover ? discoverSwitch != nil : true) }
+    private var tvOpensOnSwitcher: Bool { folder == nil && !isBilibiliSpace && !showsBilibiliTVSpace && (inDiscover ? discoverSwitch != nil : switcher != nil) }
     #endif
     let origin: URL
     let jarURL: URL?
@@ -1654,7 +1677,20 @@ struct SiteBrowseView: View {
                     .pageContainer()
                 }
                 #if os(tvOS)
-                .defaultFocus($tvFocus, tvOpensOnSwitcher ? "site.switcher" : "site.firstPoster")
+                .defaultFocus($tvFocus, discoverSwitched?.wrappedValue == true ? "site.firstPoster"
+                              : (tvOpensOnSwitcher ? "site.switcher" : "site.firstPoster"))
+                // After a source switch in the Discover tab the first cover takes focus (Dong, T581): the covers load
+                // after the page appears, so the move waits for them and is retried once.
+                .onChange(of: browser.videos.first?.id) { _, id in
+                    guard id != nil, discoverSwitched?.wrappedValue == true else { return }
+                    discoverSwitched?.wrappedValue = false
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(150))
+                        tvFocus = "site.firstPoster"
+                        try? await Task.sleep(for: .milliseconds(450))
+                        if tvFocus != "site.firstPoster" { tvFocus = "site.firstPoster" }
+                    }
+                }
                 // Back from the covers goes up first: to the current category, or to the source name when there is no
                 // category row. Back from there leaves the page.
                 .onExitCommand {
@@ -1681,7 +1717,10 @@ struct SiteBrowseView: View {
                 .tvSearchEntry(text: Binding(get: { query }, set: { value in
                     query = value
                     if value.isEmpty && !browser.query.isEmpty { startRequest { await home() } }
-                }), prompt: L10n.text("Search videos"), leading: AnyView(tvSourceTitle), lift: inDiscover ? TVSearchEntry.topRowLift : 0, hidden: (folder != nil || site.isCloudFiles || browser.videos.first?.isFolder == true) && !site.isBilibili) { startRequest { await search() } }
+                }), prompt: L10n.text("Search videos"), leading: tvHasLeading ? AnyView(tvSourceTitle) : nil,
+                // The Discover tab's capsule keeps the 225 gap after the collapsed tab pill (user 23:34).
+                leadingPadding: inDiscover ? 225 : nil,
+                lift: inDiscover ? TVSearchEntry.topRowLift : 0, hidden: (folder != nil || site.isCloudFiles || browser.videos.first?.isFolder == true) && !site.isBilibili) { startRequest { await search() } }
                 // A folder's page (a drive's list) has no magnifier: the page opens on its first card, and when the cards
                 // arrive after the skeleton, focus moves there instead of staying on whatever held it while loading.
                 .onChange(of: browser.videos.first?.id) { _, id in

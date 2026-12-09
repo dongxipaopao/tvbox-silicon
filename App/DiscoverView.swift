@@ -106,6 +106,11 @@ struct DiscoverLibraryView: View {
     #if os(tvOS)
     @FocusState private var tvFocus: DiscoverTVFocus?
     @State private var tvDefaultFocused = false
+    /// The last time a Right move was seen on the top row: only a Right from the capsule may keep the magnifier's focus
+    /// (Dong, T581). The engine's own re-picks (content reloads, view rebuilds) are sent back to the capsule.
+    @State private var lastRightMove = Date.distantPast
+    /// Just switched to this page in the Discover tab's menu: the first hero cover takes focus once it loads (T581).
+    @Environment(\.tvDiscoverSwitched) private var discoverSwitched
     /// Bumped to scroll the page back to its top (Back from below, to reach the first row again).
     @State private var tvScrollTop = 0
     /// The first row scrolls away with the page: once the page is down it is hidden and cannot take focus.
@@ -284,6 +289,7 @@ struct DiscoverLibraryView: View {
                     .padding(.trailing, 50)
             }
             .frame(maxWidth: .infinity).focusSection()
+            .onMoveCommand { direction in if direction == .right { lastRightMove = Date() } }
             // 38, not 50: the 76-point circle sets the row's height, and at 50 the row's center measured ~12 points
             // below the back pill's center on the R33 device photo (user 23:33).
             .padding(.top, 38)
@@ -307,14 +313,31 @@ struct DiscoverLibraryView: View {
         })
         .onChange(of: tvFocus) { old, focus in
             if focus != .source, menuBackedOut { menuBackedOut = false }
+            // The switch's first-cover move landed: the flag is spent whatever path brought the focus there.
+            if case .page = focus, discoverSwitched?.wrappedValue == true { discoverSwitched?.wrappedValue = false }
             // The magnifier is rarely used (Dong, T551): with a source capsule on the row, focus reaches the magnifier
             // only by moving right from that capsule. Entering the page, or moving up from the content below, lands on the capsule.
-            if focus == .search, onSwitchSource != nil, old != .source { tvFocus = .source }
+            // T581: the check is the Right move itself, not the previous value. The engine's re-pick after a reload can
+            // report the capsule as the old value and leave the magnifier focused, which is what kept regressing.
+            if focus == .search, onSwitchSource != nil, Date().timeIntervalSince(lastRightMove) > 0.8 { tvFocus = .source }
         }
         // Entering the page lands on the source capsule (the magnifier only when there is no source switch), once (T476).
         // defaultFocus makes the engine's own first pick that button, so nothing moves afterwards and the page
         // does not shift when a later correction lands.
-        .defaultFocus($tvFocus, onSwitchSource != nil ? DiscoverTVFocus.source : DiscoverTVFocus.search)
+        .defaultFocus($tvFocus, discoverSwitched?.wrappedValue == true && heroShown ? DiscoverTVFocus.page(0)
+                      : (onSwitchSource != nil ? DiscoverTVFocus.source : DiscoverTVFocus.search))
+        // After a source switch the first cover takes focus (Dong, T581): the hero loads after the page appears, so the
+        // move waits for it and is retried once, as the Back-chain moves are.
+        .onChange(of: featured.first?.key) { _, key in
+            guard key != nil, discoverSwitched?.wrappedValue == true else { return }
+            discoverSwitched?.wrappedValue = false
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(150))
+                tvFocus = .page(0)
+                try? await Task.sleep(for: .milliseconds(450))
+                if tvFocus != .page(0) { tvFocus = .page(0) }
+            }
+        }
         .task {
             guard !tvDefaultFocused else { return }
             try? await Task.sleep(for: .milliseconds(500))
@@ -322,7 +345,9 @@ struct DiscoverLibraryView: View {
             tvDefaultFocused = true
             // Dong, T476: the source capsule is the default, not the magnifier. Only set it when focus is not
             // already there or on the page's own items he moved to (no focus yet, or the magnifier the engine picked).
-            let target: DiscoverTVFocus = onSwitchSource != nil ? .source : .search
+            // Right after a source switch the target is the first cover instead (T581).
+            let target: DiscoverTVFocus = discoverSwitched?.wrappedValue == true && heroShown && !featured.isEmpty ? .page(0)
+                : (onSwitchSource != nil ? .source : .search)
             if tvFocus == nil || tvFocus == .search { tvFocus = target }
         }
         #else
@@ -2135,6 +2160,12 @@ extension EnvironmentValues {
     /// True for a source page shown inside the Discover tab: the tab's own source menu replaces the page's name button and
     /// covers-layout toggle.
     @Entry var inDiscover: Bool = false
+    /// Opens the Discover tab's source menu. A source page inside the tab draws the menu's capsule in its own top row
+    /// (the magnifier's row), so the row's focus section reaches it and the magnifier keeps its right-only rule (T581).
+    @Entry var discoverSwitchSource: (() -> Void)? = nil
+    /// Set when the viewer just picked another source in the Discover tab's menu: the new page focuses its first cover
+    /// once the covers load, instead of opening on the source capsule (Dong, T581). The page clears it when applied.
+    @Entry var tvDiscoverSwitched: Binding<Bool>? = nil
 }
 
 /// The Discover tab. A menu at the top left picks what the page shows: the library (TMDB, as before), any on-demand
@@ -2146,6 +2177,8 @@ struct DiscoverView: View {
     @State private var choosing = false
     /// The source list was just dismissed with Back: the capsule's next Back goes to the sidebar, not the list (T461).
     @State private var menuBackedOut = false
+    /// A source was just picked in the menu: the page it opens focuses its first cover, not the capsule (T581).
+    @State private var tvSwitched = false
 
     private var sites: [Site] { store.sourceGroups(includeHidden: false).flatMap(\.sites) }
     private var lives: [LiveSource] { store.subscription?.lives ?? [] }
@@ -2194,6 +2227,8 @@ struct DiscoverView: View {
 
     var body: some View {
         page
+            .environment(\.discoverSwitchSource, { choosing = true })
+            .environment(\.tvDiscoverSwitched, $tvSwitched)
             #if os(tvOS)
             .onPreferenceChange(TVTopRowScrolledKey.self) { rowScrolled = $0 }
             .background(GeometryReader { proxy in
@@ -2202,8 +2237,10 @@ struct DiscoverView: View {
                     .onChange(of: proxy.safeAreaInsets.top) { _, new in rowInset = new }
             })
             .overlay(alignment: .topLeading) {
-                // TMDB's own page draws this button in its first row, beside the magnifier.
-                if content != .library {
+                // TMDB's own page draws this button in its first row, beside the magnifier; a source's page draws it as
+                // the leading of its own top row (`SiteBrowseView`), inside the magnifier's focus section (T581). Only a
+                // live playlist's page still needs it here.
+                if case .live = content {
                 // The same place as the TMDB page's source button: the name replaces the logo, the menu does not move.
                 Button { choosing = true } label: { menuLabel.font(.system(size: 30, weight: .semibold)) }
                     .glassPill()
@@ -2236,7 +2273,7 @@ struct DiscoverView: View {
             .onChange(of: choosing) { _, isChoosing in if isChoosing { menuBackedOut = false } }
             // A wide panel, not the system sheet: more rows fit, and the magnifier stays in the panel's top row.
             .fullScreenCover(isPresented: $choosing, onDismiss: { menuBackedOut = true }) {
-                ContentSourceMenu(current: content) { saved = $0.saved }
+                ContentSourceMenu(current: content) { tvSwitched = true; saved = $0.saved }
                     .preferredColorScheme(.dark)
                     .frame(maxWidth: 1400, maxHeight: .infinity)
                     .background(RoundedRectangle(cornerRadius: 40).fill(Color(white: 0.16)))
@@ -2246,7 +2283,7 @@ struct DiscoverView: View {
             }
             #else
             .sheet(isPresented: $choosing, onDismiss: { menuBackedOut = true }) {
-                ContentSourceMenu(current: content) { saved = $0.saved }
+                ContentSourceMenu(current: content) { tvSwitched = true; saved = $0.saved }
                     .preferredColorScheme(.dark)
                     #if os(iOS)
                     .presentationDetents([.medium, .large])
@@ -2534,6 +2571,11 @@ private struct ContentSourceMenu: View {
                                 }
                             }.padding(.vertical, 8)
                         }.scrollClipDisabled()
+                        // Down from any group chip goes straight to the list's first item (Dong, T582): with a short
+                        // left-aligned list the engine found nothing under a mid-row chip and ignored the move.
+                        .onMoveCommand { direction in
+                            if direction == .down, let first = list.first { focus = first.id }
+                        }
                     }
                     LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9), GridItem(.flexible())], spacing: 9) {
                         ForEach(Array(list.enumerated()), id: \.element.id) { index, item in

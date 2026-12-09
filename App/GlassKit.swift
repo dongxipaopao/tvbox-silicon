@@ -27,9 +27,9 @@ extension View {
     /// Apple TV opens the page on its content, with a magnifier at the top right: only pressing it opens the keyboard
     /// (the system search line sat over the keyboard row and pushed the page down). Elsewhere it is `catalogSearchable`.
     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
-    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, inset: CGFloat? = nil, top: CGFloat = TVTopRowMetrics.top, onSubmit: @escaping () -> Void = {}) -> some View {
+    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, inset: CGFloat? = nil, leadingPadding: CGFloat? = nil, top: CGFloat = TVTopRowMetrics.top, onSubmit: @escaping () -> Void = {}) -> some View {
         #if os(tvOS)
-        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, top: top, onSubmit: onSubmit)) }
+        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, leadingPadding: leadingPadding, top: top, onSubmit: onSubmit)) }
         #else
         catalogSearchable(text: text, prompt: prompt)
         #endif
@@ -882,6 +882,9 @@ struct TVSearchEntry: ViewModifier {
     var external: Binding<Bool>? = nil
     /// A panel that sets its own side and top margin (the source popup): leading, magnifier and top use it instead of the page gutter.
     var inset: CGFloat? = nil
+    /// The leading's own left margin when it differs from the gutter: the Discover tab's capsule keeps its 225 gap after
+    /// the collapsed tab pill (T581).
+    var leadingPadding: CGFloat? = nil
     /// The lifted row's top edge from the screen's top: Music's page uses 59 (T458), everything else keeps the default.
     var top: CGFloat = TVTopRowMetrics.top
     let onSubmit: () -> Void
@@ -905,7 +908,7 @@ struct TVSearchEntry: ViewModifier {
 
     private var row: some View {
         HStack(spacing: 0) {
-            if let leading { leading.padding(.leading, inset ?? Layout.gutter).prefersDefaultFocus(true, in: rowScope) }
+            if let leading { leading.padding(.leading, leadingPadding ?? inset ?? Layout.gutter).prefersDefaultFocus(true, in: rowScope) }
             Spacer(minLength: 0)
             if let trailing { trailing.padding(.trailing, 20).prefersDefaultFocus(leading == nil, in: rowScope) }
             Button { entering = true } label: { Image(systemName: "magnifyingglass") }
