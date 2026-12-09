@@ -1,0 +1,146 @@
+diff --git a/Sources/TVCore/BaiduFiles.swift b/Sources/TVCore/BaiduFiles.swift
+index 019c8519..abf7fc7b 100644
+--- a/Sources/TVCore/BaiduFiles.swift
++++ b/Sources/TVCore/BaiduFiles.swift
+@@ -11,6 +11,9 @@ actor BaiduFiles {
+     static let userAgent = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36"
+     /// The User-Agent Baidu's download links are handed to (its own clients'; as AList/OpenList send).
+     static let downloadAgent = "pan.baidu.com"
++    /// The hosts a download may carry the account's cookies to (its CDN hosts answer the signed address on their
++    /// own): anywhere else, or anywhere on plain HTTP, the Cookie header is dropped at the redirect (T578).
++    static let downloadHosts = ["baidu.com", "baidupcs.com", "bcebos.com"]
+     static let api = "https://pan.baidu.com/api"
+     /// The web app's id, which every web API call names.
+     static let appID = "250528"
+@@ -139,7 +142,8 @@ actor BaiduFiles {
+               let url = URL(string: address), let size = Self.number(item["size"]), size > 0 else {
+             throw TVError.unsupported(L10n.text("%@ didn't return a link for this file. Try again.", self.name))
+         }
+-        return CloudStreams.Source(url: url, headers: ["Cookie": jar.header, "User-Agent": Self.downloadAgent], length: Int(size), name: name)
++        return CloudStreams.Source(url: url, headers: ["Cookie": jar.header, "User-Agent": Self.downloadAgent], length: Int(size), name: name,
++                                   cookieHosts: Self.downloadHosts)
+     }
+ 
+     static func isPlaylist(_ data: Data) -> Bool {
+@@ -419,7 +423,7 @@ extension BaiduFiles {
+         // The cookies ride along: without them Baidu answers the link's redirect with its sign-in page (a 200 the
+         // player reads as broken media), which played as the bare "This operation couldn't be completed" (T576).
+         return CloudStreams.Source(url: address, headers: ["User-Agent": agent, "Referer": "https://pan.baidu.com", "Cookie": jar.header],
+-                                   length: Int(video.size), name: video.name)
++                                   length: Int(video.size), name: video.name, cookieHosts: Self.downloadHosts)
+     }
+ 
+     /// List a folder of the share. The parameters mirror the ones the drive's own share page sends.
+diff --git a/Sources/TVCore/CloudStreams.swift b/Sources/TVCore/CloudStreams.swift
+index 3cd89349..46efb0fe 100644
+--- a/Sources/TVCore/CloudStreams.swift
++++ b/Sources/TVCore/CloudStreams.swift
+@@ -18,9 +18,13 @@ public enum CloudStreams {
+         public let name: String
+         /// Headers made afresh for every request, for a server that signs each one with the time (飞牛影视's `Authx`).
+         public let freshHeaders: (@Sendable (URL) -> [String: String])?
++        /// Domain suffixes the Cookie header may travel to, and only over HTTPS: a redirect anywhere else drops it,
++        /// so a drive's signed address can't hand the account's cookies to a foreign host (T578). Nil keeps every header.
++        public let cookieHosts: [String]?
+         public init(url: URL, headers: [String: String], length: Int, name: String,
+-                    freshHeaders: (@Sendable (URL) -> [String: String])? = nil) {
++                    freshHeaders: (@Sendable (URL) -> [String: String])? = nil, cookieHosts: [String]? = nil) {
+             self.url = url; self.headers = headers; self.length = length; self.name = name; self.freshHeaders = freshHeaders
++            self.cookieHosts = cookieHosts
+         }
+     }
+ 
+@@ -174,7 +178,12 @@ public enum CloudStreams {
+ private final class CloudFetch: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+     enum Event: Sendable { case response(URLResponse), data(Data), done(Error?) }
+     private let sink: AsyncStream<Event>.Continuation
+-    init(_ sink: AsyncStream<Event>.Continuation) { self.sink = sink }
++    private let cookieHosts: [String]?
++    init(_ sink: AsyncStream<Event>.Continuation, cookieHosts: [String]? = nil) { self.sink = sink; self.cookieHosts = cookieHosts }
++    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
++                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
++        completionHandler(CloudStreams.redirectRequest(request, cookieHosts: cookieHosts))
++    }
+     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                     completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+         sink.yield(.response(response))
+@@ -188,6 +197,23 @@ private final class CloudFetch: NSObject, URLSessionDataDelegate, @unchecked Sen
+ }
+ 
+ extension CloudStreams {
++    /// A redirect's follow-up request with the Cookie header kept when the target is an HTTPS host inside
++    /// `cookieHosts` (a suffix match), and stripped anywhere else — a foreign host, or anywhere over plain HTTP.
++    /// A nil `cookieHosts` leaves the request untouched, as drives without the rule behave today.
++    static func redirectRequest(_ request: URLRequest, cookieHosts: [String]?) -> URLRequest {
++        guard let cookieHosts else { return request }
++        guard let url = request.url, let host = url.host?.lowercased(), url.scheme?.lowercased() == "https",
++              cookieHosts.contains(where: { allowed in
++                  let allowed = allowed.lowercased()
++                  return host == allowed || host.hasSuffix("." + allowed)
++              }) else {
++            var copy = request
++            copy.setValue(nil, forHTTPHeaderField: "Cookie")
++            return copy
++        }
++        return request
++    }
++
+     /// Where an MP4's index (moov) is, from the file's first bytes: the top-level boxes' sizes lead there. When the
+     /// media (`mdat`) comes first, everything after it. Nil when the boxes can't be followed.
+     static func indexRange(_ head: Data, length: Int) -> Range<Int>? {
+@@ -589,7 +615,7 @@ actor CloudByteStream {
+         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
+         let (events, sink) = AsyncStream.makeStream(of: CloudFetch.Event.self)
+         let task = session.dataTask(with: request)
+-        task.delegate = CloudFetch(sink)
++        task.delegate = CloudFetch(sink, cookieHosts: current.cookieHosts)
+         var bytes = Data(), status = 0, flowing = false
+         bytes.reserveCapacity(range.count)
+         await withTaskCancellationHandler {
+@@ -655,7 +681,7 @@ actor CloudByteStream {
+             do {
+                 let (events, sink) = AsyncStream.makeStream(of: CloudFetch.Event.self)
+                 let task = session.dataTask(with: request)
+-                task.delegate = CloudFetch(sink)
++                task.delegate = CloudFetch(sink, cookieHosts: current.cookieHosts)
+                 var status = 0, end: Int?, body = Data(), failure: Error?, flowing = false
+                 try await withTaskCancellationHandler {
+                     task.resume()
+diff --git a/Tests/TVCoreTests/CloudStreamsTests.swift b/Tests/TVCoreTests/CloudStreamsTests.swift
+index aef0b7fe..12935718 100644
+--- a/Tests/TVCoreTests/CloudStreamsTests.swift
++++ b/Tests/TVCoreTests/CloudStreamsTests.swift
+@@ -486,3 +486,33 @@ final class RangeServer: URLProtocol, @unchecked Sendable {
+         Self.lock.withLock { if Self.limits[name] != nil, !answered { Self.cancelled[name, default: 0] += 1 } }
+     }
+ }
++
++struct CloudRedirectCookieTests {
++    private let hosts = ["baidu.com", "baidupcs.com", "bcebos.com"]
++    private func request(_ url: String) -> URLRequest {
++        var request = URLRequest(url: URL(string: url)!)
++        request.setValue("BDUSS=fake-test-cookie-not-real", forHTTPHeaderField: "Cookie")
++        request.setValue("netdisk;P2SP;", forHTTPHeaderField: "User-Agent")
++        return request
++    }
++
++    @Test func cookieStaysOnBaiduHTTPSHosts() {
++        for url in ["https://d.pcs.baidu.com/file/1", "https://baidu.com/x", "https://ckjz2-d.baidupcs.com/file/1", "https://bj.bcebos.com/v"] {
++            let followed = CloudStreams.redirectRequest(request(url), cookieHosts: hosts)
++            #expect(followed.value(forHTTPHeaderField: "Cookie") == "BDUSS=fake-test-cookie-not-real", "cookie dropped for \(url)")
++        }
++    }
++
++    @Test func cookieIsDroppedOffListOrOffHTTPS() {
++        for url in ["https://evil-cdn.example.com/file/1", "https://baidu.com.evil.example/x", "http://d.pcs.baidu.com/file/1", "https://notbaidupcs.com/x"] {
++            let followed = CloudStreams.redirectRequest(request(url), cookieHosts: hosts)
++            #expect(followed.value(forHTTPHeaderField: "Cookie") == nil, "cookie leaked to \(url)")
++            #expect(followed.value(forHTTPHeaderField: "User-Agent") == "netdisk;P2SP;")
++        }
++    }
++
++    @Test func sourcesWithoutTheRuleAreUntouched() {
++        let followed = CloudStreams.redirectRequest(request("https://evil-cdn.example.com/file/1"), cookieHosts: nil)
++        #expect(followed.value(forHTTPHeaderField: "Cookie") == "BDUSS=fake-test-cookie-not-real")
++    }
++}
