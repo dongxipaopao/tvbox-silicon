@@ -120,7 +120,7 @@ public enum TelegramSource {
         if let address = params["play"] { return try await play(address, host: mirror, http: http) }
         if let ids = params["ids"], let id = Int(ids) {
             let fields = try details(try await post(channel: channel, id: id, host: mirror, http: http), channel: channel, host: mirror)
-            return ["list": .array([.object(await expandQuarkShares(fields))])]
+            return ["list": .array([.object(await expandYun139Shares(expandQuarkShares(fields)))])]
         }
         let page = max(1, Int(params["pg"] ?? "") ?? 1)
         let query = params["wd"]?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -194,6 +194,7 @@ public enum TelegramSource {
             throw TVError.unsupported(L10n.text("Xunlei Drive shares can't be played yet. Play another line."))
         }
         if QuarkShare.address(address) != nil { return try await playQuark(address) }
+        if let link = Yun139Share.address(address) { return try await playYun139(link) }
         if let url = URL(string: address), let link = BaiduShareLink(url: url) { return try await playBaidu(link) }
         let header: JSONValue = .object(["Referer": .string("https://\(host)/"), "User-Agent": .string(HTTPClient.userAgent)])
         if CatalogClient.isDirectMedia(address) { return ["parse": .number(0), "url": .string(address), "header": header] }
@@ -228,6 +229,35 @@ public enum TelegramSource {
             }
             throw TVError.unsupported(L10n.text("Quark didn't offer this share for playing without an account. Sign in to Quark under Cloud Drive Accounts, then play this line again."))
         }
+    }
+
+    /// A 139 cloud drive share link plays anonymously straight from the share's own transcoded stream: no
+    /// sign-in, nothing saved to a drive (T577).
+    private static func playYun139(_ link: Yun139Share.Address) async throws -> [String: JSONValue] {
+        let url = try await Yun139Share.play(link)
+        return ["parse": .number(0), "url": .string(url.absoluteString), "header": .object([:])]
+    }
+
+    /// A 139 cloud drive share in a post's episodes becomes one episode per streamed video in the share, the way
+    /// a Quark share does, so each episode plays on its own.
+    static func expandYun139Shares(_ fields: [String: JSONValue]) async -> [String: JSONValue] {
+        guard let list = fields["vod_play_url"]?.string, list.contains(Yun139Share.host) else { return fields }
+        var result: [String] = []
+        var expanded = false
+        for entry in list.split(separator: "#", omittingEmptySubsequences: true) {
+            let pieces = entry.components(separatedBy: "$")
+            guard pieces.count == 2, let share = Yun139Share.address(pieces[1]), share.coID == nil,
+                  let videos = try? await Yun139Share.videos(of: share), !videos.isEmpty else { result.append(String(entry)); continue }
+            expanded = true
+            for video in videos {
+                let name = videos.count == 1 && !pieces[0].isEmpty ? pieces[0] : lineName((video.name as NSString).deletingPathExtension)
+                result.append(name + "$" + Yun139Share.fileAddress(share, file: video))
+            }
+        }
+        guard expanded else { return fields }
+        var out = fields
+        out["vod_play_url"] = .string(result.joined(separator: "#"))
+        return out
     }
 
     /// A Quark share link in a post's episodes becomes one episode per video in the share, so each plays on its own.

@@ -2512,6 +2512,13 @@
 "Sign in to UC Drive under Cloud Drive Accounts first, then play this line again." = "无法播放：请先在「网盘账号」中登录UC网盘，再播放这条线路。";
 "Baidu Netdisk didn't let this share play without saving it. Try again later." = "百度网盘没有放行这个分享的直接播放（不转存），请稍后再试。";
 "UC didn't return a link for this shared video." = "UC 没有返回这个分享视频的播放链接。";
+"This 139 cloud drive share no longer has this file. Pick another episode." = "这条139云盘分享里已经没有这个文件了，换一集试试。";
+"139 cloud drive hasn't made an online stream of “%@” (very large files may not play online). Pick another episode or try later." = "139云盘还没有为「%@」生成在线播放流（超大文件可能无法在线播放），换一集或稍后再试。";
+"This 139 cloud drive share has no video that plays online." = "这条139云盘分享里没有可在线播放的视频。";
+"139 cloud drive didn't open this share. The link may have expired." = "139云盘没有打开这条分享，链接可能已失效。";
+"This 139 cloud drive share needs its extraction code, which isn't supported yet. Open it in a browser instead." = "这条139云盘分享需要提取码，暂不支持加密分享，请先在浏览器中打开。";
+"139 cloud drive didn't return this share's files. The link may have expired." = "139云盘没有返回这条分享的文件，链接可能已失效。";
+"139 cloud drive didn't answer. Try again later." = "139云盘没有应答，请稍后再试。";
 
 "Frozen Playback Recovery" = "卡死自动恢复";
 "When the picture freezes but nothing reports an error, the episode opens again where it was after this long. If it keeps freezing, the next line or another source is tried." = "画面卡住但没有任何报错时，超过这个时长就在原位重新打开本集；反复卡住则尝试下一条线路或其他来源。";
