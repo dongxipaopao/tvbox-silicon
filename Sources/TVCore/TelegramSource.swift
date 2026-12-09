@@ -433,6 +433,9 @@ public enum TelegramSource {
         var episodes: [(name: String, address: String)] = []
         var seen = Set<String>()
         func add(_ name: String, _ address: String) {
+            // A 139 share's own address carries its id in the fragment, and a `#` splits an episode list (T584):
+            // it is stored in the fragment-free line form.
+            let address = Yun139Share.lineAddress(address) ?? address
             guard seen.insert(address).inserted else { return }
             episodes.append((lineName(name.isEmpty || name.hasPrefix("http") ? linkLabel(address) : name), address))
         }

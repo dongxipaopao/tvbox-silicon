@@ -268,3 +268,42 @@ private let telegramPreview = """
     #expect(TelegramSource.isPromo(post("TG必备的搜索引擎，快搜kuai帮你发现有趣群组 机器人：@kuai https://t.me/kuai?start=a_2PGM2OR")))
     #expect(!TelegramSource.isPromo(post("名称：炼气十万年 夸克：https://pan.quark.cn/s/52ea7f110396", links: [.init(name: "夸克", url: "https://pan.quark.cn/s/52ea7f110396")])))
 }
+
+@Test func yun139AddressesKeepTheLinkOutOfTheFragment() {
+    // The share's own spelling carries the id in the fragment.
+    let raw = Yun139Share.address("https://yun.139.com/shareweb/#/w/i/2zwSff3ZaDYj2")
+    #expect(raw?.id == "2zwSff3ZaDYj2")
+    #expect(raw?.passcode == "")
+    #expect(Yun139Share.address("https://yun.139.com/shareweb/?pwd=abc1#/w/i/2zwSff3ZaDYj2")?.passcode == "abc1")
+    #expect(Yun139Share.address("https://yun.139.com/m") == nil)
+    #expect(Yun139Share.address("https://example.com/#/w/i/2zwSff3ZaDYj2") == nil)
+    // Ours carries it in the query: a `#` would split the episode list (T584).
+    let line = Yun139Share.lineAddress("https://yun.139.com/shareweb/#/w/i/2zwSff3ZaDYj2")
+    #expect(line == "https://yun.139.com/shareweb/?link=2zwSff3ZaDYj2")
+    #expect(line?.contains("#") == false)
+    #expect(Yun139Share.address(line ?? "")?.id == "2zwSff3ZaDYj2")
+    #expect(Yun139Share.lineAddress("https://pan.quark.cn/s/abc123") == nil)
+    let share = Yun139Share.Address(id: "2zwSff3ZaDYj2", passcode: "abc1")
+    let file = Yun139Share.fileAddress(share, file: .init(coID: "co1", name: "e1.mp4", size: 1, folder: "root", presentURL: "https://x"))
+    #expect(!file.contains("#"))
+    let parsed = Yun139Share.address(file)
+    #expect(parsed?.id == "2zwSff3ZaDYj2")
+    #expect(parsed?.coID == "co1")
+    #expect(parsed?.folder == "root")
+    #expect(parsed?.passcode == "abc1")
+}
+
+@Test func telegramDetailsStoreYun139LinksWithoutAFragment() throws {
+    let post = TelegramSource.Post(id: 1, title: "信号", text: "名称：信号", poster: nil, date: "", video: nil,
+                                   links: [.init(name: "139云盘", url: "https://yun.139.com/shareweb/#/w/i/2zwSff3ZaDYj2")])
+    let fields = try TelegramSource.details(post, channel: "RMDJ33")
+    let list = fields["vod_play_url"]?.string ?? ""
+    // One episode, and the only safe separator count: a fragment here made two broken episodes (T584).
+    #expect(list.components(separatedBy: "#").count == 1)
+    #expect(list.contains("link=2zwSff3ZaDYj2"))
+    let two = try TelegramSource.details(TelegramSource.Post(id: 1, title: "信号", text: "名称：信号", poster: nil, date: "",
+        video: "https://cdn4.telesco.pe/file/x.mp4",
+        links: [.init(name: "139云盘", url: "https://yun.139.com/shareweb/#/w/i/2zwSff3ZaDYj2")]), channel: "RMDJ33")
+    let pair = two["vod_play_url"]?.string ?? ""
+    #expect(pair.components(separatedBy: "#").count == 2)
+}

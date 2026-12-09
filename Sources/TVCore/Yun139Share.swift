@@ -34,26 +34,45 @@ public enum Yun139Share {
         public let presentURL: String?
     }
 
-    /// `https://yun.139.com/shareweb/#/w/i/<linkID>`: the id rides in the fragment. Our own file addresses add
-    /// `?coID=…&pCaID=…` before the fragment, the way QuarkShare adds `fid=`.
+    /// Two spellings: the share's own address carries the id in the fragment (`…/shareweb/#/w/i/<linkID>`), and our
+    /// line and file addresses carry it in a `link` query item instead. A `#` can never appear in one of ours: TVBox's
+    /// play lists separate episodes with `#`, so a fragment address split in two on the way to the player — one half
+    /// asked for web detection, the other "had no playable link" (T584).
     public static func address(_ text: String) -> Address? {
         guard let components = URLComponents(string: text), components.host?.lowercased() == host else { return nil }
-        let parts = (components.fragment ?? "").split(separator: "/").map(String.init)
-        guard parts.count >= 3, parts[0] == "w", parts[1] == "i", !parts[2].isEmpty,
-              parts[2].allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
         let items = components.queryItems ?? []
-        return Address(id: parts[2], passcode: items.first { $0.name == "pwd" }?.value ?? "",
+        let id: String
+        if let link = items.first(where: { $0.name == "link" })?.value, !link.isEmpty {
+            id = link
+        } else {
+            let parts = (components.fragment ?? "").split(separator: "/").map(String.init)
+            guard parts.count >= 3, parts[0] == "w", parts[1] == "i", !parts[2].isEmpty,
+                  parts[2].allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
+            id = parts[2]
+        }
+        return Address(id: id, passcode: items.first { $0.name == "pwd" }?.value ?? "",
                        coID: items.first { $0.name == "coID" }?.value, folder: items.first { $0.name == "pCaID" }?.value)
     }
 
-    /// The address of one video inside a share: the share's own address plus the file and its folder chain.
+    /// A share address with the id in the query, safe to store in an episode list; nil when the text is not a 139 share.
+    public static func lineAddress(_ text: String) -> String? {
+        guard let share = address(text) else { return nil }
+        var components = URLComponents()
+        components.scheme = "https"; components.host = host; components.path = "/shareweb/"
+        var items = [URLQueryItem(name: "link", value: share.id)]
+        if !share.passcode.isEmpty { items.append(URLQueryItem(name: "pwd", value: share.passcode)) }
+        components.queryItems = items
+        return components.url?.absoluteString
+    }
+
+    /// The address of one video inside a share: the share's line address plus the file and its folder chain.
     public static func fileAddress(_ share: Address, file: ShareFile) -> String {
         var components = URLComponents()
         components.scheme = "https"; components.host = host; components.path = "/shareweb/"
-        var items = [URLQueryItem(name: "coID", value: file.coID), URLQueryItem(name: "pCaID", value: file.folder)]
+        var items = [URLQueryItem(name: "link", value: share.id),
+                     URLQueryItem(name: "coID", value: file.coID), URLQueryItem(name: "pCaID", value: file.folder)]
         if !share.passcode.isEmpty { items.append(URLQueryItem(name: "pwd", value: share.passcode)) }
         components.queryItems = items
-        components.fragment = "/w/i/" + share.id
         return components.url?.absoluteString ?? ""
     }
 
