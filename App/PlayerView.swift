@@ -233,9 +233,6 @@ struct PlaybackView: View {
         #else
         .preferredColorScheme(.dark)
         #endif
-        #if os(tvOS)
-        // The cache bar (T493): the screen's bottom edge, with the transport bar.
-        #endif
         #if !os(macOS)
         // The few seconds after playback starts: the picture's size, range, codec, bitrate and sound at the top left.
         .overlay(alignment: .topLeading) { if !liveListed { PlaybackStartBadge(session: session, channel: channel) } }
