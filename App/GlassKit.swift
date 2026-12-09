@@ -745,9 +745,11 @@ struct TVMagnifierGate {
     let armed: Binding<Bool>
     let focus: FocusState<Bool>.Binding
     /// Right from the magnifier's left neighbor: arm it, then focus it a tick later, once the focusable change landed.
-    func enter() {
+    /// MainActor-isolated (every call site is a view's onMoveCommand) so the deferred Task inherits isolation instead
+    /// of sending a non-Sendable `self` across (CI exit 65 on 426d03c6).
+    @MainActor func enter() {
         armed.wrappedValue = true
-        Task { @MainActor in focus.wrappedValue = true }
+        Task { focus.wrappedValue = true }
     }
 }
 
