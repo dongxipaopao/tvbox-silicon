@@ -319,7 +319,7 @@ struct DiscoverLibraryView: View {
             // only by moving right from that capsule. Entering the page, or moving up from the content below, lands on the capsule.
             // T581: the check is the Right move itself, not the previous value. The engine's re-pick after a reload can
             // report the capsule as the old value and leave the magnifier focused, which is what kept regressing.
-            if focus == .search, onSwitchSource != nil, Date().timeIntervalSince(lastRightMove) > 0.8 { tvFocus = .source }
+            if focus == .search, onSwitchSource != nil, !TVMagnifierRule.allows(sinceRightMove: lastRightMove) { tvFocus = .source }
         }
         // Entering the page lands on the source capsule (the magnifier only when there is no source switch), once (T476).
         // defaultFocus makes the engine's own first pick that button, so nothing moves afterwards and the page

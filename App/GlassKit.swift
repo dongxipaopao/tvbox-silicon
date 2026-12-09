@@ -27,9 +27,9 @@ extension View {
     /// Apple TV opens the page on its content, with a magnifier at the top right: only pressing it opens the keyboard
     /// (the system search line sat over the keyboard row and pushed the page down). Elsewhere it is `catalogSearchable`.
     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
-    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, inset: CGFloat? = nil, leadingPadding: CGFloat? = nil, top: CGFloat = TVTopRowMetrics.top, onSubmit: @escaping () -> Void = {}) -> some View {
+    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, inset: CGFloat? = nil, leadingPadding: CGFloat? = nil, trailingPadding: CGFloat? = nil, rowTop: CGFloat? = nil, top: CGFloat = TVTopRowMetrics.top, redirect: (() -> Void)? = nil, onMagnifier: (() -> Void)? = nil, onSubmit: @escaping () -> Void = {}) -> some View {
         #if os(tvOS)
-        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, leadingPadding: leadingPadding, top: top, onSubmit: onSubmit)) }
+        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, leadingPadding: leadingPadding, trailingPadding: trailingPadding, rowTop: rowTop, top: top, redirect: redirect, onMagnifier: onMagnifier, onSubmit: onSubmit)) }
         #else
         catalogSearchable(text: text, prompt: prompt)
         #endif
@@ -863,6 +863,17 @@ struct TVTopRowScroll: ViewModifier {
     }
 }
 
+/// The one focus rule for every tvOS page (Dong, T583): a top-row magnifier takes focus only by a horizontal move.
+/// Entering the page, or an Up/Down the focus engine aimed at it, is redirected — to the page's own target when it
+/// names one, else to the row's other button. The check is the Right move's time, not the focus's history: the
+/// engine's re-picks after a reload can report a plausible old value and leave the magnifier focused (T581).
+enum TVMagnifierRule {
+    /// A magnifier landing right after a Right move is the viewer's own move; anything else is the engine's.
+    static func allows(sinceRightMove lastRightMove: Date) -> Bool {
+        Date().timeIntervalSince(lastRightMove) < 0.8
+    }
+}
+
 /// A magnifier pinned at the page's top right, as a focus section so pressing up from anywhere on the page reaches it.
 /// It opens the system search keyboard full screen, over the page: Back closes it, and so does a submitted search.
 struct TVSearchEntry: ViewModifier {
@@ -885,6 +896,15 @@ struct TVSearchEntry: ViewModifier {
     /// The leading's own left margin when it differs from the gutter: the Discover tab's capsule keeps its 225 gap after
     /// the collapsed tab pill (T581).
     var leadingPadding: CGFloat? = nil
+    /// The magnifier's own right margin when it differs from the gutter (the library page's measured 50).
+    var trailingPadding: CGFloat? = nil
+    /// The row's own top padding in the un-lifted layout when it differs from the default 8 (the library page's 38).
+    var rowTop: CGFloat? = nil
+    /// Where a rejected magnifier focus goes when this page knows better than the row's default (T583): the magnifier
+    /// is reached by a horizontal move only, everywhere, so a vertical move that lands on it is always redirected.
+    var redirect: (() -> Void)? = nil
+    /// The page runs its own search presentation instead of the built-in keyboard (the library page's search sheet).
+    var onMagnifier: (() -> Void)? = nil
     /// The lifted row's top edge from the screen's top: Music's page uses 59 (T458), everything else keeps the default.
     var top: CGFloat = TVTopRowMetrics.top
     let onSubmit: () -> Void
@@ -911,7 +931,7 @@ struct TVSearchEntry: ViewModifier {
             if let leading { leading.padding(.leading, leadingPadding ?? inset ?? Layout.gutter).prefersDefaultFocus(true, in: rowScope) }
             Spacer(minLength: 0)
             if let trailing { trailing.padding(.trailing, 20).prefersDefaultFocus(leading == nil, in: rowScope) }
-            Button { entering = true } label: { Image(systemName: "magnifyingglass") }
+            Button { if let onMagnifier { onMagnifier() } else { entering = true } } label: { Image(systemName: "magnifyingglass") }
                 .glassPill()
                 .focused($magnifierFocused)
                 .accessibilityLabel(prompt)
@@ -922,12 +942,15 @@ struct TVSearchEntry: ViewModifier {
         .focusSection()
         .onMoveCommand { direction in if direction == .right { lastRightMove = Date() } }
         .onChange(of: magnifierFocused) { _, focused in
-            guard focused, leading != nil || trailing != nil else { return }
-            // Moving right from a button on the row is the way to the magnifier; anything else goes back to that button.
-            if Date().timeIntervalSince(lastRightMove) < 0.8 { return }
-            resetFocus(in: rowScope)
+            guard focused else { return }
+            // The magnifier is reached by a horizontal move only, on every page (Dong, T583): anything else, entering
+            // the page or an Up/Down the engine aimed at it, is sent to the page's own target, or back to the row's
+            // other button. The check is the Right move itself, so the engine's re-picks after a reload can't pass.
+            if TVMagnifierRule.allows(sinceRightMove: lastRightMove) { return }
+            if let redirect { redirect() }
+            else if leading != nil || trailing != nil { resetFocus(in: rowScope) }
         }
-        .padding(.trailing, inset ?? Layout.gutter)
+        .padding(.trailing, trailingPadding ?? inset ?? Layout.gutter)
     }
 
     @ViewBuilder private func bar(_ content: Content) -> some View {
@@ -944,7 +967,7 @@ struct TVSearchEntry: ViewModifier {
                 .modifier(TVTopRowScroll(scrolled: $scrolled))
                 .preference(key: TVTopRowScrolledKey.self, value: scrolled)
                 .safeAreaInset(edge: .top, spacing: 0) {
-                    row.padding(.top, inset ?? 8).padding(.bottom, 8)
+                    row.padding(.top, rowTop ?? inset ?? 8).padding(.bottom, 8)
                         .opacity(scrolled ? 0 : 1).disabled(scrolled)
                         .animation(.easeOut(duration: 0.2), value: scrolled)
                 }

@@ -307,9 +307,9 @@ struct LiveChannelsView: View {
             }.pageContainer()
         }
         .screenBackdrop()
-        // Apple TV no longer opens this page: a playlist's tile plays at once (T425), so the lifted category row
-        // (T422) is gone with the page's tvOS entrance. The page stays for the phone and its search.
-        .tvSearchEntry(text: $query, prompt: L10n.text("Search channels"), lift: 92)
+        // The Discover tab's Live tile opens this page on Apple TV, so the magnifier follows the one rule (T583):
+        // a horizontal move only; entering the page or an Up/Down lands on the first channel instead.
+        .tvSearchEntry(text: $query, prompt: L10n.text("Search channels"), lift: 92, redirect: { focusedChannel = filtered.first?.id })
         .task(id: source.id) { store.loadLiveHidden(source: source.id); if !loaded { await load() } }
         .liveDeleteConfirmation($deleting, count: { name in channels.filter { $0.group == name && !store.liveHidden.hides($0) }.count }) { item in
             switch item {

@@ -136,7 +136,7 @@ struct MusicView: View {
         // 59, not the catalog pages' 50: this page's back pill sits lower, and at 50 the top row's center measured
         // 9 points above the pill's (the user's R33 photo, T458).
         .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), leading: musicTopLeading, trailing: musicTopTrailing,
-                       lift: musicTopLift, external: searchExternal, top: 59) {
+                       lift: musicTopLift, external: searchExternal, top: 59, redirect: { musicFocus = entryFocus }) {
             guard !openLinkedPlaylist(query) else { return }
             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()

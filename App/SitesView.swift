@@ -153,7 +153,7 @@ struct SitesView: View {
         .screenBackdrop()
         // The picker has no search at all (user 23:30, T459): hidden only made the magnifier invisible, and the
         // focus engine still landed on it and trapped the remote. `hidden` drops the whole search entry here.
-        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: 92, hidden: pick != nil)
+        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: 92, hidden: pick != nil, redirect: { focusedSite = shown(groups).first(where: { !folded.contains($0.id) })?.sites.first?.key })
         .modifier(SitesTitle(picking: pick != nil))
         #if DEBUG
         // `-qaSection sites -qaQuery <text>` shows the Sources page's search.
@@ -1720,7 +1720,10 @@ struct SiteBrowseView: View {
                 }), prompt: L10n.text("Search videos"), leading: tvHasLeading ? AnyView(tvSourceTitle) : nil,
                 // The Discover tab's capsule keeps the 225 gap after the collapsed tab pill (user 23:34).
                 leadingPadding: inDiscover ? 225 : nil,
-                lift: inDiscover ? TVSearchEntry.topRowLift : 0, hidden: (folder != nil || site.isCloudFiles || browser.videos.first?.isFolder == true) && !site.isBilibili) { startRequest { await search() } }
+                lift: inDiscover ? TVSearchEntry.topRowLift : 0, hidden: (folder != nil || site.isCloudFiles || browser.videos.first?.isFolder == true) && !site.isBilibili,
+                // The row's own rule sends a stray magnifier focus back to the capsule; the Bilibili space has no capsule,
+                // so there it goes to the first tile (T583).
+                redirect: tvHasLeading ? nil : { tvFocus = "site.firstPoster" }) { startRequest { await search() } }
                 // A folder's page (a drive's list) has no magnifier: the page opens on its first card, and when the cards
                 // arrive after the skeleton, focus moves there instead of staying on whatever held it while loading.
                 .onChange(of: browser.videos.first?.id) { _, id in
@@ -5210,9 +5213,11 @@ extension SiteBrowseView {
                     RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.white.opacity(0.08)).aspectRatio(16.0 / 9.0, contentMode: .fit)
                 }
             }
-            ForEach(browser.videos) { video in
+            ForEach(Array(browser.videos.enumerated()), id: \.element.id) { index, video in
                 RouteLink { CatalogDestination(video: video, client: client) } label: { BilibiliVideoTile(video: video) }
                     .cardButton()
+                    // The page's entry and the magnifier rule's redirect both land here (T583).
+                    .focused($tvFocus, equals: index == 0 ? "site.firstPoster" : "site.poster.\(video.id)")
                     .onAppear {
                         guard browser.moreError == nil, video.id == browser.videos.last?.id else { return }
                         Task { await loadMore() }
