@@ -6,7 +6,7 @@ import Foundation
 /// first served up to `syncBudget`; a larger one stays on its device and says so where it is missing.
 extension ImportedFiles {
     /// The compressed bytes all synced files may take together, leaving room for favorites, history and the rest.
-    nonisolated static let syncBudget = 160 * 1024
+    nonisolated public static let syncBudget = 160 * 1024
 
     /// The files the given subscription addresses name, by file name, as text: the ones that fit, in list order.
     /// A backup export passes a larger budget than iCloud key-value storage's (#T592).
