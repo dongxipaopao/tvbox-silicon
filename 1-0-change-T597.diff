@@ -1,0 +1,22 @@
+diff --git a/Tests/TVCoreTests/SubscriptionBackupTests.swift b/Tests/TVCoreTests/SubscriptionBackupTests.swift
+index 53c780b8..cb2cdaa0 100644
+--- a/Tests/TVCoreTests/SubscriptionBackupTests.swift
++++ b/Tests/TVCoreTests/SubscriptionBackupTests.swift
+@@ -60,12 +60,15 @@ private func backupEntry(_ address: String, _ name: String = "", enabled: Bool =
+     var backup = CloudDriveAccounts()
+     backup.baiduCookie = "BDUSS=new"
+     backup.quarkCookie = "__pus=q"
+-    #expect(current.merge(from: backup))
++    // `#expect` wraps its expression in a closure, where a mutating call on the value won't compile.
++    let merged = current.merge(from: backup)
++    #expect(merged)
+     #expect(current.baiduCookie == "BDUSS=new")
+     #expect(current.quarkCookie == "__pus=q")
+     #expect(current.ucCookie == "__pus=keep")
+     // An empty backup changes nothing.
+     var untouched = current
+-    #expect(!untouched.merge(from: CloudDriveAccounts()))
++    let changed = untouched.merge(from: CloudDriveAccounts())
++    #expect(!changed)
+     #expect(untouched.baiduCookie == "BDUSS=new")
+ }
