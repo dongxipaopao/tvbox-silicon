@@ -27,9 +27,9 @@ extension View {
     /// Apple TV opens the page on its content, with a magnifier at the top right: only pressing it opens the keyboard
     /// (the system search line sat over the keyboard row and pushed the page down). Elsewhere it is `catalogSearchable`.
     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
-    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, inset: CGFloat? = nil, leadingPadding: CGFloat? = nil, trailingPadding: CGFloat? = nil, rowTop: CGFloat? = nil, top: CGFloat = TVTopRowMetrics.top, redirect: (() -> Void)? = nil, onMagnifier: (() -> Void)? = nil, onSubmit: @escaping () -> Void = {}) -> some View {
+    @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, inset: CGFloat? = nil, leadingPadding: CGFloat? = nil, trailingPadding: CGFloat? = nil, rowTop: CGFloat? = nil, top: CGFloat = TVTopRowMetrics.top, onMagnifier: (() -> Void)? = nil, gate: TVMagnifierGate? = nil, onSubmit: @escaping () -> Void = {}) -> some View {
         #if os(tvOS)
-        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, leadingPadding: leadingPadding, trailingPadding: trailingPadding, rowTop: rowTop, redirect: redirect, onMagnifier: onMagnifier, top: top, onSubmit: onSubmit)) }
+        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, leadingPadding: leadingPadding, trailingPadding: trailingPadding, rowTop: rowTop, onMagnifier: onMagnifier, gate: gate, top: top, onSubmit: onSubmit)) }
         #else
         catalogSearchable(text: text, prompt: prompt)
         #endif
@@ -737,6 +737,20 @@ enum TVTopRowMetrics {
     static let contentTop: CGFloat = 130
 }
 
+/// The deterministic magnifier gate (Dong, T600): the page hands the search entry a gate, and the button just left of
+/// the magnifier calls `enter()` from its own `.onMoveCommand` on `.right`. Until then the magnifier is out of the
+/// focus graph, so an Up/Down or the engine's own pick can never land on it; the focus leaving disarms it again.
+/// tvOS-only in use, but declared for every platform so `tvSearchEntry`'s signature compiles everywhere.
+struct TVMagnifierGate {
+    let armed: Binding<Bool>
+    let focus: FocusState<Bool>.Binding
+    /// Right from the magnifier's left neighbor: arm it, then focus it a tick later, once the focusable change landed.
+    func enter() {
+        armed.wrappedValue = true
+        Task { @MainActor in focus.wrappedValue = true }
+    }
+}
+
 #if os(tvOS)
 /// Liquid Glass filter chip: clear glass at rest, a lighter glass for the selection, and a bright
 /// white glass lift on focus, as in the TV app.
@@ -863,17 +877,6 @@ struct TVTopRowScroll: ViewModifier {
     }
 }
 
-/// The one focus rule for every tvOS page (Dong, T583): a top-row magnifier takes focus only by a horizontal move.
-/// Entering the page, or an Up/Down the focus engine aimed at it, is redirected — to the page's own target when it
-/// names one, else to the row's other button. The check is the Right move's time, not the focus's history: the
-/// engine's re-picks after a reload can report a plausible old value and leave the magnifier focused (T581).
-enum TVMagnifierRule {
-    /// A magnifier landing right after a Right move is the viewer's own move; anything else is the engine's.
-    static func allows(sinceRightMove lastRightMove: Date) -> Bool {
-        Date().timeIntervalSince(lastRightMove) < 0.8
-    }
-}
-
 /// A magnifier pinned at the page's top right, as a focus section so pressing up from anywhere on the page reaches it.
 /// It opens the system search keyboard full screen, over the page: Back closes it, and so does a submitted search.
 struct TVSearchEntry: ViewModifier {
@@ -900,11 +903,11 @@ struct TVSearchEntry: ViewModifier {
     var trailingPadding: CGFloat? = nil
     /// The row's own top padding in the un-lifted layout when it differs from the default 8 (the library page's 38).
     var rowTop: CGFloat? = nil
-    /// Where a rejected magnifier focus goes when this page knows better than the row's default (T583): the magnifier
-    /// is reached by a horizontal move only, everywhere, so a vertical move that lands on it is always redirected.
-    var redirect: (() -> Void)? = nil
     /// The page runs its own search presentation instead of the built-in keyboard (the library page's search sheet).
     var onMagnifier: (() -> Void)? = nil
+    /// The deterministic horizontal-only rule (Dong, T600): gated, the magnifier joins the focus graph only when the
+    /// page's gate arms it. nil on pages whose row has no button left of the magnifier: there it stays reachable.
+    var gate: TVMagnifierGate? = nil
     /// The lifted row's top edge from the screen's top: Music's page uses 59 (T458), everything else keeps the default.
     var top: CGFloat = TVTopRowMetrics.top
     let onSubmit: () -> Void
@@ -912,9 +915,7 @@ struct TVSearchEntry: ViewModifier {
     /// The magnifier is rarely used, so with other buttons on its row it never takes focus by itself (Dong, T551): entering
     /// the page or pressing up from the content lands on the row's other button, and the magnifier is reached by moving right.
     @Namespace private var rowScope
-    @Environment(\.resetFocus) private var resetFocus
     @FocusState private var magnifierFocused: Bool
-    @State private var lastRightMove = Date.distantPast
     /// The page has scrolled down: the top row has left the screen with its content and is out of reach (T418).
     @State private var scrolled = false
 
@@ -931,26 +932,27 @@ struct TVSearchEntry: ViewModifier {
             if let leading { leading.padding(.leading, leadingPadding ?? inset ?? Layout.gutter).prefersDefaultFocus(true, in: rowScope) }
             Spacer(minLength: 0)
             if let trailing { trailing.padding(.trailing, 20).prefersDefaultFocus(leading == nil, in: rowScope) }
-            Button { if let onMagnifier { onMagnifier() } else { entering = true } } label: { Image(systemName: "magnifyingglass") }
-                .glassPill()
-                .focused($magnifierFocused)
-                .accessibilityLabel(prompt)
-                .accessibilityIdentifier("search.entry")
+            magnifier
         }
         .frame(maxWidth: .infinity)
         .focusScope(rowScope)
         .focusSection()
-        .onMoveCommand { direction in if direction == .right { lastRightMove = Date() } }
-        .onChange(of: magnifierFocused) { _, focused in
-            guard focused else { return }
-            // The magnifier is reached by a horizontal move only, on every page (Dong, T583): anything else, entering
-            // the page or an Up/Down the engine aimed at it, is sent to the page's own target, or back to the row's
-            // other button. The check is the Right move itself, so the engine's re-picks after a reload can't pass.
-            if TVMagnifierRule.allows(sinceRightMove: lastRightMove) { return }
-            if let redirect { redirect() }
-            else if leading != nil || trailing != nil { resetFocus(in: rowScope) }
-        }
+        // The focus leaving the magnifier disarms the gate: the engine's next vertical pick skips it again (T600).
+        .onChange(of: gate?.focus.wrappedValue) { _, focused in if focused == false { gate?.armed.wrappedValue = false } }
         .padding(.trailing, trailingPadding ?? inset ?? Layout.gutter)
+    }
+
+    @ViewBuilder private var magnifier: some View {
+        let button = Button { if let onMagnifier { onMagnifier() } else { entering = true } } label: { Image(systemName: "magnifyingglass") }
+            .glassPill()
+            .accessibilityLabel(prompt)
+            .accessibilityIdentifier("search.entry")
+        if let gate {
+            // Out of the focus graph until the page's gate arms it: Up and Down moves skip it, they never enter (T600).
+            button.focused(gate.focus).focusable(gate.armed.wrappedValue)
+        } else {
+            button.focused($magnifierFocused)
+        }
     }
 
     @ViewBuilder private func bar(_ content: Content) -> some View {

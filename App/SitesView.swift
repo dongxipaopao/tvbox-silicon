@@ -159,7 +159,7 @@ struct SitesView: View {
         .screenBackdrop()
         // The picker has no search at all (user 23:30, T459): hidden only made the magnifier invisible, and the
         // focus engine still landed on it and trapped the remote. `hidden` drops the whole search entry here.
-        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: 92, hidden: pick != nil, redirect: { focusedSite = firstShownSiteKey })
+        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: 92, hidden: pick != nil)
         .modifier(SitesTitle(picking: pick != nil))
         #if DEBUG
         // `-qaSection sites -qaQuery <text>` shows the Sources page's search.
@@ -1469,6 +1469,10 @@ struct SiteBrowseView: View {
     #if os(tvOS)
     /// Apple TV opens on the first cover (`.defaultFocus`), not the source's name above it.
     @FocusState private var tvFocus: String?
+    /// The search magnifier's gate (Dong, T600): armed only by a Right from the row's capsule or layout button.
+    @State private var magnifierArmed = false
+    @FocusState private var magnifierFocus: Bool
+    private var magnifierGate: TVMagnifierGate { TVMagnifierGate(armed: $magnifierArmed, focus: $magnifierFocus) }
     /// Inside the Discover tab: the tab's source menu, drawn as this row's capsule (T581).
     @Environment(\.discoverSwitchSource) private var discoverSwitch
     /// Just switched here from the Discover tab's menu: the first cover takes focus once the covers load (T581).
@@ -1490,6 +1494,7 @@ struct SiteBrowseView: View {
                     }
                     .glassPill()
                     .focused($tvFocus, equals: "site.switcher")
+                    .onMoveCommand { direction in if direction == .right { magnifierGate.enter() } }
                     .accessibilityLabel(L10n.text("Switch Source"))
                     .accessibilityValue(site.name)
                     .accessibilityIdentifier("discover.source")
@@ -1503,6 +1508,9 @@ struct SiteBrowseView: View {
                         }
                         .glassPill()
                         .focused($tvFocus, equals: "site.switcher")
+                        // The magnifier's gate opens from the row's last button (T600): the layout button when it
+                        // shows, else this capsule.
+                        .onMoveCommand(perform: !isIndex && !site.isCloudFiles ? nil : { direction in if direction == .right { magnifierGate.enter() } })
                         .accessibilityLabel(L10n.text("Switch Source"))
                         .accessibilityValue(site.name)
                         .accessibilityIdentifier("site.switcher")
@@ -1513,6 +1521,7 @@ struct SiteBrowseView: View {
                     // covers' layout toggle (#T264) lives in the header row instead.
                     if !isIndex && !site.isCloudFiles {
                         PosterLayoutButton(site: site, origin: origin).environment(store).glassPill()
+                            .onMoveCommand { direction in if direction == .right { magnifierGate.enter() } }
                     }
                 }
             }
@@ -1727,9 +1736,9 @@ struct SiteBrowseView: View {
                 lift: inDiscover ? TVSearchEntry.topRowLift : 0, hidden: (folder != nil || site.isCloudFiles || browser.videos.first?.isFolder == true) && !site.isBilibili,
                 // The Discover tab's capsule keeps the 225 gap after the collapsed tab pill (user 23:34).
                 leadingPadding: inDiscover ? 225 : nil,
-                // The row's own rule sends a stray magnifier focus back to the capsule; the Bilibili space has no capsule,
-                // so there it goes to the first tile (T583).
-                redirect: tvHasLeading ? nil : { tvFocus = "site.firstPoster" }) { startRequest { await search() } }
+                // The magnifier's horizontal-only gate (T600): only where the row has a button left of it to arm it
+                // from; the Bilibili space has none, so there the magnifier stays reachable as before.
+                gate: tvHasLeading ? magnifierGate : nil) { startRequest { await search() } }
                 // A folder's page (a drive's list) has no magnifier: the page opens on its first card, and when the cards
                 // arrive after the skeleton, focus moves there instead of staying on whatever held it while loading.
                 .onChange(of: browser.videos.first?.id) { _, id in

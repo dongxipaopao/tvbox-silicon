@@ -31,6 +31,10 @@ struct MusicView: View {
     @Namespace private var focusScope
     #if os(tvOS)
     @FocusState private var musicFocus: String?
+    /// The search magnifier's gate (Dong, T600): armed only by a Right from the top row's last button.
+    @State private var magnifierArmed = false
+    @FocusState private var magnifierFocus: Bool
+    @AppStorage(MusicImmersive.key) private var immersive = false
     #endif
     #if DEBUG
     /// `-qaMusicOpen 1` opens the first album or playlist found, for screenshots.
@@ -81,27 +85,28 @@ struct MusicView: View {
     }
     /// Music Settings as an icon, before the magnifier: at the bottom of the page it was hard to find.
     private var musicTopTrailing: AnyView? {
-        AnyView(HStack(spacing: 20) {
+        // The magnifier's gate opens from the button just left of it (T600): the shuffle when it shows, else the gear.
+        let shuffleShown = immersive && store.musicBrowse.sections.contains(where: { $0.id.hasPrefix(MusicBrowse.extensionShelfPrefix) })
+        return AnyView(HStack(spacing: 20) {
             // After Music Settings, the same size and row; only while Immersive Display is on (T420).
             Button { showsSettings = true } label: { Image(systemName: "gearshape") }
                 .glassPill()
+                .onMoveCommand(perform: shuffleShown ? nil : { direction in if direction == .right { magnifierGate.enter() } })
                 .accessibilityLabel(L10n.text("Music Settings"))
                 .accessibilityIdentifier("music.settings")
             MusicWallShuffleButton()
+                .onMoveCommand { direction in if direction == .right { magnifierGate.enter() } }
         })
     }
+    /// The search magnifier's horizontal-only gate (Dong, T600): armed by a Right from the top row's last button.
+    private var magnifierGate: TVMagnifierGate { TVMagnifierGate(armed: $magnifierArmed, focus: $magnifierFocus) }
+    private var tvGate: TVMagnifierGate? { magnifierGate }
     #else
     private var musicTopLift: CGFloat { 0 }
     private var musicTopLeading: AnyView? { nil }
     private var musicTopTrailing: AnyView? { nil }
+    private var tvGate: TVMagnifierGate? { nil }
     #endif
-
-    /// The magnifier rule's landing spot (T583); a no-op elsewhere, where the focus state and its target don't exist.
-    private func musicEntryRefocus() {
-        #if os(tvOS)
-        musicFocus = entryFocus
-        #endif
-    }
 
     var body: some View {
         let search = store.musicSearch
@@ -143,7 +148,7 @@ struct MusicView: View {
         // 59, not the catalog pages' 50: this page's back pill sits lower, and at 50 the top row's center measured
         // 9 points above the pill's (the user's R33 photo, T458).
         .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), leading: musicTopLeading, trailing: musicTopTrailing,
-                       lift: musicTopLift, external: searchExternal, top: 59, redirect: musicEntryRefocus) {
+                       lift: musicTopLift, external: searchExternal, top: 59, gate: tvGate) {
             guard !openLinkedPlaylist(query) else { return }
             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
