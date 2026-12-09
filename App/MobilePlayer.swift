@@ -192,12 +192,6 @@ struct MobilePlayerView: View {
             // Faded out, the controls take no touches (a view at opacity 0 isn't hit). Hit testing isn't turned off as they
             // fade: on iOS 17 that closes a menu opened from them, so the Subtitles menu shut 3 s after the last tap (#1449).
             controls.opacity(chromeVisible && !locked ? 1 : 0).allowsHitTesting(!locked && !settling)
-            // The cache bar (T493): the screen's bottom edge, with the controls, as on the TV. Full screen only.
-            if !inline {
-                StreamCacheBar()
-                    .opacity(chromeVisible && !locked ? 1 : 0)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            }
             if showsChannels {
                 PlayerChannelsPanel(channel: channel, session: session) { showsChannels = false }
                     .transition(.move(edge: .trailing))
@@ -2233,7 +2227,7 @@ private struct BatteryGauge: View {
         var value = end.isFinite ? max(0, end) : 0
         // The disk read-ahead's share of the file, as time: what is on disk counts as loaded too (T493).
         let length = player.currentItem?.duration.seconds ?? 0
-        if StreamCacheSetting.showsBar, length.isFinite, length > 0, let share = StreamCacheProgress.active?.fraction { value = max(value, share * length) }
+        if length.isFinite, length > 0, let share = StreamCacheProgress.active?.fraction { value = max(value, share * length) }
         if abs(value - buffered) >= 1 || (value == 0) != (buffered == 0) { buffered = value }
     }
 }

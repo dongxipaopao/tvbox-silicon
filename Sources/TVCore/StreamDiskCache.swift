@@ -8,9 +8,6 @@ public enum StreamCacheSetting {
         get { let value = UserDefaults.standard.object(forKey: key) as? Int ?? 2; return choices.contains(value) ? value : 2 }
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
-    /// Whether the player draws the cache bar at the screen's bottom edge, with its controls (T493).
-    public static let barKey = "streamCacheBar"
-    public static var showsBar: Bool { UserDefaults.standard.object(forKey: barKey) as? Bool ?? true }
     /// Bytes the disk read-ahead may hold: the chosen size, never more than half of the space the device has left.
     public static var limitBytes: Int {
         let want = gigabytes * (1 << 30)
