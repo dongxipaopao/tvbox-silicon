@@ -1,0 +1,63 @@
+diff --git a/App/MusicPlayerViews.swift b/App/MusicPlayerViews.swift
+index 325a99b7..a192cf88 100644
+--- a/App/MusicPlayerViews.swift
++++ b/App/MusicPlayerViews.swift
+@@ -1193,7 +1193,7 @@ struct MusicMVCover: View {
+ 
+ private struct MusicMVPlayerController: UIViewControllerRepresentable {
+     let playback: MusicMVPlayback
+-    let onFailure: () -> Void
++    let onFailure: @MainActor () -> Void
+ 
+     func makeCoordinator() -> Coordinator { Coordinator(onFailure: onFailure) }
+ 
+@@ -1211,31 +1211,33 @@ private struct MusicMVPlayerController: UIViewControllerRepresentable {
+     func updateUIViewController(_ controller: AVPlayerViewController, context: Context) {}
+ 
+     static func dismantleUIViewController(_ controller: AVPlayerViewController, coordinator: Coordinator) {
+-        coordinator.stop()
++        MainActor.assumeIsolated { coordinator.stop() }
+         controller.player?.pause()
+         controller.player = nil
+     }
+ 
+     /// Reports a video that will not play, once: a failed item, a failed end, or twelve seconds without playback.
+-    final class Coordinator {
+-        let onFailure: () -> Void
++    @MainActor final class Coordinator {
++        let onFailure: @MainActor () -> Void
+         private var observation: NSKeyValueObservation?
+         private var timeout: DispatchWorkItem?
+         private var item: AVPlayerItem?
+         private var fired = false
+ 
+-        init(onFailure: @escaping () -> Void) { self.onFailure = onFailure }
++        init(onFailure: @escaping @MainActor () -> Void) { self.onFailure = onFailure }
+ 
+         func watch(item: AVPlayerItem) {
+             self.item = item
+             observation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+                 guard item.status == .failed else { return }
+-                self?.fire()
++                Task { @MainActor in self?.fire() }
+             }
+             NotificationCenter.default.addObserver(self, selector: #selector(failedToEnd), name: .AVPlayerItemFailedToPlayToEndTime, object: item)
+             let timeout = DispatchWorkItem { [weak self] in
+-                guard let self, let item = self.item, item.status != .readyToPlay else { return }
+-                self.fire()
++                Task { @MainActor in
++                    guard let self, let item = self.item, item.status != .readyToPlay else { return }
++                    self.fire()
++                }
+             }
+             self.timeout = timeout
+             DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: timeout)
+@@ -1246,7 +1248,7 @@ private struct MusicMVPlayerController: UIViewControllerRepresentable {
+         private func fire() {
+             guard !fired else { return }
+             fired = true
+-            DispatchQueue.main.async { self.onFailure() }
++            onFailure()
+         }
+ 
+         func stop() {
