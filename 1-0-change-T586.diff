@@ -1,0 +1,77 @@
+diff --git a/App/GlassKit.swift b/App/GlassKit.swift
+index 4da89f80..b92354f5 100644
+--- a/App/GlassKit.swift
++++ b/App/GlassKit.swift
+@@ -29,7 +29,7 @@ extension View {
+     /// `onSubmit` runs when a search is submitted from the keyboard's screen, which closes first.
+     @ViewBuilder func tvSearchEntry(text: Binding<String>, prompt: String, leading: AnyView? = nil, trailing: AnyView? = nil, lift: CGFloat = 0, external: Binding<Bool>? = nil, hidden: Bool = false, inset: CGFloat? = nil, leadingPadding: CGFloat? = nil, trailingPadding: CGFloat? = nil, rowTop: CGFloat? = nil, top: CGFloat = TVTopRowMetrics.top, redirect: (() -> Void)? = nil, onMagnifier: (() -> Void)? = nil, onSubmit: @escaping () -> Void = {}) -> some View {
+         #if os(tvOS)
+-        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, leadingPadding: leadingPadding, trailingPadding: trailingPadding, rowTop: rowTop, top: top, redirect: redirect, onMagnifier: onMagnifier, onSubmit: onSubmit)) }
++        if hidden { self } else { modifier(TVSearchEntry(text: text, prompt: prompt, leading: leading, trailing: trailing, lift: lift, external: external, inset: inset, leadingPadding: leadingPadding, trailingPadding: trailingPadding, rowTop: rowTop, redirect: redirect, onMagnifier: onMagnifier, top: top, onSubmit: onSubmit)) }
+         #else
+         catalogSearchable(text: text, prompt: prompt)
+         #endif
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index c415362b..f5e435fc 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -96,6 +96,13 @@ struct MusicView: View {
+     private var musicTopTrailing: AnyView? { nil }
+     #endif
+ 
++    /// The magnifier rule's landing spot (T583); a no-op elsewhere, where the focus state and its target don't exist.
++    private func musicEntryRefocus() {
++        #if os(tvOS)
++        musicFocus = entryFocus
++        #endif
++    }
++
+     var body: some View {
+         let search = store.musicSearch
+         ScrollView {
+@@ -136,7 +143,7 @@ struct MusicView: View {
+         // 59, not the catalog pages' 50: this page's back pill sits lower, and at 50 the top row's center measured
+         // 9 points above the pill's (the user's R33 photo, T458).
+         .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), leading: musicTopLeading, trailing: musicTopTrailing,
+-                       lift: musicTopLift, external: searchExternal, top: 59, redirect: { musicFocus = entryFocus }) {
++                       lift: musicTopLift, external: searchExternal, top: 59, redirect: musicEntryRefocus) {
+             guard !openLinkedPlaylist(query) else { return }
+             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
+diff --git a/App/SitesView.swift b/App/SitesView.swift
+index e3ae5e43..224ff79f 100644
+--- a/App/SitesView.swift
++++ b/App/SitesView.swift
+@@ -52,6 +52,12 @@ struct SitesView: View {
+     }
+     private static let foldKey = "sources.foldedGroups"
+     private static var savedFold: Set<String> { Set(UserDefaults.standard.stringArray(forKey: foldKey) ?? []) }
++    /// Where the top-row rule sends a stray magnifier focus: the page's first source (T583). Computed here, not in
++    /// the body's local scope, so the modifier below the page can read it.
++    private var firstShownSiteKey: String? {
++        let groups = store.sourceGroups(includeHidden: false).filtered(by: query).limited(to: pick == nil ? nil : Set(pickable.map(\.key)))
++        return shown(groups).first(where: { !folded.contains($0.id) })?.sites.first?.key
++    }
+     var body: some View {
+         Group {
+             if let config = store.subscription {
+@@ -153,7 +159,7 @@ struct SitesView: View {
+         .screenBackdrop()
+         // The picker has no search at all (user 23:30, T459): hidden only made the magnifier invisible, and the
+         // focus engine still landed on it and trapped the remote. `hidden` drops the whole search entry here.
+-        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: 92, hidden: pick != nil, redirect: { focusedSite = shown(groups).first(where: { !folded.contains($0.id) })?.sites.first?.key })
++        .tvSearchEntry(text: $query, prompt: L10n.text("Find a source"), lift: 92, hidden: pick != nil, redirect: { focusedSite = firstShownSiteKey })
+         .modifier(SitesTitle(picking: pick != nil))
+         #if DEBUG
+         // `-qaSection sites -qaQuery <text>` shows the Sources page's search.
+@@ -1718,9 +1724,9 @@ struct SiteBrowseView: View {
+                     query = value
+                     if value.isEmpty && !browser.query.isEmpty { startRequest { await home() } }
+                 }), prompt: L10n.text("Search videos"), leading: tvHasLeading ? AnyView(tvSourceTitle) : nil,
++                lift: inDiscover ? TVSearchEntry.topRowLift : 0, hidden: (folder != nil || site.isCloudFiles || browser.videos.first?.isFolder == true) && !site.isBilibili,
+                 // The Discover tab's capsule keeps the 225 gap after the collapsed tab pill (user 23:34).
+                 leadingPadding: inDiscover ? 225 : nil,
+-                lift: inDiscover ? TVSearchEntry.topRowLift : 0, hidden: (folder != nil || site.isCloudFiles || browser.videos.first?.isFolder == true) && !site.isBilibili,
+                 // The row's own rule sends a stray magnifier focus back to the capsule; the Bilibili space has no capsule,
+                 // so there it goes to the first tile (T583).
+                 redirect: tvHasLeading ? nil : { tvFocus = "site.firstPoster" }) { startRequest { await search() } }
