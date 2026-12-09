@@ -2572,3 +2572,17 @@
 "Encrypt and Continue" = "加密并继续";
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "用同一 Wi-Fi 下的手机或电脑扫码，在页面上点下载备份。文件已用你的备份密码加密。";
 "Downloaded. The listener is closed." = "已下载，监听已关闭。";
+/* 导入歌单 (#T605) */
+"Import Playlist" = "导入歌单";
+"Import" = "导入";
+"Paste" = "粘贴";
+"Reading the link" = "正在读取链接";
+"Matching %lld of %lld" = "正在匹配 %lld/%lld";
+"Matched %lld, unmatched %lld" = "已匹配 %lld 首，未匹配 %lld 首";
+"%lld unmatched songs will be skipped" = "未匹配的 %lld 首保存时会跳过";
+"Save Playlist" = "保存歌单";
+"Imported Playlist" = "导入的歌单";
+"This link is no longer valid" = "链接失效";
+"No songs found" = "没有找到歌曲";
+"Playlist link or \"Song - Artist\"" = "歌单链接或“歌名 - 歌手”";
+"Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving." = "可粘贴网易云、QQ音乐、酷狗、酷我、咪咕、汽水音乐、Apple Music、Spotify、YouTube Music 的歌单分享链接，或每行一首“歌名 - 歌手”的歌曲列表。歌曲会按名称在音乐源中匹配，保存前可先检查匹配结果。";

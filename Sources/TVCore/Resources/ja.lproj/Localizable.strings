@@ -2643,3 +2643,17 @@
 "Encrypt and Continue" = "暗号化して続ける";
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "同じWi-Fiのスマホやパソコンでコードを読み取り、ページのバックアップをダウンロードをタップしてください。ファイルはバックアップのパスワードで暗号化されています。";
 "Downloaded. The listener is closed." = "ダウンロード済み。リスナーは閉じました。";
+/* 导入歌单 (#T605) */
+"Import Playlist" = "プレイリストを読み込む";
+"Import" = "読み込む";
+"Paste" = "ペースト";
+"Reading the link" = "リンクを読み込み中";
+"Matching %lld of %lld" = "照合中 %lld/%lld";
+"Matched %lld, unmatched %lld" = "一致 %lld 曲、不一致 %lld 曲";
+"%lld unmatched songs will be skipped" = "一致しなかった %lld 曲は保存時にスキップされます";
+"Save Playlist" = "プレイリストを保存";
+"Imported Playlist" = "読み込んだプレイリスト";
+"This link is no longer valid" = "このリンクは無効です";
+"No songs found" = "曲が見つかりません";
+"Playlist link or \"Song - Artist\"" = "プレイリストのリンクまたは「曲名 - アーティスト」";
+"Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving." = "NetEase、QQ Music、Kugou、Kuwo、Migu、汽水音楽、Apple Music、Spotify、YouTube Music のプレイリストリンク、または1行に1曲「曲名 - アーティスト」の曲リストを貼り付けてください。曲は名前で音楽ソースと照合され、保存前に結果を確認できます。";

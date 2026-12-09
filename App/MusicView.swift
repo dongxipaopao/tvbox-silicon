@@ -25,6 +25,7 @@ struct MusicView: View {
     @State private var resolvingLink: String?
     @State private var failedLink: String?
     @State private var showsSettings = false
+    @State private var showsImport = false
     /// The keyboard screen of the magnifier in the page's first row (tvOS); other platforms only pass it along.
     @State private var searching = false
     /// Apple TV opens on the first playlist shelf's first cover, not on the search.
@@ -91,9 +92,14 @@ struct MusicView: View {
             // After Music Settings, the same size and row; only while Immersive Display is on (T420).
             Button { showsSettings = true } label: { Image(systemName: "gearshape") }
                 .glassPill()
-                .onMoveCommand(perform: shuffleShown ? nil : { direction in if direction == .right { magnifierGate.enter() } })
                 .accessibilityLabel(L10n.text("Music Settings"))
                 .accessibilityIdentifier("music.settings")
+            // Import a playlist (T605), right of the gear; the magnifier's gate opens from it when no shuffle shows.
+            Button { showsImport = true } label: { Image(systemName: "square.and.arrow.down") }
+                .glassPill()
+                .onMoveCommand(perform: shuffleShown ? nil : { direction in if direction == .right { magnifierGate.enter() } })
+                .accessibilityLabel(L10n.text("Import Playlist"))
+                .accessibilityIdentifier("music.import")
             MusicWallShuffleButton()
                 .onMoveCommand { direction in if direction == .right { magnifierGate.enter() } }
         })
@@ -224,12 +230,19 @@ struct MusicView: View {
             MusicWallShuffleButton()
             Button { showsSettings = true } label: { Image(systemName: "slider.horizontal.3") }
                 .accessibilityLabel(L10n.text("Music Settings"))
+            Button { showsImport = true } label: { Image(systemName: "square.and.arrow.down") }
+                .accessibilityLabel(L10n.text("Import Playlist"))
         }
         #endif
         #if os(tvOS)
         .fullScreenCover(isPresented: $showsSettings) { MusicSettingsView() }
         #else
         .sheet(isPresented: $showsSettings) { MusicSettingsView() }
+        #endif
+        #if os(tvOS)
+        .fullScreenCover(isPresented: $showsImport) { MusicImportView() }
+        #else
+        .sheet(isPresented: $showsImport) { MusicImportView() }
         #endif
         #if DEBUG
         // `-qaQueryAfterSettings <text>` searches songs for that text when Music Settings closes, the way typing it would.
@@ -1347,3 +1360,139 @@ struct MusicRecentView: View {
     }
 }
 
+
+
+// MARK: - Import playlist (T605)
+
+/// Reads a pasted playlist link or song list, matches its songs in the music sources and keeps the playlist
+/// once the listener has seen the matches.
+@MainActor @Observable final class MusicImportModel {
+    enum Phase { case input, reading, matching(done: Int, total: Int), results }
+    var phase: Phase = .input
+    var name = ""
+    var matches: [MusicImportMatch] = []
+    var message: String?
+    private var task: Task<Void, Never>?
+
+    var matchedCount: Int { matches.filter { $0.track != nil }.count }
+
+    func start(_ typed: String) {
+        let input = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !input.isEmpty else { return }
+        message = nil
+        task?.cancel()
+        task = Task { [weak self] in
+            var songs: [MusicImportSong]
+            var title = ""
+            if MusicPlaylistImport.containsLink(input) {
+                self?.phase = .reading
+                do {
+                    let list = try await MusicPlaylistLinks.read(input)
+                    songs = list.songs; title = list.name
+                } catch {
+                    self?.message = L10n.text("This link is no longer valid")
+                    self?.phase = .input
+                    return
+                }
+            } else {
+                songs = MusicPlaylistImport.songs(inList: input)
+            }
+            guard !songs.isEmpty else {
+                self?.message = L10n.text("No songs found")
+                self?.phase = .input
+                return
+            }
+            let total = songs.count
+            self?.name = title
+            self?.phase = .matching(done: 0, total: total)
+            let found = await MusicPlaylistImport.match(songs, search: { await MusicPlaylistImport.searchSources($0) },
+                                                        progress: { done in await self?.progress(done, total) })
+            guard !Task.isCancelled else { return }
+            self?.matches = found
+            self?.phase = .results
+        }
+    }
+
+    private func progress(_ done: Int, _ total: Int) { phase = .matching(done: done, total: total) }
+
+    func cancel() { task?.cancel(); task = nil }
+}
+
+struct MusicImportView: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var model = MusicImportModel()
+    @State private var text = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 20) {
+                switch model.phase {
+                case .input: inputPage
+                case .reading: ProgressView(L10n.text("Reading the link"))
+                case .matching(let done, let total):
+                    ProgressView(value: Double(done), total: Double(max(total, 1)))
+                    Text(String(format: L10n.text("Matching %lld of %lld"), done, total))
+                case .results: resultsPage
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 24)
+            .navigationTitle(L10n.text("Import Playlist"))
+            #if !os(tvOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L10n.text("Close")) { model.cancel(); dismiss() } } }
+            #endif
+        }
+    }
+
+    private var inputPage: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(L10n.text("Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving."))
+                .font(.callout).foregroundStyle(.secondary)
+            #if os(tvOS)
+            TextField(L10n.text("Playlist link or \"Song - Artist\""), text: $text)
+            #else
+            TextField(L10n.text("Playlist link or \"Song - Artist\""), text: $text, axis: .vertical)
+                .lineLimit(4...12)
+                .textFieldStyle(.roundedBorder)
+            Button(L10n.text("Paste")) { if let pasted = UIPasteboard.general.string { text = pasted } }
+            #endif
+            if let message = model.message { Text(message).foregroundStyle(.red) }
+            Button(L10n.text("Import")) { model.start(text) }
+                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                #if os(tvOS)
+                .buttonStyle(.borderedProminent)
+                #endif
+        }
+    }
+
+    private var resultsPage: some View {
+        let skipped = model.matches.count - model.matchedCount
+        return VStack(alignment: .leading, spacing: 12) {
+            Text(String(format: L10n.text("Matched %lld, unmatched %lld"), model.matchedCount, skipped)).font(.headline)
+            List(model.matches) { item in
+                HStack(spacing: 12) {
+                    Image(systemName: item.track == nil ? "questionmark.circle" : "checkmark.circle.fill")
+                        .foregroundStyle(item.track == nil ? Color.secondary : Color.green)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.song.line).lineLimit(1)
+                        if let track = item.track {
+                            Text("\(track.title) - \(track.artistLine)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                }
+            }
+            if skipped > 0 { Text(String(format: L10n.text("%lld unmatched songs will be skipped"), skipped)).font(.footnote).foregroundStyle(.secondary) }
+            Button(L10n.text("Save Playlist")) {
+                let tracks = model.matches.compactMap(\.track)
+                store.playlists.create(name: model.name, fallback: L10n.text("Imported Playlist"), tracks: tracks)
+                dismiss()
+            }
+            .disabled(model.matchedCount == 0)
+            #if os(tvOS)
+            .buttonStyle(.borderedProminent)
+            #endif
+        }
+    }
+}

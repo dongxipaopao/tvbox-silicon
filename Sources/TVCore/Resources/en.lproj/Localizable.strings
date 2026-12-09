@@ -2555,3 +2555,17 @@
 "Encrypt and Continue" = "Encrypt and Continue";
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password.";
 "Downloaded. The listener is closed." = "Downloaded. The listener is closed.";
+/* 导入歌单 (#T605) */
+"Import Playlist" = "Import Playlist";
+"Import" = "Import";
+"Paste" = "Paste";
+"Reading the link" = "Reading the link";
+"Matching %lld of %lld" = "Matching %lld of %lld";
+"Matched %lld, unmatched %lld" = "Matched %lld, unmatched %lld";
+"%lld unmatched songs will be skipped" = "%lld unmatched songs will be skipped";
+"Save Playlist" = "Save Playlist";
+"Imported Playlist" = "Imported Playlist";
+"This link is no longer valid" = "This link is no longer valid";
+"No songs found" = "No songs found";
+"Playlist link or \"Song - Artist\"" = "Playlist link or \"Song - Artist\"";
+"Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving." = "Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving.";
