@@ -9,12 +9,13 @@ extension ImportedFiles {
     nonisolated static let syncBudget = 160 * 1024
 
     /// The files the given subscription addresses name, by file name, as text: the ones that fit, in list order.
-    @MainActor public static func syncedTexts(for addresses: [String]) -> [String: String] {
+    /// A backup export passes a larger budget than iCloud key-value storage's (#T592).
+    @MainActor public static func syncedTexts(for addresses: [String], budget: Int = syncBudget) -> [String: String] {
         var texts: [String: String] = [:], used = 0
         for address in addresses {
             guard let url = URL(string: address), let file = file(for: url), texts[file.lastPathComponent] == nil,
-                  let entry = syncEntry(file) else { continue }
-            guard used + entry.compressed <= syncBudget else { continue }
+                  let entry = syncEntry(file, budget: budget) else { continue }
+            guard used + entry.compressed <= budget else { continue }
             used += entry.compressed
             texts[file.lastPathComponent] = entry.text
         }
@@ -44,14 +45,14 @@ extension ImportedFiles {
     /// list asks for them, and compressing a large playlist each time would cost the main thread for nothing.
     @MainActor private static var syncEntries: [String: (stamp: String, entry: (text: String, compressed: Int)?)] = [:]
 
-    @MainActor private static func syncEntry(_ file: URL) -> (text: String, compressed: Int)? {
+    @MainActor private static func syncEntry(_ file: URL, budget: Int = syncBudget) -> (text: String, compressed: Int)? {
         guard let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey]),
               let size = values.fileSize else { return nil }
-        let stamp = "\(size)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)"
+        let stamp = "\(size)|\(values.contentModificationDate?.timeIntervalSince1970 ?? 0)|\(budget)"
         if let cached = syncEntries[file.path], cached.stamp == stamp { return cached.entry }
         var entry: (text: String, compressed: Int)?
         // A file far past the budget can't compress into it; don't read it at all.
-        if size <= syncBudget * 12, let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8),
+        if size <= budget * 12, let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8),
            let packed = try? (data as NSData).compressed(using: .lzfse) {
             entry = (text, packed.length)
         }

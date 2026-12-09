@@ -2521,3 +2521,22 @@
 "Swipe Videos" = "Swipe Videos";
 "This channel has no directly playable video posts yet." = "This channel has no directly playable video posts yet.";
 "No playable music video was found for this song." = "No playable music video was found for this song.";
+
+/* 备份与恢复 (#T592) */
+"Back Up or Restore" = "Back Up or Restore";
+"Export Backup" = "Export Backup";
+"Restore from Backup" = "Restore from Backup";
+"One file with every subscription and the saved sign-ins (drive cookies, servers, Bilibili and Douyin). The file holds sign-in information: keep it safe." = "One file with every subscription and the saved sign-ins (drive cookies, servers, Bilibili and Douyin). The file holds sign-in information: keep it safe.";
+"This file is not a XiPlayer backup." = "This file is not a XiPlayer backup.";
+"Merge this backup into your subscriptions?" = "Merge this backup into your subscriptions?";
+"1 new subscription." = "1 new subscription.";
+"%lld new subscriptions." = "%lld new subscriptions.";
+"drive accounts" = "drive accounts";
+"%lld server(s)" = "%lld server(s)";
+"Sign-ins (%@) in the file replace the saved ones." = "Sign-ins (%@) in the file replace the saved ones.";
+"Nothing new: every subscription in the file is already here." = "Nothing new: every subscription in the file is already here.";
+"Restored %lld subscription(s)." = "Restored %lld subscription(s).";
+"Restore" = "Restore";
+"Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe.";
+"Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page.";
+"Couldn't write the backup: %@" = "Couldn't write the backup: %@";

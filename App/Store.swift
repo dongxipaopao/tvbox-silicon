@@ -1136,6 +1136,57 @@ import TVCore
         cloudSync?.changed("subscriptions")
         cloudSync?.changed("importedFiles")
     }
+
+    /// A backup of every subscription and the saved sign-ins, as one file both platforms read (#T592).
+    /// The file holds cookies and passwords; the screens that make and take it say so, and none of it is logged.
+    func makeSubscriptionBackup() -> SubscriptionBackup {
+        var backup = SubscriptionBackup()
+        #if os(tvOS)
+        backup.platform = "tvos"
+        #else
+        backup.platform = "ios"
+        #endif
+        backup.subscriptions = subscriptions.enumerated().map {
+            SubscriptionBackup.Entry(address: $0.element.address, name: $0.element.name, enabled: $0.element.enabled, rank: $0.offset)
+        }
+        // The restore side's POST caps at MusicExtensionReceiver.sizeLimit (5 MB); keep the file texts under it.
+        backup.importedFiles = ImportedFiles.syncedTexts(for: subscriptions.map(\.address), budget: 4 * 1024 * 1024)
+        let accounts = (try? CloudDriveAccounts.load()) ?? CloudDriveAccounts()
+        if !accounts.isEmpty { backup.cloudDriveAccounts = accounts }
+        let servers = AListServers.load()
+        if !servers.isEmpty { backup.alistServers = servers }
+        let bilibili = BilibiliAccount.load()
+        if bilibili.signedIn { backup.bilibili = bilibili }
+        let douyin = DouyinAccount.load()
+        if douyin.signedIn { backup.douyin = douyin }
+        return backup
+    }
+
+    /// Merges a backup in (#T592: 合并，去重合并): addresses the device does not have join the list (nothing is
+    /// removed or replaced), the sign-ins the backup holds replace the saved ones, and file subscriptions' texts
+    /// are written back. Returns the summary line the screen shows.
+    @discardableResult
+    func restoreSubscriptionBackup(_ backup: SubscriptionBackup) -> String {
+        let added = backup.addedSubscriptions(current: subscriptions)
+        let merged = SubscriptionBackup.merged(current: subscriptions, with: backup.subscriptions)
+        let changed = merged != subscriptions
+        if changed {
+            subscriptions = merged
+            saveSubscriptionList()
+        }
+        if ImportedFiles.adopt(backup.importedFiles) { cloudSync?.changed("importedFiles") }
+        if let accounts = backup.cloudDriveAccounts {
+            var current = (try? CloudDriveAccounts.load()) ?? CloudDriveAccounts()
+            if current.merge(from: accounts) { try? current.save() }
+        }
+        if let servers = backup.alistServers, !servers.isEmpty { try? AListServers.add(servers) }
+        if let bilibili = backup.bilibili, bilibili.signedIn { try? bilibili.save() }
+        if let douyin = backup.douyin, douyin.signedIn { try? douyin.save() }
+        if subscriptions.contains(where: { $0.enabled && documents[$0.address] == nil }) { Task { await restoreSubscription() } }
+        else if changed { rebuildSubscription(resetting: false) }
+        return added == 0 ? L10n.text("Nothing new: every subscription in the file is already here.")
+            : L10n.text("Restored %lld subscription(s).", added)
+    }
     /// Favorites, Continue Watching, subscriptions and the viewer's pins, hides and order follow them to their other
     /// devices. Continue Watching changes every few seconds while a video plays, so it waits longer between writes.
     private func setUpCloudSync() {

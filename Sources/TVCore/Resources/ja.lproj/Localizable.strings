@@ -2609,3 +2609,22 @@
 "Swipe Videos" = "スワイプ動画";
 "This channel has no directly playable video posts yet." = "このチャンネルには直接再生できる動画投稿がまだありません。";
 "No playable music video was found for this song." = "この曲の再生できるMVは見つかりませんでした。";
+
+/* バックアップと復元 (#T592) */
+"Back Up or Restore" = "バックアップと復元";
+"Export Backup" = "バックアップを書き出す";
+"Restore from Backup" = "バックアップから復元";
+"One file with every subscription and the saved sign-ins (drive cookies, servers, Bilibili and Douyin). The file holds sign-in information: keep it safe." = "すべてのサブスクリプションと保存済みのログイン情報（ドライブ Cookie、サーバー、Bilibili、Douyin）を1つのファイルにまとめます。ログイン情報を含むので、大切に保管してください。";
+"This file is not a XiPlayer backup." = "このファイルは XiPlayer のバックアップではありません。";
+"Merge this backup into your subscriptions?" = "このバックアップを現在のサブスクリプションにマージしますか？";
+"1 new subscription." = "新しいサブスクリプション 1 件。";
+"%lld new subscriptions." = "新しいサブスクリプション %lld 件。";
+"drive accounts" = "ドライブアカウント";
+"%lld server(s)" = "サーバー %lld 件";
+"Sign-ins (%@) in the file replace the saved ones." = "ファイル内のログイン情報（%@）が保存済みのものを置き換えます。";
+"Nothing new: every subscription in the file is already here." = "新しい項目はありません：ファイル内のサブスクリプションはすべて既にあります。";
+"Restored %lld subscription(s)." = "サブスクリプションを %lld 件復元しました。";
+"Restore" = "復元";
+"Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "同じ Wi-Fi 上のスマホやパソコンでコードを読み取り、ページの Download Backup をタップしてください。ログイン情報を含むので、大切に保管してください。";
+"Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "同じ Wi-Fi 上のスマホやパソコンでコードを読み取り、ページでバックアップファイルを選んでください。";
+"Couldn't write the backup: %@" = "バックアップを書き込めませんでした：%@";

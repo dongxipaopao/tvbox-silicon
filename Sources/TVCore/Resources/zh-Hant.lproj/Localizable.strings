@@ -2498,3 +2498,22 @@
 "Swipe Videos" = "刷視頻";
 "This channel has no directly playable video posts yet." = "這個頻道暫時沒有可直接播放的視頻帖子。";
 "No playable music video was found for this song." = "這首歌暫時沒有可播放的MV。";
+
+/* 備份與還原 (#T592) */
+"Back Up or Restore" = "備份與還原";
+"Export Backup" = "匯出備份";
+"Restore from Backup" = "從備份還原";
+"One file with every subscription and the saved sign-ins (drive cookies, servers, Bilibili and Douyin). The file holds sign-in information: keep it safe." = "備份為一個檔案，包含所有訂閱和已儲存的登入資訊（網盤 cookie、伺服器、B站、抖音）。檔案含登入資訊，請妥善保管。";
+"This file is not a XiPlayer backup." = "這個檔案不是 XiPlayer 備份。";
+"Merge this backup into your subscriptions?" = "將此備份合併到目前訂閱？";
+"1 new subscription." = "新增 1 個訂閱。";
+"%lld new subscriptions." = "新增 %lld 個訂閱。";
+"drive accounts" = "網盤帳號";
+"%lld server(s)" = "%lld 個伺服器";
+"Sign-ins (%@) in the file replace the saved ones." = "檔案中的登入資訊（%@）將覆蓋本機已儲存的。";
+"Nothing new: every subscription in the file is already here." = "沒有新內容：檔案裡的訂閱都已存在。";
+"Restored %lld subscription(s)." = "已還原 %lld 個訂閱。";
+"Restore" = "還原";
+"Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "用同一 Wi-Fi 下的手機或電腦掃碼，在頁面上點「下載備份」。檔案含登入資訊，請妥善保管。";
+"Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "用同一 Wi-Fi 下的手機或電腦掃碼，在頁面上選擇備份檔案。";
+"Couldn't write the backup: %@" = "無法寫入備份：%@";

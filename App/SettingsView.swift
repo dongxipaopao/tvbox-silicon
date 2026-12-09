@@ -734,6 +734,10 @@ struct FormSettingsView: View {
                     .settingsAnchor(.removeSubscriptions)
                 }
                 #if os(iOS)
+                // One JSON file out through the share sheet, back in through the picker (#T592).
+                FormLink(symbol: "externaldrive.fill", tint: .orange, title: L10n.text("Back Up or Restore")) { BackupSubscriptionsPage() }
+                #endif
+                #if os(iOS)
                 // One row instead of an always-open field and three text buttons; the address goes in a sheet.
                 Button { addingSubscription = true } label: {
                     FormLabel(symbol: "plus", tint: .green, title: L10n.text("Add Subscription")).foregroundStyle(.primary)
@@ -2762,6 +2766,7 @@ struct TVSettingsView: View {
                                  busy: store.importing) { Task { await store.refreshSubscriptions() } }
                     .disabled(store.importing)
             }
+            TVSettingsLink(title: L10n.text("Back Up or Restore"), symbol: "externaldrive.fill", tint: .orange) { TVBackupPage() }
         }
     }
 
@@ -3456,3 +3461,98 @@ private func telegramProxySummary() -> String {
     let count = TelegramSource.proxies().count
     return count == 0 ? L10n.text("Off") : "\(count)"
 }
+
+#if os(iOS)
+/// The system share sheet for a file the app just wrote (backup export, #T592).
+private struct ActivityView: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+/// 备份与恢复 (#T592): every subscription and the saved sign-ins as one JSON file, out through the share
+/// sheet and back in through the document picker. The restore merges, deduping by address; nothing is removed.
+private struct BackupSubscriptionsPage: View {
+    @Environment(Store.self) private var store
+    @State private var share: ShareFile?
+    @State private var picking = false
+    @State private var pending: SubscriptionBackup?
+    @State private var message: String?
+    @State private var failure: String?
+
+    private struct ShareFile: Identifiable { let id = UUID(); let url: URL }
+
+    var body: some View {
+        Form { Group {
+            Section {
+                Button { export() } label: {
+                    FormLabel(symbol: "square.and.arrow.up", tint: .blue, title: L10n.text("Export Backup")).foregroundStyle(.primary)
+                }
+                .accessibilityIdentifier("backup.export")
+                Button { picking = true } label: {
+                    FormLabel(symbol: "square.and.arrow.down", tint: .green, title: L10n.text("Restore from Backup")).foregroundStyle(.primary)
+                }
+                .accessibilityIdentifier("backup.restore")
+            } footer: {
+                if let message { Text(message) }
+            }
+        }.settingsRows() }
+        .settingsForm(L10n.text("Back Up or Restore"))
+        .sheet(item: $share) { ActivityView(url: $0.url) }
+        .sheet(isPresented: $picking) {
+            CopyingDocumentPicker(types: [.json], onPick: picked, onCancel: { picking = false })
+        }
+        .alert(L10n.text("Merge this backup into your subscriptions?"),
+               isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }),
+               presenting: pending) { backup in
+            Button(L10n.text("Restore")) {
+                message = store.restoreSubscriptionBackup(backup)
+                pending = nil
+            }
+            Button(L10n.text("Cancel"), role: .cancel) { pending = nil }
+        } message: { backup in
+            Text(prompt(backup))
+        }
+        .alert(failure ?? "", isPresented: Binding(get: { failure != nil }, set: { if !$0 { failure = nil } })) {
+            Button(L10n.text("OK"), role: .cancel) {}
+        }
+    }
+
+    private func export() {
+        do {
+            let data = try store.makeSubscriptionBackup().encoded()
+            let url = URL.temporaryDirectory.appending(path: SubscriptionBackup.fileName())
+            try data.write(to: url, options: .atomic)
+            share = ShareFile(url: url)
+        } catch {
+            failure = L10n.text("Couldn't write the backup: %@", error.localizedDescription)
+        }
+    }
+
+    private func picked(_ url: URL) {
+        picking = false
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard let text = try? String(contentsOf: url, encoding: .utf8), let backup = SubscriptionBackup.decode(text) else {
+            failure = L10n.text("This file is not a XiPlayer backup.")
+            return
+        }
+        pending = backup
+    }
+
+    /// What the restore asks before merging: how many subscriptions are new, and which sign-ins travel along.
+    private func prompt(_ backup: SubscriptionBackup) -> String {
+        let added = backup.addedSubscriptions(current: store.subscriptions)
+        var parts = [added == 1 ? L10n.text("1 new subscription.") : L10n.text("%lld new subscriptions.", added)]
+        let signIns = backup.signInSummary
+        var kinds: [String] = []
+        if signIns.drives { kinds.append(L10n.text("drive accounts")) }
+        if signIns.servers > 0 { kinds.append(L10n.text("%lld server(s)", signIns.servers)) }
+        if signIns.bilibili { kinds.append("Bilibili") }
+        if signIns.douyin { kinds.append(L10n.text("Douyin")) }
+        if !kinds.isEmpty { parts.append(L10n.text("Sign-ins (%@) in the file replace the saved ones.", kinds.joined(separator: ", "))) }
+        return parts.joined(separator: " ")
+    }
+}
+#endif

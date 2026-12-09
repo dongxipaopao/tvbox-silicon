@@ -81,11 +81,16 @@ import TVCore
         private let token: String
         private let html: String
         private let deliver: @Sendable (String) async -> Bool
+        /// A file GET /token/dl serves (backup export, #T592); nil on the receive-only listeners.
+        private let download: (name: String, data: Data)?
         private let queue = DispatchQueue(label: "xiplayer.extension.receiver")
         private var listener: NWListener?
         private let lock = NSLock()
         private var open = 0
-        init(token: String, page: String = Server.page, deliver: @escaping @Sendable (String) async -> Bool) { self.token = token; self.html = page; self.deliver = deliver }
+        init(token: String, page: String = Server.page, download: (name: String, data: Data)? = nil,
+             deliver: @escaping @Sendable (String) async -> Bool) {
+            self.token = token; self.html = page; self.download = download; self.deliver = deliver
+        }
 
         func start() async throws -> UInt16 {
             let server = try NWListener(using: .tcp)
@@ -116,8 +121,8 @@ import TVCore
             read(connection, Data())
         }
 
-        private func finish(_ connection: NWConnection, _ status: String, _ type: String, _ body: Data) {
-            var head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nConnection: close\r\nCache-Control: no-store\r\n\r\n"
+        private func finish(_ connection: NWConnection, _ status: String, _ type: String, _ body: Data, extraHeaders: String = "") {
+            var head = "HTTP/1.1 \(status)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nConnection: close\r\nCache-Control: no-store\r\n\(extraHeaders)\r\n"
             head += ""
             var out = Data(head.utf8); out.append(body)
             connection.send(content: out, completion: .contentProcessed { [weak self] _ in
@@ -140,7 +145,13 @@ import TVCore
                         let kv = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
                         return kv.count == 2 && kv[0].lowercased() == "content-length" ? Int(kv[1]) : nil
                     }.first ?? 0
-                    guard parts.count >= 2, parts[1] == "/\(self.token)" else { self.finish(connection, "404 Not Found", "text/plain", Data("not found".utf8)); return }
+                    guard parts.count >= 2 else { self.finish(connection, "404 Not Found", "text/plain", Data("not found".utf8)); return }
+                    if parts[0] == "GET", parts[1] == "/\(self.token)/dl", let download = self.download {
+                        self.finish(connection, "200 OK", "application/json", download.data,
+                                    extraHeaders: "Content-Disposition: attachment; filename=\"\(download.name)\"\r\n")
+                        return
+                    }
+                    guard parts[1] == "/\(self.token)" else { self.finish(connection, "404 Not Found", "text/plain", Data("not found".utf8)); return }
                     if parts[0] == "GET" { self.finish(connection, "200 OK", "text/html; charset=utf-8", Data(self.html.utf8)); return }
                     guard parts[0] == "POST" else { self.finish(connection, "405 Method Not Allowed", "text/plain", Data("no".utf8)); return }
                     guard length > 0, length <= MusicExtensionReceiver.sizeLimit else { self.finish(connection, "413 Payload Too Large", "text/plain", Data("size".utf8)); return }
@@ -315,6 +326,205 @@ struct SubscriptionReceiveScreen: View {
         .onChange(of: receiver.pendingLink) { _, link in focus = link == nil ? .close : .accept }
         .onAppear { focus = .close; receiver.start() }
         .onDisappear { receiver.stop() }
+    }
+}
+
+/// The export listener (#T592): the TV serves one page whose button downloads the backup file the TV made.
+@MainActor @Observable final class BackupExportServer {
+    private(set) var address: String?
+    private(set) var note: String?
+    private var server: MusicExtensionReceiver.Server?
+
+    func start(backup: Data, name: String) {
+        guard server == nil else { return }
+        let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let made = MusicExtensionReceiver.Server(token: token, page: Self.page, download: (name, backup)) { _ in false }
+        server = made
+        Task {
+            do {
+                let port = try await made.start()
+                guard server === made else { return }
+                address = "http://\(MusicExtensionReceiver.localAddress() ?? "127.0.0.1"):\(port)/\(token)"
+            } catch { note = error.localizedDescription }
+        }
+    }
+
+    func stop() { server?.stop(); server = nil; address = nil }
+
+    static let page = """
+    <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>XiPlayer</title></head><body style="font-family:-apple-system,sans-serif;max-width:560px;margin:32px auto;padding:0 16px">
+    <h2>XiPlayer backup</h2>
+    <p>Download the backup file from your Apple TV. It holds every subscription and the saved sign-ins; keep it safe.</p>
+    <p><a id="d" style="font-size:18px"><button style="font-size:18px;padding:10px 20px">Download Backup</button></a></p>
+    <script>document.getElementById('d').href = location.pathname + '/dl';</script>
+    </body></html>
+    """
+}
+
+/// The restore listener (#T592): a phone picks the backup file on the TV's page and sends it; the TV asks
+/// before merging it in.
+@MainActor @Observable final class BackupRestoreServer {
+    private(set) var address: String?
+    private(set) var pending: SubscriptionBackup?
+    private(set) var note: String?
+    private var server: MusicExtensionReceiver.Server?
+
+    func start() {
+        guard server == nil else { return }
+        let token = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        let made = MusicExtensionReceiver.Server(token: token, page: Self.page) { [weak self] text in
+            await MainActor.run { self?.received(text) ?? false }
+        }
+        server = made
+        Task {
+            do {
+                let port = try await made.start()
+                guard server === made else { return }
+                address = "http://\(MusicExtensionReceiver.localAddress() ?? "127.0.0.1"):\(port)/\(token)"
+            } catch { note = error.localizedDescription }
+        }
+    }
+
+    func stop() { server?.stop(); server = nil; address = nil; pending = nil }
+
+    private func received(_ text: String) -> Bool {
+        guard pending == nil else { return false }
+        guard let backup = SubscriptionBackup.decode(text) else { note = L10n.text("This file is not a XiPlayer backup."); return false }
+        pending = backup
+        note = nil
+        return true
+    }
+
+    func reject() { pending = nil }
+
+    static let page = """
+    <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>XiPlayer</title></head><body style="font-family:-apple-system,sans-serif;max-width:560px;margin:32px auto;padding:0 16px">
+    <h2>Restore a backup</h2>
+    <p>Pick the XiPlayer backup file. It is sent to your Apple TV, which asks you to confirm before merging it in.</p>
+    <input id="f" type="file" accept=".json,application/json"><p><button id="b" style="font-size:18px;padding:10px 20px">Send to Apple TV</button></p>
+    <p id="m"></p>
+    <script>
+    document.getElementById('b').onclick=async function(){
+      var m=document.getElementById('m'),f=document.getElementById('f').files[0];
+      if(!f){m.textContent='Pick a file first.';return}
+      try{var t=await f.text();var r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'text/plain'},body:t});
+      var s=await r.text();m.textContent=r.ok?'Sent. Confirm on your Apple TV.':(r.status==409?'Not a XiPlayer backup, or the TV is waiting for an answer.':'Failed: '+s)}
+      catch(e){m.textContent='Failed: '+e}
+    }
+    </script></body></html>
+    """
+}
+
+/// What a restore asks before merging, on either platform: how many subscriptions are new, and which sign-ins come along.
+@MainActor
+func backupRestorePrompt(_ backup: SubscriptionBackup, store: Store) -> String {
+    let added = backup.addedSubscriptions(current: store.subscriptions)
+    var parts = [added == 1 ? L10n.text("1 new subscription.") : L10n.text("%lld new subscriptions.", added)]
+    let signIns = backup.signInSummary
+    var kinds: [String] = []
+    if signIns.drives { kinds.append(L10n.text("drive accounts")) }
+    if signIns.servers > 0 { kinds.append(L10n.text("%lld server(s)", signIns.servers)) }
+    if signIns.bilibili { kinds.append("Bilibili") }
+    if signIns.douyin { kinds.append(L10n.text("Douyin")) }
+    if !kinds.isEmpty { parts.append(L10n.text("Sign-ins (%@) in the file replace the saved ones.", kinds.joined(separator: ", "))) }
+    return parts.joined(separator: " ")
+}
+
+/// 备份与恢复 (#T592): export and restore over the local network, the Apple TV having no Files picker.
+struct TVBackupPage: View {
+    @Environment(Store.self) private var store
+    @State private var exporting = false
+    @State private var restoring = false
+    var body: some View {
+        TVSettingsSubpage(symbol: "externaldrive.fill", title: L10n.text("Back Up or Restore")) {
+            TVSettingsSection(footer: L10n.text("One file with every subscription and the saved sign-ins (drive cookies, servers, Bilibili and Douyin). The file holds sign-in information: keep it safe.")) {
+                TVSettingsAction(title: L10n.text("Export Backup")) { exporting = true }
+                    .accessibilityIdentifier("backup.export")
+                TVSettingsAction(title: L10n.text("Restore from Backup")) { restoring = true }
+                    .accessibilityIdentifier("backup.restore")
+            }
+        }
+        .fullScreenCover(isPresented: $exporting) { TVBackupExportScreen().environment(store) }
+        .fullScreenCover(isPresented: $restoring) { TVBackupRestoreScreen().environment(store) }
+    }
+}
+
+private struct TVBackupExportScreen: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var server = BackupExportServer()
+    var body: some View {
+        VStack(spacing: 24) {
+            Text(L10n.text("Export Backup")).font(.title2.bold())
+            Text(L10n.text("Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe."))
+                .multilineTextAlignment(.center)
+            if let address = server.address {
+                if let image = QRCode.image(address, scale: 8) {
+                    Image(image, scale: 1, label: Text(L10n.text("Address code"))).interpolation(.none).resizable().scaledToFit()
+                        .frame(width: 320, height: 320).background(.white)
+                }
+                Text(address).font(.system(size: 28, weight: .semibold, design: .monospaced)).accessibilityIdentifier("backup.export.address")
+            } else {
+                Text(L10n.text("Starting…")).font(.title3)
+            }
+            if let note = server.note { Text(note).foregroundStyle(.secondary) }
+            Button(L10n.text("Close")) { dismiss() }
+        }
+        .padding(50)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.03, green: 0.03, blue: 0.10).ignoresSafeArea())
+        .onAppear {
+            if let data = try? store.makeSubscriptionBackup().encoded() {
+                server.start(backup: data, name: SubscriptionBackup.fileName())
+            }
+        }
+        .onDisappear { server.stop() }
+    }
+}
+
+private struct TVBackupRestoreScreen: View {
+    @Environment(Store.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @State private var server = BackupRestoreServer()
+    @State private var restored: String?
+    private enum Field { case accept, discard, close }
+    @FocusState private var focus: Field?
+    var body: some View {
+        VStack(spacing: 24) {
+            Text(L10n.text("Restore from Backup")).font(.title2.bold())
+            Text(L10n.text("Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page.")).multilineTextAlignment(.center)
+            if let address = server.address {
+                if let image = QRCode.image(address, scale: 8) {
+                    Image(image, scale: 1, label: Text(L10n.text("Address code"))).interpolation(.none).resizable().scaledToFit()
+                        .frame(width: 320, height: 320).background(.white)
+                }
+                Text(address).font(.system(size: 28, weight: .semibold, design: .monospaced)).accessibilityIdentifier("backup.restore.address")
+            } else {
+                Text(L10n.text("Starting…")).font(.title3)
+            }
+            if let backup = server.pending {
+                Text(backupRestorePrompt(backup, store: store)).font(.headline).multilineTextAlignment(.center).accessibilityIdentifier("backup.restore.pending")
+                HStack(spacing: 24) {
+                    Button(L10n.text("Restore")) {
+                        restored = store.restoreSubscriptionBackup(backup)
+                        server.reject()
+                    }
+                    .accessibilityIdentifier("backup.restore.accept").focused($focus, equals: .accept)
+                    Button(L10n.text("Discard")) { server.reject() }.focused($focus, equals: .discard)
+                }
+            }
+            if let restored { Text(restored).foregroundStyle(.secondary) }
+            if let note = server.note { Text(note).foregroundStyle(.secondary) }
+            Button(L10n.text("Close")) { dismiss() }.focused($focus, equals: .close)
+        }
+        .padding(50)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(red: 0.03, green: 0.03, blue: 0.10).ignoresSafeArea())
+        .onChange(of: server.pending == nil) { _, gone in focus = gone ? .close : .accept }
+        .onAppear { focus = .close; server.start() }
+        .onDisappear { server.stop() }
     }
 }
 #endif
