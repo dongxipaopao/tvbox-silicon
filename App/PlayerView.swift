@@ -876,7 +876,8 @@ func qaPlayerPost(_ text: String) {
 /// Full screen inside a SwiftUI view that ignores the safe area, the controller is told it has none,
 /// and AVKit then lays its bottom controls into the TV's overscan margin, where focus effects are cut
 /// off. This restores the title-safe area for the controls; the video and its overlays still fill the screen.
-private final class TitleSafePlayerController: AVPlayerViewController {
+/// The music video full screen uses it too (T607).
+final class TitleSafePlayerController: AVPlayerViewController {
     private static let titleSafe = UIEdgeInsets(top: 60, left: 80, bottom: 60, right: 80)
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()

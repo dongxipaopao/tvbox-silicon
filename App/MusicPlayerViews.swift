@@ -1204,7 +1204,18 @@ private struct MusicMVPlayerController: UIViewControllerRepresentable {
         let item = AVPlayerItem(asset: AVURLAsset(url: playback.url, options: options))
         let player = AVPlayer(playerItem: item)
         context.coordinator.watch(item: item)
+        #if os(tvOS)
+        // The video player's own controller (T607): without it AVKit laid the transport bar into the TV's overscan
+        // margin, where the progress bar took no focus, and as a child controller it swallowed the Back press, so
+        // Back neither hid the controls nor left. Back now hides the bar first; the next Back puts the music back.
+        let controller = TitleSafePlayerController()
+        controller.backHidesBar = true
+        controller.delegate = context.coordinator
+        controller.barVisible = { [weak coordinator = context.coordinator] in coordinator?.barVisible ?? true }
+        controller.barForcedHidden = { [weak coordinator = context.coordinator] in coordinator?.barVisible = false }
+        #else
         let controller = AVPlayerViewController()
+        #endif
         controller.player = player
         player.play()
         return controller
@@ -1219,8 +1230,11 @@ private struct MusicMVPlayerController: UIViewControllerRepresentable {
     }
 
     /// Reports a video that will not play, once: a failed item, a failed end, or twelve seconds without playback.
-    @MainActor final class Coordinator {
+    final class Coordinator: NSObject, @preconcurrency AVPlayerViewControllerDelegate {
         let onFailure: @MainActor () -> Void
+        /// Whether AVKit's transport bar is on screen (tvOS): the bar shows when the video starts, and Back hides
+        /// it first. Only the next Back leaves the MV (T607).
+        var barVisible = true
         private var observation: NSKeyValueObservation?
         private var timeout: DispatchWorkItem?
         private var item: AVPlayerItem?
@@ -1228,7 +1242,12 @@ private struct MusicMVPlayerController: UIViewControllerRepresentable {
 
         init(onFailure: @escaping @MainActor () -> Void) { self.onFailure = onFailure }
 
-        func watch(item: AVPlayerItem) {
+        #if os(tvOS)
+        func playerViewController(_ controller: AVPlayerViewController, willTransitionToVisibilityOfTransportBar visible: Bool,
+                                  with coordinator: AVPlayerViewControllerAnimationCoordinator) { barVisible = visible }
+        #endif
+
+        @MainActor func watch(item: AVPlayerItem) {
             self.item = item
             observation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
                 guard item.status == .failed else { return }
@@ -1245,15 +1264,15 @@ private struct MusicMVPlayerController: UIViewControllerRepresentable {
             DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: timeout)
         }
 
-        @objc private func failedToEnd() { fire() }
+        @objc private func failedToEnd() { Task { @MainActor in self.fire() } }
 
-        private func fire() {
+        @MainActor private func fire() {
             guard !fired else { return }
             fired = true
             onFailure()
         }
 
-        func stop() {
+        @MainActor func stop() {
             timeout?.cancel()
             observation?.invalidate()
             NotificationCenter.default.removeObserver(self)
