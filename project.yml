@@ -244,6 +244,9 @@ targets:
       - name: Embed on-device Node runtime
         script: '"$SRCROOT/Scripts/embed-node-mobile.sh"'
         basedOnDependencyAnalysis: false
+      - name: Verify embedded Top Shelf extension
+        script: 'python3 "$SRCROOT/Scripts/check-tvos-topshelf.py" "$TARGET_BUILD_DIR/$FULL_PRODUCT_NAME"'
+        basedOnDependencyAnalysis: false
     settings:
       HEADER_SEARCH_PATHS: $(inherited) $(SRCROOT)/build/AppleRuntime/$(PLATFORM_NAME)/include
       OTHER_LDFLAGS: $(inherited) -Wl,-force_load,$(SRCROOT)/build/AppleRuntime/$(PLATFORM_NAME)/lib/libTVAppleRuntime.a -Wl,-export_dynamic -lc++ -lz -liconv -framework Security -framework CoreGraphics
@@ -270,13 +273,14 @@ targets:
   # "Unavailable") and no TVCore link (it would embed the decoders an extension must not load); only
   # TopShelfLink.swift is shared with the app for the deep link's format.
   TVBox-TopShelf-tvOS:
-    type: tv-app-extension
+    type: app-extension
     platform: tvOS
     sources:
       - path: TopShelf
       - path: Sources/TVCore/TopShelfLink.swift
-    info:
-      path: Config/Info-TVBox-TopShelf-tvOS.plist
     settings:
       base:
+        # XcodeGen's info.path regenerates and overwrites the plist; keep this checked-in template.
+        INFOPLIST_FILE: Config/Info-TVBox-TopShelf-tvOS.plist
+        GENERATE_INFOPLIST_FILE: NO
         PRODUCT_BUNDLE_IDENTIFIER: com.dongxipaopao.xiplayer.tv.TopShelf
