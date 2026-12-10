@@ -1654,7 +1654,7 @@ final class TVNavigationUITests: XCTestCase {
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'site.switch.row.'"))
         note("switch rows=\(rows.count); focus=\(focusInfo(app)); current=\(before)")
         XCTAssertGreaterThanOrEqual(rows.count, 4, "The fixture did not show enough sources to check the grid")
-        let frames = rows.allElementsBoundByIndex.map(\.frame).filter { !$0.isEmpty }
+        let frames = rows.allElementsBoundByIndex.map { $0.frame }.filter { !$0.isEmpty }
         let firstY = try XCTUnwrap(frames.map(\.midY).min())
         let firstRow = frames.filter { abs($0.midY - firstY) < 12 }.sorted { $0.midX < $1.midX }
         XCTAssertEqual(firstRow.count, 3, "The switcher must lay out three cards per row: \(frames)")
@@ -2860,6 +2860,15 @@ final class TVNavigationUITests: XCTestCase {
         let discover2 = again.descendants(matching: .any).matching(NSPredicate(format: "label == 'Discover'")).firstMatch
         note("after relaunch: Discover=\(discover2.exists) Music=\(music2.exists)")
         XCTAssertFalse(discover2.exists, "Discover came back after a relaunch")
+    }
+
+    /// Run the focused T612/T613 cases against one simulator build.
+    func testTVSectionDefaultsAndSourceGrid() throws {
+        try testFreshTVSectionDefaults()
+        XCUIApplication().terminate()
+        try testQuickSearchWithGlobalSearchTabHidden()
+        XCUIApplication().terminate()
+        try testSourcePageSwitchesSourceFromItsName()
     }
 
     /// A fresh tvOS layout shows just these six tabs. No argument supplies an explicit hidden list.
