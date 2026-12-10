@@ -1,0 +1,335 @@
+diff --git a/App/DiscoveryView.swift b/App/DiscoveryView.swift
+index 93b0d3f1..78e6bfb8 100644
+--- a/App/DiscoveryView.swift
++++ b/App/DiscoveryView.swift
+@@ -37,6 +37,8 @@ struct GlobalSearchView: View {
+     /// Titles iQiyi suggests for the draft, and 360kan's chart for an empty field (`SearchSuggestions`).
+     @State private var suggested: [String] = []
+     @State private var trending: [String] = []
++    /// A quick search can present this page without an active sidebar tab.
++    var fromHiddenTab = false
+     /// The keyboard's own screen, opened from the search field.
+     @State private var entering = false
+     #endif
+@@ -87,7 +89,7 @@ struct GlobalSearchView: View {
+         searchResults
+             // A field beside the sidebar button rather than the system keyboard across the top of the page, so the
+             // results get the screen (#415). Selecting it opens the keyboard on a screen of its own.
+-            .modifier(BesideSidebarButton(title: AppSection.search.title) { searchField })
++            .modifier(BesideSidebarButton(title: AppSection.search.title, reservesTabSpace: !fromHiddenTab) { searchField })
+             .screenBackdrop()
+             .fullScreenCover(isPresented: $entering) { searchEntry }
+             .sheet(isPresented: $showFailures) { failureDetails }
+@@ -752,13 +754,16 @@ private struct SearchActivityList: View {
+ /// (`RootView.tabView`): the field goes in the navigation bar under it.
+ private struct BesideSidebarButton<Field: View>: ViewModifier {
+     let title: String
++    var reservesTabSpace = true
+     @ViewBuilder let field: Field
+     func body(content: Content) -> some View {
+         if #available(tvOS 26, *) {
+             content.overlay(alignment: .topLeading) {
+                 HStack(spacing: 32) {
+-                    Text(title).font(.system(size: 31, weight: .medium)).lineLimit(1).fixedSize()
+-                        .padding(.leading, 83).hidden().accessibilityHidden(true)
++                    if reservesTabSpace {
++                        Text(title).font(.system(size: 31, weight: .medium)).lineLimit(1).fixedSize()
++                            .padding(.leading, 83).hidden().accessibilityHidden(true)
++                    }
+                     field.frame(maxWidth: .infinity, alignment: .leading)
+                 }
+                 .frame(height: 58)
+@@ -827,6 +832,7 @@ private func uniqueVideos(_ videos: [Video]) -> [Video] {
+ }
+ 
+ struct RecommendationsView: View {
++    private var openSection = SectionOpener()
+     @Environment(Store.self) private var store
+     @Environment(\.openRoute) private var openRoute
+     let config: Subscription
+@@ -1318,7 +1324,7 @@ struct RecommendationsView: View {
+             }
+         } label: { Label(L10n.text("Search This Source"), systemImage: "magnifyingglass") }
+             .accessibilityIdentifier("source.search." + candidate.key)
+-        Button { leave { store.section = .sites } } label: { Label(L10n.text("Manage Sources"), systemImage: AppSection.sites.icon) }
++        Button { leave { openSection(.sites, preservingPhoneBehavior: true) } } label: { Label(L10n.text("Manage Sources"), systemImage: AppSection.sites.icon) }
+     }
+ 
+     private func categoryChips(_ loadedSite: Site) -> some View {
+diff --git a/App/DownloadsView.swift b/App/DownloadsView.swift
+index f6fdfecf..7a64691d 100644
+--- a/App/DownloadsView.swift
++++ b/App/DownloadsView.swift
+@@ -9,6 +9,7 @@ import BackgroundTasks
+ 
+ /// Downloaded episodes, the download queue, and how much space they take.
+ struct DownloadsView: View {
++    private var openSection = SectionOpener()
+     @Environment(Store.self) private var store
+     @State private var action: CachedShowAction?
+     /// Videos or songs, once there are songs; videos first unless only songs are saved.
+@@ -27,7 +28,7 @@ struct DownloadsView: View {
+                 MusicDownloadsView(embedded: true)
+             } else if library.items.isEmpty {
+                 // One message instead of an empty storage card above it: a 0 KB total says nothing new.
+-                EmptyDownloads(available: library.usage.available) { store.section = .sites }
++                EmptyDownloads(available: library.usage.available) { openSection(.sites, preservingPhoneBehavior: true) }
+             } else {
+                 content(pending: pending, shows: shows)
+             }
+diff --git a/App/PlaybackHistoryView.swift b/App/PlaybackHistoryView.swift
+index bae1a80a..7a9e0427 100644
+--- a/App/PlaybackHistoryView.swift
++++ b/App/PlaybackHistoryView.swift
+@@ -3,6 +3,7 @@ import TVCore
+ 
+ /// Watched titles, newest first: resume where you left off, or select titles to remove.
+ struct PlaybackHistoryView: View {
++    private var openSection = SectionOpener()
+     @Environment(Store.self) private var store
+     @State private var query = ""
+     #if os(tvOS)
+@@ -23,7 +24,7 @@ struct PlaybackHistoryView: View {
+             if history.entries.isEmpty {
+                 EmptyPage(symbol: AppSection.history.icon, title: L10n.text("No Playback History Yet"),
+                           message: L10n.text("Videos you watch appear here, ready to pick up where you left off."),
+-                          action: L10n.text("Browse Sources"), actionSymbol: AppSection.sites.icon, perform: { store.section = .sites })
++                          action: L10n.text("Browse Sources"), actionSymbol: AppSection.sites.icon, perform: { openSection(.sites, preservingPhoneBehavior: true) })
+             } else {
+                 content.catalogSearchable(text: $query, prompt: L10n.text("Search history"))
+             }
+diff --git a/App/QALaunch.swift b/App/QALaunch.swift
+index b01ad5e0..3a6ae6dd 100644
+--- a/App/QALaunch.swift
++++ b/App/QALaunch.swift
+@@ -51,6 +51,14 @@ enum QALaunch {
+         UIApplication.shared.isIdleTimerDisabled = UserDefaults.standard.bool(forKey: "qaKeepAwake")
+         UserDefaults.standard.removeObject(forKey: "qaDiscoverTrailer")
+         #endif
++        #if os(tvOS)
++        // Simulate a fresh layout in an isolated QA run, without touching the viewer's normal settings.
++        if UserDefaults.standard.bool(forKey: "qaIsolatedData") && UserDefaults.standard.bool(forKey: "qaResetSectionLayout") {
++            for key in [SectionLayout.orderKey, SectionLayout.hiddenKey, SectionLayout.bilibiliChoiceKey] {
++                UserDefaults.standard.removeObject(forKey: key)
++            }
++        }
++        #endif
+         // `-qaBilibiliSignedIn 1`: what signing in to Bilibili does to the section list (#T263), without an account.
+         if UserDefaults.standard.bool(forKey: "qaBilibiliSignedIn") { SectionLayout.unhideBilibiliAfterSignIn() }
+         // `-qaAListServer <address>` adds that AList server to Cloud Files, as the Add form would.
+diff --git a/App/RootView.swift b/App/RootView.swift
+index e77b46c8..e310c9ff 100644
+--- a/App/RootView.swift
++++ b/App/RootView.swift
+@@ -7,7 +7,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
+     case messages = "Messages"
+     /// Apple TV's sidebar item for the song playing, first while one is loaded; it opens the player.
+     case nowPlaying = "Now Playing"
+-    /// An entry of its own for Bilibili on Apple TV and Mac, beside Sources; off until Settings > Manage Sections turns it on.
++    /// An entry of its own for Bilibili on Apple TV and Mac.
+     case bilibili = "Bilibili"
+     var id: String { rawValue }
+     /// The raw values are also saved settings and QA arguments, so the offline cache keeps its old one.
+@@ -82,8 +82,14 @@ struct RootView: View {
+         // The iPad's sidebar, in the order set in Settings > Edit Tab Bar (#427).
+         return PhoneTabs.sidebar(stored: storedTabs, hiding: store.hiddenSections)
+         #else
++        #if DEBUG && os(tvOS)
++        let sections = SectionLayout.ordered(stored: sectionOrder).filter { section in
++            QALaunch.section == section || (!store.hiddenSections.contains(section) && SectionLayout.isShown(section, hidden: sectionHidden))
++        }
++        #else
+         let sections = SectionLayout.visible(order: sectionOrder, hidden: sectionHidden)
+             .filter { !store.hiddenSections.contains($0) }
++        #endif
+         #if os(tvOS)
+         // Where the remote already goes to change section, so the song is one move away from anywhere.
+         // Before tvOS 27 the sidebar has no header for the Now Playing card.
+@@ -165,6 +171,9 @@ struct RootView: View {
+             PluginSignInView(prompt: $0)
+         }
+         #if os(tvOS)
++        .fullScreenCover(isPresented: $store.opensHiddenSearch) {
++            RouteStack { GlobalSearchView(fromHiddenTab: true).tvDefaultControls() }
++        }
+         .fullScreenCover(isPresented: Binding(get: { store.music.presentsPlayer }, set: { store.music.presentsPlayer = $0 })) { MusicPlayerScreen() }
+         #endif
+         // A video and a song never play over each other. The song stops rather than pausing, so its strip
+@@ -434,10 +443,17 @@ extension EnvironmentValues {
+     @Environment(Store.self) private var store
+     @Environment(\.openRoute) private var openRoute
+     @Environment(\.sectionsInMore) private var inMore
+-    func callAsFunction(_ section: AppSection) {
+-        if inMore.contains(section), let openRoute {
++    func callAsFunction(_ section: AppSection, preservingPhoneBehavior: Bool = false) {
++        if !preservingPhoneBehavior, inMore.contains(section), let openRoute {
+             openRoute(Route { AnyView(SectionPage(section: section).tvDefaultControls()) })
+         } else {
++            #if os(tvOS)
++            // Hiding a tab does not disable buttons inside other pages that lead to it.
++            if store.hiddenSections.contains(section), let openRoute {
++                openRoute(Route { AnyView(SectionPage(section: section).tvDefaultControls()) })
++                return
++            }
++            #endif
+             store.section = section
+         }
+     }
+@@ -704,8 +720,13 @@ private struct MacRouteDestinations: ViewModifier {
+ /// comma-separated `AppSection` raw values. Settings itself cannot be hidden, so the way back is always there.
+ enum SectionLayout {
+     static let orderKey = "sectionLayout.order", hiddenKey = "sectionLayout.hidden"
+-    /// Bilibili's own entry is off until the viewer switches it on; every other section starts shown.
++    /// Used only without a saved visibility list. Existing choices, including an empty list, still win.
++    #if os(tvOS)
++    static let defaultHidden = [AppSection.search, .sites, .files, .history, .favorites, .downloads]
++        .map(\.rawValue).joined(separator: ",")
++    #else
+     static let defaultHidden = AppSection.bilibili.rawValue
++    #endif
+     /// Set once the viewer switches Bilibili's entry themselves, so a later sign-in does not undo their choice (#T263).
+     static let bilibiliChoiceKey = "sectionLayout.bilibiliChoice"
+     /// Signing in to Bilibili shows its entry; the viewer can still hide it, and an entry they already switched
+diff --git a/App/SitesView.swift b/App/SitesView.swift
+index 8c471b66..89a377be 100644
+--- a/App/SitesView.swift
++++ b/App/SitesView.swift
+@@ -2632,6 +2632,7 @@ private typealias PlatformImage = UIImage
+ #endif
+ 
+ struct VideoDetailView: View {
++    private var openSection = SectionOpener()
+     @Environment(\.horizontalSizeClass) private var sizeClass
+     @Environment(\.dismiss) private var dismiss
+     @Environment(Store.self) private var store
+@@ -2977,7 +2978,7 @@ struct VideoDetailView: View {
+                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(Brand.accent)
+                 Text(count == 1 ? L10n.text("1 episode added to the cache.") : L10n.text("%lld episodes added to the cache.", count)).font(.subheadline.weight(.medium))
+                 Spacer(minLength: 8)
+-                Button(L10n.text("Show Cache")) { store.section = .downloads }.settingsButton()
++                Button(L10n.text("Show Cache")) { openSection(.downloads, preservingPhoneBehavior: true) }.settingsButton()
+             }
+             .padding(14)
+             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+diff --git a/App/Store.swift b/App/Store.swift
+index eec52d4d..287aee8a 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -518,6 +518,10 @@ import TVCore
+     /// is resolved 30 seconds before its end for the queue, as before.
+     static let nextAheadLength: Double = 10 * 60
+     var section: AppSection = .home
++    #if os(tvOS)
++    /// Search actions still open results when the Global Search tab is hidden.
++    var opensHiddenSearch = false
++    #endif
+     /// The Mac sidebar folds away while a full-window reader is open, and comes back when it closes.
+     /// macOS 26 floats the sidebar over the page, so it covered the left part of the page.
+     var hidesSidebar = false
+@@ -1282,6 +1286,9 @@ import TVCore
+         searchModel.search(keyword, config: config) { [hiddenSources] site in
+             hiddenSources.contains(site, origin: config.origin)
+         }
++        #if os(tvOS)
++        if hiddenSections.contains(.search) { opensHiddenSearch = true; return }
++        #endif
+         section = .search
+     }
+     func toggleFavorite(_ channel: Channel) { favorites.toggle(.live(channel)) }
+diff --git a/App/WatchNowTV.swift b/App/WatchNowTV.swift
+index 283aeeb8..3658c7c5 100644
+--- a/App/WatchNowTV.swift
++++ b/App/WatchNowTV.swift
+@@ -6,6 +6,7 @@ import TVCore
+ /// artwork, which tints the page, and every section below is a row of covers that lift under focus, with captions that
+ /// move down with them.
+ struct WatchNowTVPage: View {
++    private var openSection = SectionOpener()
+     @Environment(Store.self) private var store
+     let config: Subscription
+     let sections: Set<HomeSection>
+@@ -63,14 +64,14 @@ struct WatchNowTVPage: View {
+ 
+     @ViewBuilder private var rows: some View {
+         if sections.contains(.continueWatching), !store.playbackHistory.entries.isEmpty {
+-            WatchNowTVRail(title: L10n.text("Continue Watching"), seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.height) { store.section = .history }) {
++            WatchNowTVRail(title: L10n.text("Continue Watching"), seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.height) { openSection(.history) }) {
+                 ForEach(store.playbackHistory.entries.prefix(12)) { HistoryCard(entry: $0) }
+             }
+             .id("continue")
+         }
+         // Order Dong set (T478): Continue Watching, then Favorites, then Pinned Sources, then the recommendations.
+         if sections.contains(.favorites), !store.favorites.filmsAndSeries.isEmpty {
+-            WatchNowTVRail(title: L10n.text("Favorites"), seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.height) { store.section = .favorites }) {
++            WatchNowTVRail(title: L10n.text("Favorites"), seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.height) { openSection(.favorites) }) {
+                 ForEach(Array(store.favorites.filmsAndSeries.prefix(20))) { WatchNowTVFavorite(item: $0) }
+             }
+             .id("favorites")
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 21b7e97e..2f5898b7 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -2862,33 +2862,44 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertFalse(discover2.exists, "Discover came back after a relaunch")
+     }
+ 
+-    /// Signing in to Bilibili shows its entry by default (#T263); hiding it by hand afterwards survives the next
+-    /// sign-in. `-qaBilibiliSignedIn 1` stands in for the account, which a simulator cannot sign in to.
++    /// A fresh tvOS layout shows just these six tabs. No argument supplies an explicit hidden list.
++    func testFreshTVSectionDefaults() throws {
++        let app = launch(["-qaSection", "home", "-qaResetSectionLayout", "1"])
++        func item(_ label: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch }
++        XCTAssertTrue(item("Music").waitForExistence(timeout: 60), "The sidebar did not load")
++        snap(app, "sections-tv-defaults")
++        for label in ["Watch Now", "Discover", "Music", "Live TV", "Bilibili", "Settings"] {
++            XCTAssertTrue(item(label).exists, "Missing default section: \(label)")
++        }
++        for label in ["Global Search", "Sources", "Cloud Files", "Playback History", "Offline Cache"] {
++            XCTAssertFalse(item(label).exists, "Unexpected default section: \(label)")
++        }
++    }
++
++    /// Searching from a title still has a screen when the dedicated sidebar tab is off.
++    func testQuickSearchWithGlobalSearchTabHidden() throws {
++        let app = launch(["-qaSection", "discover", "-qaResetSectionLayout", "1", "-qaPage", "search:fixture movie",
++                          "-qaSubscription", "http://127.0.0.1:8776/config.json"])
++        let searchField = app.buttons["search.field"]
++        XCTAssertTrue(searchField.waitForExistence(timeout: 60), "No results page opened while Global Search was hidden")
++        snap(app, "sections-hidden-search-results")
++        XCUIRemote.shared.press(.menu)
++        XCTAssertTrue(searchField.waitForNonExistence(timeout: 10), "Back did not close the temporary search page")
++        XCTAssertEqual(app.state, .runningForeground, "Back left the app")
++    }
++
++    /// Once someone hides Bilibili, their choice survives the next sign-in (#T263).
+     func testBilibiliSectionShowsAfterSignInAndStaysHiddenOnceChosen() throws {
+         continueAfterFailure = true
+         let remote = XCUIRemote.shared
+-        // Default: the entry is off.
+-        var app = launch(["-qaSection", "settings"])
++        var app = launch(["-qaSection", "settings", "-qaResetSectionLayout", "1", "-qaBilibiliSignedIn", "1"])
+         var row = shown("Manage Sections", in: app)
+-        XCTAssertTrue(row.waitForExistence(timeout: 60), "Settings has no Manage Sections row")
+-        focusRow(row, remote)
+-        remote.press(.select); sleep(3)
+-        var toggle = app.buttons["sections.toggle.Bilibili"]
+-        XCTAssertTrue(toggle.waitForExistence(timeout: 15), "The Manage Sections page did not open")
+-        XCTAssertEqual(toggle.value as? String, "Off", "Bilibili's entry is not off for a new viewer")
+-        app.terminate()
+-        // Signing in shows it.
+-        app = launch(["-qaSection", "settings", "-qaBilibiliSignedIn", "1"])
+-        row = shown("Manage Sections", in: app)
+         XCTAssertTrue(row.waitForExistence(timeout: 60), "Settings has no Manage Sections row after the sign-in")
+         focusRow(row, remote)
+         remote.press(.select); sleep(3)
+-        toggle = app.buttons["sections.toggle.Bilibili"]
++        var toggle = app.buttons["sections.toggle.Bilibili"]
+         XCTAssertTrue(toggle.waitForExistence(timeout: 15), "The Manage Sections page did not open after the sign-in")
+-        snap(app, "sections-bilibili-after-sign-in")
+-        note("after sign-in: Bilibili value=\(String(describing: toggle.value))")
+-        XCTAssertEqual(toggle.value as? String, "On", "Signing in to Bilibili did not show its entry")
+-        // Hiding it by hand is the viewer's choice: the next sign-in leaves it off.
++        XCTAssertEqual(toggle.value as? String, "On", "Bilibili should start on")
+         focusRow(toggle, remote)
+         remote.press(.select); sleep(2)
+         XCTAssertEqual(toggle.value as? String, "Off", "The Bilibili switch did not turn off")
