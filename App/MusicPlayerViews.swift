@@ -798,10 +798,11 @@ private struct TVLXSourceRow: View {
             }
             .glassRow()
             .accessibilityValue(L10n.text(isOn ? "On" : "Off"))
-            // The system switch, as on any Apple TV settings page: its own knob, alignment and focus (T501).
+            // The system capsule switch, as on any Apple TV settings page: its own text, alignment and focus (T501).
+            // Green while on, white while off: tinting it one colour paints the capsule in both states (T606).
             Toggle(isOn: model.enabled(source)) { Text(source.info.name) }
                 .labelsHidden()
-                .tint(.green)
+                .tint(isOn ? Color.green : Color.white)
                 .fixedSize()
                 .padding(.horizontal, 6)
                 .accessibilityLabel(source.info.name).accessibilityValue(L10n.text(isOn ? "On" : "Off"))
@@ -1021,7 +1022,8 @@ struct MusicExtensionsSection: View {
     var body: some View {
         TVSettingsSection(title: L10n.text("Music Extensions"), footer: [model.message, MusicExtensionsModel.note].compactMap { $0 }.joined(separator: "\n\n")) {
             TVSettingsToggle(title: L10n.text("Immersive Display"), detail: L10n.text("Immersive Display Detail"), isOn: $immersive)
-            TVSettingsToggle(title: L10n.text("Merge Similar Sections"), detail: L10n.text("Merge Similar Sections Detail"), isOn: $mergesSimilar)
+            // No detail here: a long note pushed the on/off status off the row's trailing edge (T606).
+            TVSettingsToggle(title: L10n.text("Merge Similar Sections"), isOn: $mergesSimilar)
             ForEach(model.items) { item in
                 TVSettingsToggle(title: item.name, detail: MusicExtensionsModel.detail(item), isOn: model.enabled(item))
                 TVSettingsAction(title: L10n.text("Remove “%@”", item.name), destructive: true) { model.remove(item) }
