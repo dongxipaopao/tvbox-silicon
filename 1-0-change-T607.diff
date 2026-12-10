@@ -1,0 +1,83 @@
+diff --git a/App/MusicPlayerViews.swift b/App/MusicPlayerViews.swift
+index a1188a03..d6de9754 100644
+--- a/App/MusicPlayerViews.swift
++++ b/App/MusicPlayerViews.swift
+@@ -1204,7 +1204,18 @@ private struct MusicMVPlayerController: UIViewControllerRepresentable {
+         let item = AVPlayerItem(asset: AVURLAsset(url: playback.url, options: options))
+         let player = AVPlayer(playerItem: item)
+         context.coordinator.watch(item: item)
++        #if os(tvOS)
++        // The video player's own controller (T607): without it AVKit laid the transport bar into the TV's overscan
++        // margin, where the progress bar took no focus, and as a child controller it swallowed the Back press, so
++        // Back neither hid the controls nor left. Back now hides the bar first; the next Back puts the music back.
++        let controller = TitleSafePlayerController()
++        controller.backHidesBar = true
++        controller.delegate = context.coordinator
++        controller.barVisible = { [weak coordinator = context.coordinator] in coordinator?.barVisible ?? true }
++        controller.barForcedHidden = { [weak coordinator = context.coordinator] in coordinator?.barVisible = false }
++        #else
+         let controller = AVPlayerViewController()
++        #endif
+         controller.player = player
+         player.play()
+         return controller
+@@ -1219,8 +1230,11 @@ private struct MusicMVPlayerController: UIViewControllerRepresentable {
+     }
+ 
+     /// Reports a video that will not play, once: a failed item, a failed end, or twelve seconds without playback.
+-    @MainActor final class Coordinator {
++    final class Coordinator: NSObject, @preconcurrency AVPlayerViewControllerDelegate {
+         let onFailure: @MainActor () -> Void
++        /// Whether AVKit's transport bar is on screen (tvOS): the bar shows when the video starts, and Back hides
++        /// it first. Only the next Back leaves the MV (T607).
++        var barVisible = true
+         private var observation: NSKeyValueObservation?
+         private var timeout: DispatchWorkItem?
+         private var item: AVPlayerItem?
+@@ -1228,7 +1242,12 @@ private struct MusicMVPlayerController: UIViewControllerRepresentable {
+ 
+         init(onFailure: @escaping @MainActor () -> Void) { self.onFailure = onFailure }
+ 
+-        func watch(item: AVPlayerItem) {
++        #if os(tvOS)
++        func playerViewController(_ controller: AVPlayerViewController, willTransitionToVisibilityOfTransportBar visible: Bool,
++                                  with coordinator: AVPlayerViewControllerAnimationCoordinator) { barVisible = visible }
++        #endif
++
++        @MainActor func watch(item: AVPlayerItem) {
+             self.item = item
+             observation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+                 guard item.status == .failed else { return }
+@@ -1245,15 +1264,15 @@ private struct MusicMVPlayerController: UIViewControllerRepresentable {
+             DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: timeout)
+         }
+ 
+-        @objc private func failedToEnd() { fire() }
++        @objc private func failedToEnd() { Task { @MainActor in self.fire() } }
+ 
+-        private func fire() {
++        @MainActor private func fire() {
+             guard !fired else { return }
+             fired = true
+             onFailure()
+         }
+ 
+-        func stop() {
++        @MainActor func stop() {
+             timeout?.cancel()
+             observation?.invalidate()
+             NotificationCenter.default.removeObserver(self)
+diff --git a/App/PlayerView.swift b/App/PlayerView.swift
+index 9541ae8d..50d793da 100644
+--- a/App/PlayerView.swift
++++ b/App/PlayerView.swift
+@@ -876,7 +876,8 @@ func qaPlayerPost(_ text: String) {
+ /// Full screen inside a SwiftUI view that ignores the safe area, the controller is told it has none,
+ /// and AVKit then lays its bottom controls into the TV's overscan margin, where focus effects are cut
+ /// off. This restores the title-safe area for the controls; the video and its overlays still fill the screen.
+-private final class TitleSafePlayerController: AVPlayerViewController {
++/// The music video full screen uses it too (T607).
++final class TitleSafePlayerController: AVPlayerViewController {
+     private static let titleSafe = UIEdgeInsets(top: 60, left: 80, bottom: 60, right: 80)
+     override func viewDidLayoutSubviews() {
+         super.viewDidLayoutSubviews()
