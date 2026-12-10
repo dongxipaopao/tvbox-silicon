@@ -6,6 +6,7 @@ import TVCore
 /// artwork, which tints the page, and every section below is a row of covers that lift under focus, with captions that
 /// move down with them.
 struct WatchNowTVPage: View {
+    private var openSection = SectionOpener()
     @Environment(Store.self) private var store
     let config: Subscription
     let sections: Set<HomeSection>
@@ -63,14 +64,14 @@ struct WatchNowTVPage: View {
 
     @ViewBuilder private var rows: some View {
         if sections.contains(.continueWatching), !store.playbackHistory.entries.isEmpty {
-            WatchNowTVRail(title: L10n.text("Continue Watching"), seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.height) { store.section = .history }) {
+            WatchNowTVRail(title: L10n.text("Continue Watching"), seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.height) { openSection(.history) }) {
                 ForEach(store.playbackHistory.entries.prefix(12)) { HistoryCard(entry: $0) }
             }
             .id("continue")
         }
         // Order Dong set (T478): Continue Watching, then Favorites, then Pinned Sources, then the recommendations.
         if sections.contains(.favorites), !store.favorites.filmsAndSeries.isEmpty {
-            WatchNowTVRail(title: L10n.text("Favorites"), seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.height) { store.section = .favorites }) {
+            WatchNowTVRail(title: L10n.text("Favorites"), seeAll: WatchNowTVSeeAll(height: WatchNowTVCover.height) { openSection(.favorites) }) {
                 ForEach(Array(store.favorites.filmsAndSeries.prefix(20))) { WatchNowTVFavorite(item: $0) }
             }
             .id("favorites")

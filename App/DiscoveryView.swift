@@ -37,6 +37,8 @@ struct GlobalSearchView: View {
     /// Titles iQiyi suggests for the draft, and 360kan's chart for an empty field (`SearchSuggestions`).
     @State private var suggested: [String] = []
     @State private var trending: [String] = []
+    /// A quick search can present this page without an active sidebar tab.
+    var fromHiddenTab = false
     /// The keyboard's own screen, opened from the search field.
     @State private var entering = false
     #endif
@@ -87,7 +89,7 @@ struct GlobalSearchView: View {
         searchResults
             // A field beside the sidebar button rather than the system keyboard across the top of the page, so the
             // results get the screen (#415). Selecting it opens the keyboard on a screen of its own.
-            .modifier(BesideSidebarButton(title: AppSection.search.title) { searchField })
+            .modifier(BesideSidebarButton(title: AppSection.search.title, reservesTabSpace: !fromHiddenTab) { searchField })
             .screenBackdrop()
             .fullScreenCover(isPresented: $entering) { searchEntry }
             .sheet(isPresented: $showFailures) { failureDetails }
@@ -752,13 +754,16 @@ private struct SearchActivityList: View {
 /// (`RootView.tabView`): the field goes in the navigation bar under it.
 private struct BesideSidebarButton<Field: View>: ViewModifier {
     let title: String
+    var reservesTabSpace = true
     @ViewBuilder let field: Field
     func body(content: Content) -> some View {
         if #available(tvOS 26, *) {
             content.overlay(alignment: .topLeading) {
                 HStack(spacing: 32) {
-                    Text(title).font(.system(size: 31, weight: .medium)).lineLimit(1).fixedSize()
-                        .padding(.leading, 83).hidden().accessibilityHidden(true)
+                    if reservesTabSpace {
+                        Text(title).font(.system(size: 31, weight: .medium)).lineLimit(1).fixedSize()
+                            .padding(.leading, 83).hidden().accessibilityHidden(true)
+                    }
                     field.frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(height: 58)
@@ -827,6 +832,7 @@ private func uniqueVideos(_ videos: [Video]) -> [Video] {
 }
 
 struct RecommendationsView: View {
+    private var openSection = SectionOpener()
     @Environment(Store.self) private var store
     @Environment(\.openRoute) private var openRoute
     let config: Subscription
@@ -1318,7 +1324,7 @@ struct RecommendationsView: View {
             }
         } label: { Label(L10n.text("Search This Source"), systemImage: "magnifyingglass") }
             .accessibilityIdentifier("source.search." + candidate.key)
-        Button { leave { store.section = .sites } } label: { Label(L10n.text("Manage Sources"), systemImage: AppSection.sites.icon) }
+        Button { leave { openSection(.sites, preservingPhoneBehavior: true) } } label: { Label(L10n.text("Manage Sources"), systemImage: AppSection.sites.icon) }
     }
 
     private func categoryChips(_ loadedSite: Site) -> some View {

@@ -2862,33 +2862,44 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertFalse(discover2.exists, "Discover came back after a relaunch")
     }
 
-    /// Signing in to Bilibili shows its entry by default (#T263); hiding it by hand afterwards survives the next
-    /// sign-in. `-qaBilibiliSignedIn 1` stands in for the account, which a simulator cannot sign in to.
+    /// A fresh tvOS layout shows just these six tabs. No argument supplies an explicit hidden list.
+    func testFreshTVSectionDefaults() throws {
+        let app = launch(["-qaSection", "home", "-qaResetSectionLayout", "1"])
+        func item(_ label: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", label)).firstMatch }
+        XCTAssertTrue(item("Music").waitForExistence(timeout: 60), "The sidebar did not load")
+        snap(app, "sections-tv-defaults")
+        for label in ["Watch Now", "Discover", "Music", "Live TV", "Bilibili", "Settings"] {
+            XCTAssertTrue(item(label).exists, "Missing default section: \(label)")
+        }
+        for label in ["Global Search", "Sources", "Cloud Files", "Playback History", "Offline Cache"] {
+            XCTAssertFalse(item(label).exists, "Unexpected default section: \(label)")
+        }
+    }
+
+    /// Searching from a title still has a screen when the dedicated sidebar tab is off.
+    func testQuickSearchWithGlobalSearchTabHidden() throws {
+        let app = launch(["-qaSection", "discover", "-qaResetSectionLayout", "1", "-qaPage", "search:fixture movie",
+                          "-qaSubscription", "http://127.0.0.1:8776/config.json"])
+        let searchField = app.buttons["search.field"]
+        XCTAssertTrue(searchField.waitForExistence(timeout: 60), "No results page opened while Global Search was hidden")
+        snap(app, "sections-hidden-search-results")
+        XCUIRemote.shared.press(.menu)
+        XCTAssertTrue(searchField.waitForNonExistence(timeout: 10), "Back did not close the temporary search page")
+        XCTAssertEqual(app.state, .runningForeground, "Back left the app")
+    }
+
+    /// Once someone hides Bilibili, their choice survives the next sign-in (#T263).
     func testBilibiliSectionShowsAfterSignInAndStaysHiddenOnceChosen() throws {
         continueAfterFailure = true
         let remote = XCUIRemote.shared
-        // Default: the entry is off.
-        var app = launch(["-qaSection", "settings"])
+        var app = launch(["-qaSection", "settings", "-qaResetSectionLayout", "1", "-qaBilibiliSignedIn", "1"])
         var row = shown("Manage Sections", in: app)
-        XCTAssertTrue(row.waitForExistence(timeout: 60), "Settings has no Manage Sections row")
-        focusRow(row, remote)
-        remote.press(.select); sleep(3)
-        var toggle = app.buttons["sections.toggle.Bilibili"]
-        XCTAssertTrue(toggle.waitForExistence(timeout: 15), "The Manage Sections page did not open")
-        XCTAssertEqual(toggle.value as? String, "Off", "Bilibili's entry is not off for a new viewer")
-        app.terminate()
-        // Signing in shows it.
-        app = launch(["-qaSection", "settings", "-qaBilibiliSignedIn", "1"])
-        row = shown("Manage Sections", in: app)
         XCTAssertTrue(row.waitForExistence(timeout: 60), "Settings has no Manage Sections row after the sign-in")
         focusRow(row, remote)
         remote.press(.select); sleep(3)
-        toggle = app.buttons["sections.toggle.Bilibili"]
+        var toggle = app.buttons["sections.toggle.Bilibili"]
         XCTAssertTrue(toggle.waitForExistence(timeout: 15), "The Manage Sections page did not open after the sign-in")
-        snap(app, "sections-bilibili-after-sign-in")
-        note("after sign-in: Bilibili value=\(String(describing: toggle.value))")
-        XCTAssertEqual(toggle.value as? String, "On", "Signing in to Bilibili did not show its entry")
-        // Hiding it by hand is the viewer's choice: the next sign-in leaves it off.
+        XCTAssertEqual(toggle.value as? String, "On", "Bilibili should start on")
         focusRow(toggle, remote)
         remote.press(.select); sleep(2)
         XCTAssertEqual(toggle.value as? String, "Off", "The Bilibili switch did not turn off")

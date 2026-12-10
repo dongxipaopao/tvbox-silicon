@@ -7,7 +7,7 @@ enum AppSection: String, CaseIterable, Identifiable, Hashable {
     case messages = "Messages"
     /// Apple TV's sidebar item for the song playing, first while one is loaded; it opens the player.
     case nowPlaying = "Now Playing"
-    /// An entry of its own for Bilibili on Apple TV and Mac, beside Sources; off until Settings > Manage Sections turns it on.
+    /// An entry of its own for Bilibili on Apple TV and Mac.
     case bilibili = "Bilibili"
     var id: String { rawValue }
     /// The raw values are also saved settings and QA arguments, so the offline cache keeps its old one.
@@ -82,8 +82,14 @@ struct RootView: View {
         // The iPad's sidebar, in the order set in Settings > Edit Tab Bar (#427).
         return PhoneTabs.sidebar(stored: storedTabs, hiding: store.hiddenSections)
         #else
+        #if DEBUG && os(tvOS)
+        let sections = SectionLayout.ordered(stored: sectionOrder).filter { section in
+            QALaunch.section == section || (!store.hiddenSections.contains(section) && SectionLayout.isShown(section, hidden: sectionHidden))
+        }
+        #else
         let sections = SectionLayout.visible(order: sectionOrder, hidden: sectionHidden)
             .filter { !store.hiddenSections.contains($0) }
+        #endif
         #if os(tvOS)
         // Where the remote already goes to change section, so the song is one move away from anywhere.
         // Before tvOS 27 the sidebar has no header for the Now Playing card.
@@ -165,6 +171,9 @@ struct RootView: View {
             PluginSignInView(prompt: $0)
         }
         #if os(tvOS)
+        .fullScreenCover(isPresented: $store.opensHiddenSearch) {
+            RouteStack { GlobalSearchView(fromHiddenTab: true).tvDefaultControls() }
+        }
         .fullScreenCover(isPresented: Binding(get: { store.music.presentsPlayer }, set: { store.music.presentsPlayer = $0 })) { MusicPlayerScreen() }
         #endif
         // A video and a song never play over each other. The song stops rather than pausing, so its strip
@@ -434,10 +443,17 @@ extension EnvironmentValues {
     @Environment(Store.self) private var store
     @Environment(\.openRoute) private var openRoute
     @Environment(\.sectionsInMore) private var inMore
-    func callAsFunction(_ section: AppSection) {
-        if inMore.contains(section), let openRoute {
+    func callAsFunction(_ section: AppSection, preservingPhoneBehavior: Bool = false) {
+        if !preservingPhoneBehavior, inMore.contains(section), let openRoute {
             openRoute(Route { AnyView(SectionPage(section: section).tvDefaultControls()) })
         } else {
+            #if os(tvOS)
+            // Hiding a tab does not disable buttons inside other pages that lead to it.
+            if store.hiddenSections.contains(section), let openRoute {
+                openRoute(Route { AnyView(SectionPage(section: section).tvDefaultControls()) })
+                return
+            }
+            #endif
             store.section = section
         }
     }
@@ -704,8 +720,13 @@ private struct MacRouteDestinations: ViewModifier {
 /// comma-separated `AppSection` raw values. Settings itself cannot be hidden, so the way back is always there.
 enum SectionLayout {
     static let orderKey = "sectionLayout.order", hiddenKey = "sectionLayout.hidden"
-    /// Bilibili's own entry is off until the viewer switches it on; every other section starts shown.
+    /// Used only without a saved visibility list. Existing choices, including an empty list, still win.
+    #if os(tvOS)
+    static let defaultHidden = [AppSection.search, .sites, .files, .history, .favorites, .downloads]
+        .map(\.rawValue).joined(separator: ",")
+    #else
     static let defaultHidden = AppSection.bilibili.rawValue
+    #endif
     /// Set once the viewer switches Bilibili's entry themselves, so a later sign-in does not undo their choice (#T263).
     static let bilibiliChoiceKey = "sectionLayout.bilibiliChoice"
     /// Signing in to Bilibili shows its entry; the viewer can still hide it, and an entry they already switched

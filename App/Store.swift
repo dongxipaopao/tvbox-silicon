@@ -518,6 +518,10 @@ import TVCore
     /// is resolved 30 seconds before its end for the queue, as before.
     static let nextAheadLength: Double = 10 * 60
     var section: AppSection = .home
+    #if os(tvOS)
+    /// Search actions still open results when the Global Search tab is hidden.
+    var opensHiddenSearch = false
+    #endif
     /// The Mac sidebar folds away while a full-window reader is open, and comes back when it closes.
     /// macOS 26 floats the sidebar over the page, so it covered the left part of the page.
     var hidesSidebar = false
@@ -1282,6 +1286,9 @@ import TVCore
         searchModel.search(keyword, config: config) { [hiddenSources] site in
             hiddenSources.contains(site, origin: config.origin)
         }
+        #if os(tvOS)
+        if hiddenSections.contains(.search) { opensHiddenSearch = true; return }
+        #endif
         section = .search
     }
     func toggleFavorite(_ channel: Channel) { favorites.toggle(.live(channel)) }

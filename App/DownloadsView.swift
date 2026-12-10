@@ -9,6 +9,7 @@ import BackgroundTasks
 
 /// Downloaded episodes, the download queue, and how much space they take.
 struct DownloadsView: View {
+    private var openSection = SectionOpener()
     @Environment(Store.self) private var store
     @State private var action: CachedShowAction?
     /// Videos or songs, once there are songs; videos first unless only songs are saved.
@@ -27,7 +28,7 @@ struct DownloadsView: View {
                 MusicDownloadsView(embedded: true)
             } else if library.items.isEmpty {
                 // One message instead of an empty storage card above it: a 0 KB total says nothing new.
-                EmptyDownloads(available: library.usage.available) { store.section = .sites }
+                EmptyDownloads(available: library.usage.available) { openSection(.sites, preservingPhoneBehavior: true) }
             } else {
                 content(pending: pending, shows: shows)
             }

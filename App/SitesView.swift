@@ -2632,6 +2632,7 @@ private typealias PlatformImage = UIImage
 #endif
 
 struct VideoDetailView: View {
+    private var openSection = SectionOpener()
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.dismiss) private var dismiss
     @Environment(Store.self) private var store
@@ -2977,7 +2978,7 @@ struct VideoDetailView: View {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(Brand.accent)
                 Text(count == 1 ? L10n.text("1 episode added to the cache.") : L10n.text("%lld episodes added to the cache.", count)).font(.subheadline.weight(.medium))
                 Spacer(minLength: 8)
-                Button(L10n.text("Show Cache")) { store.section = .downloads }.settingsButton()
+                Button(L10n.text("Show Cache")) { openSection(.downloads, preservingPhoneBehavior: true) }.settingsButton()
             }
             .padding(14)
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous))

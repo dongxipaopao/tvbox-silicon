@@ -3,6 +3,7 @@ import TVCore
 
 /// Watched titles, newest first: resume where you left off, or select titles to remove.
 struct PlaybackHistoryView: View {
+    private var openSection = SectionOpener()
     @Environment(Store.self) private var store
     @State private var query = ""
     #if os(tvOS)
@@ -23,7 +24,7 @@ struct PlaybackHistoryView: View {
             if history.entries.isEmpty {
                 EmptyPage(symbol: AppSection.history.icon, title: L10n.text("No Playback History Yet"),
                           message: L10n.text("Videos you watch appear here, ready to pick up where you left off."),
-                          action: L10n.text("Browse Sources"), actionSymbol: AppSection.sites.icon, perform: { store.section = .sites })
+                          action: L10n.text("Browse Sources"), actionSymbol: AppSection.sites.icon, perform: { openSection(.sites, preservingPhoneBehavior: true) })
             } else {
                 content.catalogSearchable(text: $query, prompt: L10n.text("Search history"))
             }

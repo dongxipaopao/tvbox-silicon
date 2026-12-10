@@ -51,6 +51,14 @@ enum QALaunch {
         UIApplication.shared.isIdleTimerDisabled = UserDefaults.standard.bool(forKey: "qaKeepAwake")
         UserDefaults.standard.removeObject(forKey: "qaDiscoverTrailer")
         #endif
+        #if os(tvOS)
+        // Simulate a fresh layout in an isolated QA run, without touching the viewer's normal settings.
+        if UserDefaults.standard.bool(forKey: "qaIsolatedData") && UserDefaults.standard.bool(forKey: "qaResetSectionLayout") {
+            for key in [SectionLayout.orderKey, SectionLayout.hiddenKey, SectionLayout.bilibiliChoiceKey] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        #endif
         // `-qaBilibiliSignedIn 1`: what signing in to Bilibili does to the section list (#T263), without an account.
         if UserDefaults.standard.bool(forKey: "qaBilibiliSignedIn") { SectionLayout.unhideBilibiliAfterSignIn() }
         // `-qaAListServer <address>` adds that AList server to Cloud Files, as the Add form would.
