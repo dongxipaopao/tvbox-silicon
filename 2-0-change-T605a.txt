@@ -1,0 +1,1 @@
+T605a fix tvOS compile: strong self rebind in MusicImportModel.start Task (SendableClosureCaptures error at MusicView.swift:1409)
