@@ -1174,15 +1174,8 @@ struct MusicMVCover: View {
         }
         .ignoresSafeArea()
         .background(Color.black.ignoresSafeArea())
-        #if os(iOS)
-        .overlay(alignment: .topLeading) {
-            Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.body.weight(.bold)).foregroundStyle(.white)
-                    .frame(width: 40, height: 40).background(.black.opacity(0.5), in: Circle())
-            }
-            .padding(16).accessibilityLabel(L10n.text("Close"))
-        }
-        #endif
+        // No custom close button on iOS (T609): the system player controls bring their own, and the two
+        // stacked on top of each other.
         .onDisappear { store.music.didEndMV() }
     }
 
