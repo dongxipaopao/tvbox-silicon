@@ -1022,6 +1022,39 @@ struct ChipRow<Content: View>: View {
     }
 }
 
+#if os(tvOS)
+/// The shared grid and card label for the two Switch Source popups on Apple TV.
+enum TVSourcePickerGridLayout {
+    static let columnCount = 3
+    static let spacing: CGFloat = 9
+}
+
+struct TVSourcePickerGrid<Content: View>: View {
+    @ViewBuilder let content: Content
+    var body: some View {
+        let spacing = TVSourcePickerGridLayout.spacing
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing), count: TVSourcePickerGridLayout.columnCount),
+                  spacing: spacing) { content }
+    }
+}
+
+struct TVSourcePickerLabel: View {
+    let name: String
+    let symbol: String
+    let selected: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: symbol).frame(width: 28).accessibilityHidden(true)
+            Text(name).lineLimit(1)
+            Spacer(minLength: 8)
+            if selected { Image(systemName: "checkmark").accessibilityHidden(true) }
+        }
+        .font(.system(size: 30, weight: .medium)).padding(.horizontal, 28).padding(.vertical, 18)
+    }
+}
+#endif
+
 struct Chip: View {
     let title: String
     var selected = false

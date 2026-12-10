@@ -2581,7 +2581,7 @@ private struct ContentSourceMenu: View {
                             if direction == .down, let first = list.first { focus = first.id }
                         }
                     }
-                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9), GridItem(.flexible())], spacing: 9) {
+                    TVSourcePickerGrid {
                         ForEach(Array(list.enumerated()), id: \.element.id) { index, item in
                             Button {
                                 if let group = groups.first(where: { $0.id == active }), typed.isEmpty {
@@ -2589,13 +2589,7 @@ private struct ContentSourceMenu: View {
                                 }
                                 choose(item.pick); dismiss()
                             } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: item.symbol).frame(width: 28)
-                                    Text(item.name).lineLimit(1)
-                                    Spacer(minLength: 8)
-                                    if current == item.pick { Image(systemName: "checkmark") }
-                                }
-                                .font(.system(size: 30, weight: .medium)).padding(.horizontal, 28).padding(.vertical, 18)
+                                TVSourcePickerLabel(name: item.name, symbol: item.symbol, selected: current == item.pick)
                             }
                             .glassRow()
                             .focused($focus, equals: item.id)
@@ -2604,8 +2598,8 @@ private struct ContentSourceMenu: View {
                             // Left or right past the list's edge switches the group; between the three columns it moves as usual.
                             .onMoveCommand { direction in
                                 guard typed.isEmpty else { return }
-                                if direction == .left, index % 3 == 0 { shift(-1, in: groups, from: active) }
-                                else if direction == .right, index % 3 == 2 || index == list.count - 1 { shift(1, in: groups, from: active) }
+                                if direction == .left, index % TVSourcePickerGridLayout.columnCount == 0 { shift(-1, in: groups, from: active) }
+                                else if direction == .right, index % TVSourcePickerGridLayout.columnCount == TVSourcePickerGridLayout.columnCount - 1 || index == list.count - 1 { shift(1, in: groups, from: active) }
                             }
                         }
                     }
@@ -2616,15 +2610,10 @@ private struct ContentSourceMenu: View {
                         }
                         .glassPill()
                         if showHidden {
-                            LazyVGrid(columns: [GridItem(.flexible(), spacing: 9), GridItem(.flexible(), spacing: 9), GridItem(.flexible())], spacing: 9) {
+                            TVSourcePickerGrid {
                                 ForEach(hiddenItems, id: \.id) { item in
                                     Button { choose(item.pick); dismiss() } label: {
-                                        HStack(spacing: 12) {
-                                            Image(systemName: item.symbol).frame(width: 28)
-                                            Text(item.name).lineLimit(1)
-                                            Spacer(minLength: 8)
-                                        }
-                                        .font(.system(size: 30, weight: .medium)).padding(.horizontal, 28).padding(.vertical, 18)
+                                        TVSourcePickerLabel(name: item.name, symbol: item.symbol, selected: false)
                                     }
                                     .glassRow()
                                     .contextMenu { if case .live(let url) = item.pick { liveMenu(url: url, entry: item.entry) } }

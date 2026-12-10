@@ -5896,7 +5896,7 @@ struct TVSourceSwitchScreen: View {
     @State private var lastSite: [String: String] = (UserDefaults.standard.dictionary(forKey: "sources.tv.lastSite") as? [String: String]) ?? [:]
     @FocusState private var focusedSite: String?
 
-    /// Sideways on a source row moves to the neighbouring chip (no wrap) and puts focus on that chip's last source.
+    /// Sideways past a grid edge moves to the neighbouring chip (no wrap).
     private func shift(_ step: Int, _ groups: [SourceGroup], from id: String) {
         guard let at = groups.firstIndex(where: { $0.id == id }) else { return }
         let next = at + step
@@ -5935,31 +5935,28 @@ struct TVSourceSwitchScreen: View {
             .focusSection()
             .accessibilityIdentifier("site.switch.groups")
             ScrollView {
-                LazyVStack(spacing: 14) {
-                    ForEach(sites) { site in
+                TVSourcePickerGrid {
+                    ForEach(Array(sites.enumerated()), id: \.element.key) { index, site in
                         Button { choose(site); dismiss() } label: {
-                            HStack {
-                                Text(site.name).lineLimit(1)
-                                Spacer(minLength: 8)
-                                if site.key == current.key { Image(systemName: "checkmark") }
-                            }
-                            .font(.system(size: 30, weight: .medium))
-                            .padding(.horizontal, 28).padding(.vertical, 18)
+                            TVSourcePickerLabel(name: site.name, symbol: "play.rectangle", selected: site.key == current.key)
                         }
                         .glassRow()
                         .focused($focusedSite, equals: site.key)
                         .accessibilityAddTraits(site.key == current.key ? .isSelected : [])
                         .accessibilityIdentifier("site.switch.row." + site.key)
+                        .onMoveCommand { direction in
+                            guard focusedSite == site.key else { return }
+                            let column = index % TVSourcePickerGridLayout.columnCount
+                            if direction == .left, column == 0 { shift(-1, groups, from: id) }
+                            else if direction == .right, column == TVSourcePickerGridLayout.columnCount - 1 || index == sites.count - 1 {
+                                shift(1, groups, from: id)
+                            }
+                        }
                     }
                 }.padding(.horizontal, 40).padding(.vertical, 24)
             }
             .scrollClipDisabled()
             .focusSection()
-            .onMoveCommand { direction in
-                guard focusedSite != nil else { return }
-                if direction == .left { shift(-1, groups, from: id) }
-                else if direction == .right { shift(1, groups, from: id) }
-            }
             .onChange(of: focusedSite) { _, key in
                 guard let key, sites.contains(where: { $0.key == key }) else { return }
                 lastSite[id] = key

@@ -1653,10 +1653,21 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertTrue(groups.exists, "The switch list has no subscription chips")
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'site.switch.row.'"))
         note("switch rows=\(rows.count); focus=\(focusInfo(app)); current=\(before)")
-        XCTAssertGreaterThan(rows.count, 1, "The switch list shows fewer than two sources")
-        XCTAssertTrue(rows.matching(NSPredicate(format: "hasFocus == true")).count == 1, "Focus did not start on a source row")
-        // Move to a different row and choose it.
-        remote.press(.down); sleep(1)
+        XCTAssertGreaterThanOrEqual(rows.count, 4, "The fixture did not show enough sources to check the grid")
+        let frames = rows.allElementsBoundByIndex.map(\.frame).filter { !$0.isEmpty }
+        let firstY = try XCTUnwrap(frames.map(\.midY).min())
+        let firstRow = frames.filter { abs($0.midY - firstY) < 12 }.sorted { $0.midX < $1.midX }
+        XCTAssertEqual(firstRow.count, 3, "The switcher must lay out three cards per row: \(frames)")
+        let focused = rows.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+        XCTAssertTrue(focused.exists, "Focus did not start on a source card")
+        if firstRow.count == 3 {
+            let start = focused.frame
+            let direction: XCUIRemote.Button = abs(start.midX - firstRow[2].midX) < 12 ? .left : .right
+            remote.press(direction); sleep(1)
+            XCTAssertTrue(focused.exists, "Sideways inside the grid lost source focus")
+            XCTAssertEqual(focused.frame.midY, start.midY, accuracy: 12, "Sideways inside the grid changed rows or groups")
+            XCTAssertGreaterThan(abs(focused.frame.midX - start.midX), 30, "Sideways did not focus another column")
+        }
         let picked = focusInfo(app)
         remote.press(.select); sleep(4)
         snap(app, "after-switch")
