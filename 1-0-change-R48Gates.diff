@@ -1,0 +1,79 @@
+diff --git a/Sources/TVCore/MusicMV.swift b/Sources/TVCore/MusicMV.swift
+index 5f76c3e..4dcc95c 100644
+--- a/Sources/TVCore/MusicMV.swift
++++ b/Sources/TVCore/MusicMV.swift
+@@ -68,7 +68,12 @@ public struct MusicMVResolver: Sendable {
+         let authorText = MusicMatching.normalize(author)
+         let artists = track.artists.map(MusicMatching.normalize).filter { !$0.isEmpty }
+         if !artists.isEmpty, !artists.contains(where: { candidateText.contains($0) || (!authorText.isEmpty && authorText.contains($0)) }) { return false }
+-        if MusicMatching.tags(in: plain) != track.tags { return false }
++        // Loose MV uploads often put version words after the title without brackets or a dash.
++        // Read that suffix separately so words in the song's own title (such as Live Forever) do not count.
++        let titleRange = plain.range(of: baseTitle(track.title), options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive])
++        let looseTags = titleRange.map { MusicMatching.tags(inQuery: String(plain[$0.upperBound...])) } ?? []
++        let outsideTitle = titleRange.map { plain.replacingCharacters(in: $0, with: " ") } ?? plain
++        if MusicMatching.tags(in: outsideTitle).union(looseTags) != track.tags { return false }
+         let lowered = plain.lowercased()
+         if rejected.contains(where: { lowered.contains($0) }) { return false }
+         if let duration, let known = track.duration, abs(duration - known) > max(20, known * 0.2) { return false }
+diff --git a/Tests/TVCoreTests/BackupProtectionTests.swift b/Tests/TVCoreTests/BackupProtectionTests.swift
+index 4cfd3a8..de236f8 100644
+--- a/Tests/TVCoreTests/BackupProtectionTests.swift
++++ b/Tests/TVCoreTests/BackupProtectionTests.swift
+@@ -33,12 +33,19 @@ private func fakeBackup() -> SubscriptionBackup {
+     let text = String(decoding: try BackupProtection.encrypt(fakeBackup(), password: "fake-pass-1"), as: UTF8.self)
+     #expect(BackupProtection.decrypt(text, password: "fake-pass-2") == nil)
+     #expect(BackupProtection.decrypt(text, password: "") == nil)
+-    // One flipped character in the ciphertext breaks the GCM tag: nothing decrypts.
+-    var tampered = text
+-    if let index = tampered.lastIndex(of: "A") {
+-        tampered.replaceSubrange(index ... index, with: "B")
+-        #expect(BackupProtection.decrypt(tampered, password: "fake-pass-1") == nil)
+-    }
++    // Change an authenticated byte, not a Base64 padding bit or unrelated envelope text.
++    let decoder = JSONDecoder()
++    decoder.dateDecodingStrategy = .iso8601
++    var envelope = try decoder.decode(BackupProtection.Envelope.self, from: Data(text.utf8))
++    var ciphertext = try #require(Data(base64Encoded: envelope.protection.ciphertext))
++    try #require(!ciphertext.isEmpty)
++    ciphertext[ciphertext.startIndex] ^= 1
++    envelope.protection.ciphertext = ciphertext.base64EncodedString()
++    let encoder = JSONEncoder()
++    encoder.dateEncodingStrategy = .iso8601
++    let tampered = String(decoding: try encoder.encode(envelope), as: UTF8.self)
++    #expect(BackupProtection.isProtected(tampered))
++    #expect(BackupProtection.decrypt(tampered, password: "fake-pass-1") == nil)
+     // A plaintext v1 file is not an envelope and never opens through the password path.
+     let plain = String(decoding: try fakeBackup().encoded(), as: UTF8.self)
+     #expect(!BackupProtection.isProtected(plain))
+diff --git a/Tests/TVCoreTests/MusicMVTests.swift b/Tests/TVCoreTests/MusicMVTests.swift
+index fb6dbbd..d4dbf5e 100644
+--- a/Tests/TVCoreTests/MusicMVTests.swift
++++ b/Tests/TVCoreTests/MusicMVTests.swift
+@@ -21,6 +21,12 @@ private func song(_ title: String, _ artist: String, duration: Double? = 240) ->
+     #expect(MusicMVResolver.accepts(title: "周杰伦 晴天 MV", author: "", duration: 250, for: track))
+ }
+ 
++@Test func strictMVMatchKeepsVersionWordsInTheSongTitle() {
++    let track = song("Live Forever", "Oasis")
++    #expect(MusicMVResolver.accepts(title: "Oasis - Live Forever Official MV", author: "Oasis", duration: 245, for: track))
++    #expect(!MusicMVResolver.accepts(title: "Oasis - Live Forever (Live)", author: "Oasis", duration: 245, for: track))
++}
++
+ @Test func parsesBilibiliAndPlatformAnswers() {
+     let reply: [String: JSONValue] = ["data": .object(["result": .array([.object([
+         "bvid": .string("BV1xx"), "title": .string("<em class=\"keyword\">晴天</em> MV"), "author": .string("周杰伦"), "duration": .string("4:05")])])])]
+diff --git a/Tests/TVCoreTests/TelegramSourceTests.swift b/Tests/TVCoreTests/TelegramSourceTests.swift
+index 873d8d5..4abd6bf 100644
+--- a/Tests/TVCoreTests/TelegramSourceTests.swift
++++ b/Tests/TVCoreTests/TelegramSourceTests.swift
+@@ -47,7 +47,8 @@ import Testing
+     #expect(drama.poster == "https://cdn.example.com/poster.jpg")
+     #expect(drama.date == "2026-11-20")
+     #expect(drama.video == nil)
+-    #expect(drama.links.map(\.name) == ["第1集-第10集", "第11集-第20集", "https://bit.ly/example"])
++    #expect(drama.links.map(\.name) == ["第1集-第10集", "第11集-第20集", "主线路"])
++    #expect(drama.links.last?.url == "https://bit.ly/example")
+     #expect(drama.links[0].url == "https://t.me/RMDJ33/1175?comment=38825")
+     let clip = posts[1]
+     #expect(clip.id == 1176)
