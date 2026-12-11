@@ -195,6 +195,17 @@ enum QALaunch {
                 .map { ExternalSubtitle(name: $0.lastPathComponent, url: $0) }
             store.playing = Channel(name: url.lastPathComponent, group: "QA", url: url, resumePosition: resume > 0 ? resume : nil, subtitles: subtitles)
         }
+        #if os(tvOS)
+        // A local stream takes the Bilibili feed's fullscreen remote path without the external API.
+        if UserDefaults.standard.bool(forKey: "qaBilibiliTransport"),
+           let url = URL(string: "http://127.0.0.1:8776/clip.mp4?ep=bili-transport"),
+           let part = BilibiliAPI.Part(address: "1_1") {
+            let feed = BilibiliFeed(category: .recommended, videos: [Video(id: "qa", name: "Bilibili Playback QA")], index: 0, cursor: nil)
+            feed.playingPart = part
+            store.bilibiliFeed = feed
+            store.playing = Channel(name: "Bilibili Playback QA", group: "QA", url: url, bilibiliPart: part)
+        }
+        #endif
         // `-qaPlay <site key>:<video id>[:<episode index>]` opens that source's video in the player.
         if let target = UserDefaults.standard.string(forKey: "qaPlay"), let config = store.subscription {
             let parts = target.split(separator: ":", maxSplits: 2).map(String.init)

@@ -3116,6 +3116,28 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertEqual(Set(labels).count, labels.count, "The grid shows the same video twice")
     }
 
+    func testBilibiliFullScreenSelectShowsTransportWithoutStepping() throws {
+        let app = launch(["-qaSection", "bilibili", "-qaBilibiliTransport", "1", "-autoPlayNextEpisode", "0",
+                          "-qaPlayerReport", "http://127.0.0.1:8776"])
+        var before = serverReports()
+        for _ in 0..<25 where !before.contains(where: { $0 == "item ep bili-transport" }) { sleep(1); before = serverReports() }
+        XCTAssertTrue(before.contains("item ep bili-transport"), "The local Bilibili player did not start")
+        sleep(3)
+        before = serverReports()
+        let startCount = before.filter { $0.hasPrefix("item start") }.count
+        let showCount = before.filter { $0 == "bilibili bar visible=true" }.count
+        let steps = before.filter { $0.hasPrefix("gesture live step") }.count
+        snap(app, "bilibili-select-before")
+        XCUIRemote.shared.press(.select)
+        var after = serverReports()
+        for _ in 0..<7 where after.filter({ $0 == "bilibili bar visible=true" }).count == showCount { sleep(1); after = serverReports() }
+        snap(app, "bilibili-select-transport")
+        note("Bilibili select reports: \(after)")
+        XCTAssertGreaterThan(after.filter { $0 == "bilibili bar visible=true" }.count, showCount, "Select did not show AVKit transport controls")
+        XCTAssertEqual(after.filter { $0.hasPrefix("item start") }.count, startCount, "Select changed the playing item")
+        XCTAssertEqual(after.filter { $0.hasPrefix("gesture live step") }.count, steps, "Select was treated as a channel step")
+    }
+
     /// Full screen, Down plays the next video of the page's list and Up the one before.
     func testBilibiliFullScreenUpDownChangesVideo() throws {
         continueAfterFailure = true

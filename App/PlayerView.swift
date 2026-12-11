@@ -146,7 +146,7 @@ struct PlaybackView: View {
                                  liveSelect: liveListed && !liveRail && !liveVOD ? { liveRail = true } : nil,
                                  liveLongSelect: liveListed && !liveRail && liveVOD ? { liveRail = true } : nil,
                                  hidesControls: (liveListed && !liveVOD) || bilibiliList || telegramList || (quietVOD && !bilibiliWake),
-                                 backHidesBar: quietVOD,
+                                 backHidesBar: quietVOD, guardBilibiliSelect: channel.bilibiliPart != nil,
                                  quietSelect: quietVOD && !bilibiliWake && !bilibiliList && !telegramList ? { bilibiliWake = true } : nil,
                                  transportBar: transportBar,
                                  titleRow: AnyView(TVPlayerTitleRow(channel: channel, session: session, transportBar: transportBar).environment(store))).ignoresSafeArea()
@@ -892,7 +892,9 @@ final class TitleSafePlayerController: AVPlayerViewController {
     var barVisible: () -> Bool = { true }
     /// A live channel list is known: with the bar hidden, Up and Down belong to the channel step too.
     var stepsChannels: () -> Bool = { false }
+    var blocksChannelStepping: Bool { quietSelectInProgress || barVisible() }
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        if quietSelectInProgress, context.focusHeading.contains(.up) || context.focusHeading.contains(.down) { return false }
         if context.focusHeading.contains(.up), stepsChannels() {
             #if DEBUG
             qaPlayerPost("focus up refused (live, bar hidden)")
@@ -916,6 +918,8 @@ final class TitleSafePlayerController: AVPlayerViewController {
     /// AVKit takes a select press before any gesture recognizer does (QA), so a recognizer would never fire.
     var onLiveLongSelect: (@MainActor () -> Void)?
     var backHidesBar = false
+    var guardBilibiliSelect = false
+    private var quietSelectInProgress = false
     /// Hiding the controls by showsPlaybackControls = false sends AVKit's delegate nothing: the owner is told here (T415).
     var barForcedHidden: (() -> Void)?
     private var backSwallowed = false
@@ -929,9 +933,19 @@ final class TitleSafePlayerController: AVPlayerViewController {
             barForcedHidden?()
             return
         }
+        if quietSelectInProgress, !presses.contains(where: { $0.type == .select }) { return }
+        // Open the native bar on Select from the bare Bilibili picture. Keep direction focus/steps
+        // from treating this same click as navigation while AVKit receives the Select.
+        if guardBilibiliSelect, let wake = onQuietSelect, presses.contains(where: { $0.type == .select }) {
+            quietSelectInProgress = true
+            showsPlaybackControls = true
+            wake()
+            super.pressesBegan(presses.filter { $0.type == .select }, with: event)
+            return
+        }
         // The back press took the controls away with showsPlaybackControls = false; AVKit ignores the centre press
         // while it is false, so the bar never came back (T415). Any press but back gives them back first.
-        if backHidesBar, !showsPlaybackControls, presses.contains(where: { $0.type != .menu }) { showsPlaybackControls = true }
+        if backHidesBar, !guardBilibiliSelect, !showsPlaybackControls, presses.contains(where: { $0.type != .menu }) { showsPlaybackControls = true }
         #if DEBUG
         for press in presses where press.type == .downArrow || press.type == .rightArrow || press.type == .upArrow || press.type == .select { qaPlayerPost("press \(press.type == .downArrow ? "down" : press.type == .upArrow ? "up" : press.type == .select ? "select" : "right") began") }
         #endif
@@ -970,10 +984,26 @@ final class TitleSafePlayerController: AVPlayerViewController {
             // The hold already opened the list: the release is not AVKit's click (it would pop the bar under the list).
             if opened { return }
         }
+        if quietSelectInProgress {
+            let select = presses.filter { $0.type == .select }
+            if !select.isEmpty {
+                defer { quietSelectInProgress = false }
+                super.pressesEnded(select, with: event)
+            }
+            return
+        }
         super.pressesEnded(presses, with: event)
     }
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         if presses.contains(where: { $0.type == .select }) { heldSelectAt = nil; heldSelectOpened = false }
+        if quietSelectInProgress {
+            let select = presses.filter { $0.type == .select }
+            if !select.isEmpty {
+                defer { quietSelectInProgress = false }
+                super.pressesCancelled(select, with: event)
+            }
+            return
+        }
         super.pressesCancelled(presses, with: event)
     }
 }
@@ -1077,6 +1107,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
     var hidesControls = false
     /// On-demand video: Back with the bar showing hides the bar and stays in the player (T409).
     var backHidesBar = false
+    var guardBilibiliSelect = false
     var quietSelect: (@MainActor () -> Void)? = nil
     /// Told when AVKit shows or hides the transport bar, for `titleRow`.
     var transportBar: TransportBarVisibility? = nil
@@ -1088,6 +1119,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         var subtitles: SubtitleCues?
         var chooseSubtitle: ((AVMediaSelectionOption?, AVMediaSelectionGroup) -> Void)?
         var transportBar: TransportBarVisibility?
+        weak var controller: TitleSafePlayerController?
         #if os(tvOS)
         func playerViewController(_ playerViewController: AVPlayerViewController, didSelect mediaSelectionOption: AVMediaSelectionOption?,
                                   in mediaSelectionGroup: AVMediaSelectionGroup) {
@@ -1097,6 +1129,9 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         func playerViewController(_ controller: AVPlayerViewController, willTransitionToVisibilityOfTransportBar visible: Bool,
                                   with coordinator: AVPlayerViewControllerAnimationCoordinator) {
             transportBar?.visible = visible
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "qaBilibiliTransport") { qaPlayerPost("bilibili bar visible=\(visible)") }
+            #endif
         }
         // Picture in Picture shows only the player's own picture, so AVPlayer draws the subtitles there.
         func playerViewControllerWillStartPictureInPicture(_ controller: AVPlayerViewController) { subtitles?.native = true }
@@ -1128,6 +1163,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
             #if DEBUG
             qaPlayerPost("gesture live step \(delta) handler=\(onLiveStep != nil) barHidden=\(hidden)")
             #endif
+            guard controller?.blocksChannelStepping != true else { return }
             onLiveStep?(delta)
         }
         @objc private func pressedDoubleDown() {
@@ -1250,12 +1286,14 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         /// With the bar showing, Left belongs to AVKit (it moves along the bar); the list takes it only when the bar is
         /// hidden. The channel step (Up, Down) too: a live-list video shows its bar like any other video (T403).
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            gestureRecognizer === left || gestureRecognizer === stepUp || gestureRecognizer === stepDown || gestureRecognizer === playPauseTap ? transportBar?.visible != true : true
+            if gestureRecognizer === stepUp || gestureRecognizer === stepDown { return controller?.blocksChannelStepping != true }
+            return gestureRecognizer === left || gestureRecognizer === playPauseTap ? transportBar?.visible != true : true
         }
     }
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeUIViewController(context: Context) -> AVPlayerViewController {
         let controller = TitleSafePlayerController()
+        context.coordinator.controller = controller
         controller.player = player
         controller.delegate = context.coordinator
         // SDR to HDR (T270c): while frames are converted, the TV is asked for the converted stream's HLG mode;
@@ -1331,6 +1369,7 @@ private struct NativePlayerView: UIViewControllerRepresentable {
         (controller as? TitleSafePlayerController)?.onLiveSelect = liveSelect
         (controller as? TitleSafePlayerController)?.onLiveLongSelect = liveLongSelect
         (controller as? TitleSafePlayerController)?.backHidesBar = backHidesBar
+        (controller as? TitleSafePlayerController)?.guardBilibiliSelect = guardBilibiliSelect
         (controller as? TitleSafePlayerController)?.onQuietSelect = quietSelect
         context.coordinator.back.isEnabled = exitWhileWaiting != nil
         // The episodes and the chapters are tabs in the info panel (swipe down), beside the video's own info.
