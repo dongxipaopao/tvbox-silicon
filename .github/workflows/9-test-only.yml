@@ -48,7 +48,8 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          swift test 2>&1 | tee tests-full.log | tail -60
+          # The suites share fixtures and exercise short real-time deadlines.
+          swift test --no-parallel 2>&1 | tee tests-full.log | tail -60
       - name: Retry failed tests one by one
         if: always()
         continue-on-error: true
