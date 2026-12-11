@@ -21,6 +21,12 @@ private func song(_ title: String, _ artist: String, duration: Double? = 240) ->
     #expect(MusicMVResolver.accepts(title: "周杰伦 晴天 MV", author: "", duration: 250, for: track))
 }
 
+@Test func strictMVMatchKeepsVersionWordsInTheSongTitle() {
+    let track = song("Live Forever", "Oasis")
+    #expect(MusicMVResolver.accepts(title: "Oasis - Live Forever Official MV", author: "Oasis", duration: 245, for: track))
+    #expect(!MusicMVResolver.accepts(title: "Oasis - Live Forever (Live)", author: "Oasis", duration: 245, for: track))
+}
+
 @Test func parsesBilibiliAndPlatformAnswers() {
     let reply: [String: JSONValue] = ["data": .object(["result": .array([.object([
         "bvid": .string("BV1xx"), "title": .string("<em class=\"keyword\">晴天</em> MV"), "author": .string("周杰伦"), "duration": .string("4:05")])])])]

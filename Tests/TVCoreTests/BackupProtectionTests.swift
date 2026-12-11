@@ -33,12 +33,19 @@ private func fakeBackup() -> SubscriptionBackup {
     let text = String(decoding: try BackupProtection.encrypt(fakeBackup(), password: "fake-pass-1"), as: UTF8.self)
     #expect(BackupProtection.decrypt(text, password: "fake-pass-2") == nil)
     #expect(BackupProtection.decrypt(text, password: "") == nil)
-    // One flipped character in the ciphertext breaks the GCM tag: nothing decrypts.
-    var tampered = text
-    if let index = tampered.lastIndex(of: "A") {
-        tampered.replaceSubrange(index ... index, with: "B")
-        #expect(BackupProtection.decrypt(tampered, password: "fake-pass-1") == nil)
-    }
+    // Change an authenticated byte, not a Base64 padding bit or unrelated envelope text.
+    let decoder = JSONDecoder()
+    decoder.dateDecodingStrategy = .iso8601
+    var envelope = try decoder.decode(BackupProtection.Envelope.self, from: Data(text.utf8))
+    var ciphertext = try #require(Data(base64Encoded: envelope.protection.ciphertext))
+    try #require(!ciphertext.isEmpty)
+    ciphertext[ciphertext.startIndex] ^= 1
+    envelope.protection.ciphertext = ciphertext.base64EncodedString()
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .iso8601
+    let tampered = String(decoding: try encoder.encode(envelope), as: UTF8.self)
+    #expect(BackupProtection.isProtected(tampered))
+    #expect(BackupProtection.decrypt(tampered, password: "fake-pass-1") == nil)
     // A plaintext v1 file is not an envelope and never opens through the password path.
     let plain = String(decoding: try fakeBackup().encoded(), as: UTF8.self)
     #expect(!BackupProtection.isProtected(plain))

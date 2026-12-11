@@ -68,7 +68,12 @@ public struct MusicMVResolver: Sendable {
         let authorText = MusicMatching.normalize(author)
         let artists = track.artists.map(MusicMatching.normalize).filter { !$0.isEmpty }
         if !artists.isEmpty, !artists.contains(where: { candidateText.contains($0) || (!authorText.isEmpty && authorText.contains($0)) }) { return false }
-        if MusicMatching.tags(in: plain) != track.tags { return false }
+        // Loose MV uploads often put version words after the title without brackets or a dash.
+        // Read that suffix separately so words in the song's own title (such as Live Forever) do not count.
+        let titleRange = plain.range(of: baseTitle(track.title), options: [.caseInsensitive, .diacriticInsensitive, .widthInsensitive])
+        let looseTags = titleRange.map { MusicMatching.tags(inQuery: String(plain[$0.upperBound...])) } ?? []
+        let outsideTitle = titleRange.map { plain.replacingCharacters(in: $0, with: " ") } ?? plain
+        if MusicMatching.tags(in: outsideTitle).union(looseTags) != track.tags { return false }
         let lowered = plain.lowercased()
         if rejected.contains(where: { lowered.contains($0) }) { return false }
         if let duration, let known = track.duration, abs(duration - known) > max(20, known * 0.2) { return false }

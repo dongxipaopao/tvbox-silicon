@@ -47,7 +47,8 @@ import Testing
     #expect(drama.poster == "https://cdn.example.com/poster.jpg")
     #expect(drama.date == "2026-11-20")
     #expect(drama.video == nil)
-    #expect(drama.links.map(\.name) == ["第1集-第10集", "第11集-第20集", "https://bit.ly/example"])
+    #expect(drama.links.map(\.name) == ["第1集-第10集", "第11集-第20集", "主线路"])
+    #expect(drama.links.last?.url == "https://bit.ly/example")
     #expect(drama.links[0].url == "https://t.me/RMDJ33/1175?comment=38825")
     let clip = posts[1]
     #expect(clip.id == 1176)
