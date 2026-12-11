@@ -65,18 +65,20 @@ public struct SubscriptionBackup: Codable, Sendable {
     /// addresses the device does not have are appended in the backup's rank order with the backup's name
     /// and on/off state. Nothing here is removed.
     public static func merged(current: [SubscriptionEntry], with backup: [Entry]) -> [SubscriptionEntry] {
-        var result = current
-        let known = Set(current.map(\.address))
-        let fresh = backup.sorted { ($0.rank, $0.address) < ($1.rank, $1.address) }
-            .filter { entry in known.contains(entry.address) == false && result.contains(where: { $0.address == entry.address }) == false }
-        result.append(contentsOf: fresh.map { SubscriptionEntry(address: $0.address, name: $0.name, enabled: $0.enabled) })
-        return result
+        current + newEntries(current: current, backup: backup).map {
+            SubscriptionEntry(address: $0.address, name: $0.name, enabled: $0.enabled)
+        }
     }
 
     /// How many subscriptions a restore would add, for the confirmation.
     public func addedSubscriptions(current: [SubscriptionEntry]) -> Int {
-        let known = Set(current.map(\.address))
-        return subscriptions.filter { known.contains($0.address) == false }.count
+        Self.newEntries(current: current, backup: subscriptions).count
+    }
+
+    private static func newEntries(current: [SubscriptionEntry], backup: [Entry]) -> [Entry] {
+        var seen = Set(current.map(\.address))
+        return backup.sorted { ($0.rank, $0.address) < ($1.rank, $1.address) }
+            .filter { seen.insert($0.address).inserted }
     }
 
     /// Whether any sign-in travels in the file: the export and restore screens lead with this.

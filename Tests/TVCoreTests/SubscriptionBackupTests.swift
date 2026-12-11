@@ -21,9 +21,13 @@ private func backupEntry(_ address: String, _ name: String = "", enabled: Bool =
 }
 
 @Test func mergeDeduplicatesInsideTheBackupItself() {
-    let backup = [backupEntry("https://a/x.json", rank: 0), backupEntry("https://a/x.json", rank: 1)]
-    let merged = SubscriptionBackup.merged(current: [], with: backup)
-    #expect(merged.count == 1)
+    var backup = SubscriptionBackup()
+    backup.subscriptions = [backupEntry("https://a/x.json", "Later", rank: 1),
+                            backupEntry("https://a/x.json", "Earlier", enabled: false, rank: 0)]
+    let merged = SubscriptionBackup.merged(current: [], with: backup.subscriptions)
+    #expect(merged.map(\.name) == ["Earlier"])
+    #expect(merged.first?.enabled == false)
+    #expect(backup.addedSubscriptions(current: []) == 1)
 }
 
 @Test func addedSubscriptionsCountsOnlyWhatIsNew() {
