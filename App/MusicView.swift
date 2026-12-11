@@ -122,6 +122,9 @@ struct MusicView: View {
                 // the sidebar's "Music" label, so nothing here but the search results' own button.
                 if !typed.isEmpty, typed != search.query, resolvingLink == nil {
                     SearchQueryButton(query: typed) { if !openLinkedPlaylist(typed) { search.search(typed, immediately: true) } }
+                        #if DEBUG
+                        .accessibilityIdentifier("music.search.submit")
+                        #endif
                         .padding(.bottom, 12)
                 }
                 #endif
@@ -275,6 +278,13 @@ struct MusicView: View {
             }
             // `-qaSection music -qaQuery <text> [-qaMusicKind albums] [-qaMusicPlay 1]` searches, and plays the direct hit.
             if query.isEmpty, let text = UserDefaults.standard.string(forKey: "qaQuery") {
+                #if os(tvOS)
+                if UserDefaults.standard.bool(forKey: "qaMusicShareFixture") {
+                    // Seed the draft but leave Submit to the remote. Pushing from launch bypasses normal tvOS focus setup.
+                    query = text
+                    return
+                }
+                #endif
                 if UserDefaults.standard.bool(forKey: "qaMusicPlay") { autoPlayQuery = text }
                 query = text
                 if !openLinkedPlaylist(text) {

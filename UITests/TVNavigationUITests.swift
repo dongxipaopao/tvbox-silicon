@@ -1522,6 +1522,13 @@ final class TVNavigationUITests: XCTestCase {
 
     func testMusicSearchShareSavesToBothPlaylistLists() throws {
         let app = launch(["-qaSection", "music", "-qaMusicShareFixture", "1", "-qaQuery", "分享歌单：QA https://music.163.com/playlist?id=123（网易云音乐）"])
+        let submit = app.buttons["music.search.submit"]
+        XCTAssertTrue(submit.waitForExistence(timeout: 45), "The seeded search draft did not become visible")
+        let remote = XCUIRemote.shared
+        enterContent(app)
+        for _ in 0..<8 where !submit.hasFocus { remote.press(.up); sleep(1) }
+        XCTAssertTrue(submit.hasFocus, "The remote never reached the search submission")
+        remote.press(.select)
         let playlist = shown("QA Shared Playlist", in: app)
         XCTAssertTrue(playlist.waitForExistence(timeout: 45), "The share did not open Liked > Playlists with the saved playlist")
         XCTAssertFalse(app.buttons["music.import"].exists, "The separate import action is still visible")
