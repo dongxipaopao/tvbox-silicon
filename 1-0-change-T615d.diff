@@ -1,0 +1,76 @@
+diff --git a/App/MusicPlaylistViews.swift b/App/MusicPlaylistViews.swift
+index 990cc33..c4cc87f 100644
+--- a/App/MusicPlaylistViews.swift
++++ b/App/MusicPlaylistViews.swift
+@@ -57,6 +57,7 @@ struct MusicPlaylistsLink: View {
+             .contentShape(Rectangle())
+         }
+         .glassRow()
++        .accessibilityIdentifier("music.playlists")
+     }
+ }
+ 
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index 2c033c6..2d3f3fb 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -333,6 +333,7 @@ struct MusicView: View {
+             guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
+             if let collection {
+                 store.favorites.like(collection)
++                store.playlists.importPlaylist(collection)
+                 resolvingLink = nil; linkTask = nil
+                 query = ""
+                 searching = false
+diff --git a/Tests/TVCoreTests/FavoritesTests.swift b/Tests/TVCoreTests/FavoritesTests.swift
+index 97399bc..b658dcb 100644
+--- a/Tests/TVCoreTests/FavoritesTests.swift
++++ b/Tests/TVCoreTests/FavoritesTests.swift
+@@ -212,17 +212,20 @@ private func episode(_ id: String, flag: String, name: String, episodeID: String
+     #expect(!Favorites(defaults: defaults).contains(album))
+ }
+ 
+-@Test @MainActor func likingTheSameSharedPlaylistDoesNotToggleItOffOrDuplicateIt() throws {
++@Test @MainActor func importingTheSameSharedPlaylistKeepsOneInBothLibraries() throws {
+     let suite = "favorites." + UUID().uuidString
+     let defaults = try #require(UserDefaults(suiteName: suite))
+     defer { defaults.removePersistentDomain(forName: suite) }
+     let playlist = MusicCollection(kind: .playlist, platform: .netease, collectionID: "share", title: "Shared Playlist")
+     let favorites = Favorites(defaults: defaults)
+-    favorites.like(playlist)
+-    favorites.like(playlist)
++    let mine = MusicPlaylists(defaults: defaults)
++    for _ in 0..<2 {
++        favorites.like(playlist)
++        mine.importPlaylist(playlist)
++    }
+     #expect(Favorites(defaults: defaults).musicCollections.map(\.id) == [playlist.id])
++    #expect(MusicPlaylists(defaults: defaults).playlists.map { $0.source?.id } == [playlist.id])
+     #expect(favorites.musicTracks.isEmpty)
+-    #expect(MusicPlaylists(defaults: defaults).playlists.isEmpty)
+ }
+ 
+ @Test @MainActor func discoverTitlesAreSavedNewestFirstAndSurviveReopening() throws {
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 53612f7..aad0cd4 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1520,7 +1520,7 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertFalse(entry.hasFocus, "Down did not leave the magnifier")
+     }
+ 
+-    func testMusicSearchShareSavesToLikedPlaylists() throws {
++    func testMusicSearchShareSavesToBothPlaylistLists() throws {
+         let app = launch(["-qaSection", "music", "-qaMusicShareFixture", "1", "-qaQuery", "分享歌单：QA https://music.163.com/playlist?id=123（网易云音乐）"])
+         let playlist = shown("QA Shared Playlist", in: app)
+         XCTAssertTrue(playlist.waitForExistence(timeout: 45), "The share did not open Liked > Playlists with the saved playlist")
+@@ -1529,6 +1529,9 @@ final class TVNavigationUITests: XCTestCase {
+         XCUIRemote.shared.press(.menu)
+         let liked = app.descendants(matching: .any).matching(identifier: "music.liked").firstMatch
+         XCTAssertTrue(liked.waitForExistence(timeout: 10), "Liked did not retain the playlist after navigating back")
++        let mine = app.descendants(matching: .any).matching(identifier: "music.playlists").firstMatch
++        XCTAssertTrue(mine.waitForExistence(timeout: 10), "My Playlists did not receive the same import")
++        snap(app, "music-share-both-library-entries")
+     }
+ 
+     /// Apple TV's stand-in for "Add from File": the TV serves a page while its screen is open; a phone posts the script;
