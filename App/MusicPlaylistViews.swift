@@ -57,7 +57,6 @@ struct MusicPlaylistsLink: View {
             .contentShape(Rectangle())
         }
         .glassRow()
-        .accessibilityIdentifier("music.playlists")
     }
 }
 

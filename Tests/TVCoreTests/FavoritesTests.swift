@@ -212,6 +212,19 @@ private func episode(_ id: String, flag: String, name: String, episodeID: String
     #expect(!Favorites(defaults: defaults).contains(album))
 }
 
+@Test @MainActor func likingTheSameSharedPlaylistDoesNotToggleItOffOrDuplicateIt() throws {
+    let suite = "favorites." + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let playlist = MusicCollection(kind: .playlist, platform: .netease, collectionID: "share", title: "Shared Playlist")
+    let favorites = Favorites(defaults: defaults)
+    favorites.like(playlist)
+    favorites.like(playlist)
+    #expect(Favorites(defaults: defaults).musicCollections.map(\.id) == [playlist.id])
+    #expect(favorites.musicTracks.isEmpty)
+    #expect(MusicPlaylists(defaults: defaults).playlists.isEmpty)
+}
+
 @Test @MainActor func discoverTitlesAreSavedNewestFirstAndSurviveReopening() throws {
     let suite = "favorites." + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
@@ -248,4 +261,13 @@ private func episode(_ id: String, flag: String, name: String, episodeID: String
     #expect(Favorites(defaults: defaults).filmsAndSeriesCount == 3)
     favorites.toggle(.video(video("film", origin: origin)))
     #expect(favorites.filmsAndSeriesCount == 2)
+}
+
+@Test func neteaseSearchAcceptsWholeShareAndRejectsOtherLinks() {
+    #expect(MusicSharedLink.mentionsNetEasePlaylist("分享歌单: 测试收藏 https://163cn.tv/Example8 (@网易云音乐)"))
+    #expect(MusicSharedLink.mentionsNetEasePlaylist("参考 https://example.com/hello 歌单 https://music.163.com/playlist?id=123"))
+    #expect(!MusicSharedLink.mentionsNetEasePlaylist("https://music.163.com/song?id=123"))
+    #expect(!MusicSharedLink.mentionsNetEasePlaylist("https://evil163cn.tv/Example8"))
+    #expect(!MusicSharedLink.mentionsNetEasePlaylist("https://open.spotify.com/playlist/abc"))
+    #expect(!MusicSharedLink.mentionsNetEasePlaylist("晴天 - 周杰伦\n告白气球 - 周杰伦"))
 }

@@ -24,11 +24,6 @@ public enum MusicSharedLink {
         return await details(id: id)
     }
 
-    /// The first URL in the text; the share message puts it after the playlist's name.
-    static func url(in text: String) -> URL? {
-        urls(in: text).first
-    }
-
     private static func urls(in text: String) -> [URL] {
         let source = text as NSString
         let regex = try! NSRegularExpression(pattern: #"https?://[^\s，。；、（）()"'<>]+"#)

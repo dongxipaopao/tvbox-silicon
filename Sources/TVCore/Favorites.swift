@@ -294,10 +294,21 @@ struct FavoriteDocument: Codable {
 
     public func contains(_ collection: MusicCollection) -> Bool { musicCollections.contains { $0.id == collection.id } }
 
+    /// Saves an album or playlist once without removing or reordering it on a repeated import.
+    public func like(_ collection: MusicCollection) {
+        guard !contains(collection) else { return }
+        musicCollections.insert(collection, at: 0)
+        saveMusicCollections()
+    }
+
     /// Likes an album or playlist, to the top, or unlikes it.
     public func toggle(_ collection: MusicCollection) {
-        if let index = musicCollections.firstIndex(where: { $0.id == collection.id }) { musicCollections.remove(at: index) }
-        else { musicCollections.insert(collection, at: 0) }
+        guard let index = musicCollections.firstIndex(where: { $0.id == collection.id }) else { like(collection); return }
+        musicCollections.remove(at: index)
+        saveMusicCollections()
+    }
+
+    private func saveMusicCollections() {
         if let data = try? JSONEncoder().encode(musicCollections) { defaults.set(data, forKey: Self.collectionsKey) }
     }
 

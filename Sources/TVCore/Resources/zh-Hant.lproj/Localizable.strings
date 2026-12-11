@@ -2532,17 +2532,6 @@
 "Encrypt and Continue" = "加密並繼續";
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file is encrypted with your backup password." = "用同一 Wi-Fi 下的手機或電腦掃碼，在頁面上點下載備份。檔案已用你的備份密碼加密。";
 "Downloaded. The listener is closed." = "已下載，監聽已關閉。";
-/* 导入歌单 (#T605) */
-"Import Playlist" = "匯入歌單";
-"Import" = "匯入";
-"Paste" = "貼上";
+/* 网易云分享歌单 */
 "Reading the link" = "正在讀取連結";
-"Matching %lld of %lld" = "正在比對 %lld/%lld";
-"Matched %lld, unmatched %lld" = "已比對 %lld 首，未比對 %lld 首";
-"%lld unmatched songs will be skipped" = "未比對的 %lld 首儲存時會略過";
-"Save Playlist" = "儲存歌單";
-"Imported Playlist" = "匯入的歌單";
 "This link is no longer valid" = "連結失效";
-"No songs found" = "沒有找到歌曲";
-"Playlist link or \"Song - Artist\"" = "歌單連結或「歌名 - 歌手」";
-"Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving." = "可貼上網易雲、QQ音樂、酷狗、酷我、咪咕、汽水音樂、Apple Music、Spotify、YouTube Music 的歌單分享連結，或每行一首「歌名 - 歌手」的歌曲清單。歌曲會依名稱在音樂來源中比對，儲存前可先檢查比對結果。";

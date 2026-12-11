@@ -19,8 +19,8 @@ struct MusicView: View {
     /// The query Return was pressed for: its direct hit plays once the search knows it. Typing
     /// something else clears it.
     @State private var autoPlayQuery: String?
-    /// The saved playlist a pasted share opens.
-    @State private var importedPlaylist: String?
+    /// A successful share opens Liked with its Playlists filter selected.
+    @State private var showsLikedPlaylists = false
     /// The link text being resolved, and the text that failed, so one paste resolves once.
     @State private var resolvingLink: String?
     @State private var failedLink: String?
@@ -214,12 +214,11 @@ struct MusicView: View {
             #endif
         }
         #endif
-        // A pasted playlist share opens the saved playlist directly.
-        .navigationDestination(item: $importedPlaylist) { id in
+        .navigationDestination(isPresented: $showsLikedPlaylists) {
             #if os(macOS)
-            MusicPlaylistView(id: id).musicBar()
+            MusicLikedView(initialKind: .playlists).musicBar()
             #else
-            MusicPlaylistView(id: id)
+            MusicLikedView(initialKind: .playlists)
             #endif
         }
         .musicPlayerInset()
@@ -333,17 +332,11 @@ struct MusicView: View {
             #endif
             guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
             if let collection {
-                var initialTracks: [MusicTrack] = []
-                #if DEBUG
-                if UserDefaults.standard.bool(forKey: "qaMusicShareFixture") {
-                    initialTracks = [MusicTrack(platform: .netease, songID: "qa-share-song", title: "QA Shared Song", artists: ["QA Artist"])]
-                }
-                #endif
-                let saved = store.playlists.importPlaylist(collection, tracks: initialTracks)
+                store.favorites.like(collection)
                 resolvingLink = nil; linkTask = nil
                 query = ""
                 searching = false
-                importedPlaylist = saved.id
+                showsLikedPlaylists = true
             } else {
                 failedLink = typed
                 linkMessage = L10n.text("This link is no longer valid")
@@ -1090,6 +1083,7 @@ struct MusicLikedLink: View {
             .contentShape(Rectangle())
         }
         .glassRow()
+        .accessibilityIdentifier("music.liked")
     }
 }
 
@@ -1103,7 +1097,9 @@ struct MusicLikedView: View {
     /// Narrows what the chosen kind shows; on Songs, Play and Shuffle then take what shows (#1854).
     @State private var filter = ""
     /// The chip chosen: songs, artists, albums or playlists.
-    @State private var kind = MusicSearchKind.songs
+    @State private var kind: MusicSearchKind
+
+    init(initialKind: MusicSearchKind = .songs) { _kind = State(initialValue: initialKind) }
     /// The chips, Songs first.
     private static let kinds: [MusicSearchKind] = [.songs, .artists, .albums, .playlists]
 

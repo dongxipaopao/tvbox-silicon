@@ -1520,16 +1520,15 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertFalse(entry.hasFocus, "Down did not leave the magnifier")
     }
 
-    func testMusicSearchShareDirectlySavesPlaylist() throws {
+    func testMusicSearchShareSavesToLikedPlaylists() throws {
         let app = launch(["-qaSection", "music", "-qaMusicShareFixture", "1", "-qaQuery", "分享歌单：QA https://music.163.com/playlist?id=123（网易云音乐）"])
-        let song = shown("QA Shared Song", in: app)
-        XCTAssertTrue(song.waitForExistence(timeout: 45), "Search did not open the saved playlist")
-        XCTAssertFalse(app.buttons["music.import"].exists, "The old separate import action is still visible")
-        snap(app, "music-share-saved-directly")
+        let playlist = shown("QA Shared Playlist", in: app)
+        XCTAssertTrue(playlist.waitForExistence(timeout: 45), "The share did not open Liked > Playlists with the saved playlist")
+        XCTAssertFalse(app.buttons["music.import"].exists, "The separate import action is still visible")
+        snap(app, "music-share-liked-playlists")
         XCUIRemote.shared.press(.menu)
-        let playlists = app.descendants(matching: .any).matching(identifier: "music.playlists").firstMatch
-        XCTAssertTrue(playlists.waitForExistence(timeout: 10), "The imported playlist was not added to My Playlists")
-        snap(app, "music-share-my-playlists")
+        let liked = app.descendants(matching: .any).matching(identifier: "music.liked").firstMatch
+        XCTAssertTrue(liked.waitForExistence(timeout: 10), "Liked did not retain the playlist after navigating back")
     }
 
     /// Apple TV's stand-in for "Add from File": the TV serves a page while its screen is open; a phone posts the script;
