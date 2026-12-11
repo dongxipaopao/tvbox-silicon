@@ -1526,14 +1526,24 @@ final class TVNavigationUITests: XCTestCase {
         let music = app.buttons["music.note"].firstMatch
         XCTAssertEqual(app.state, .runningForeground)
         snap(app, "home-before-sidebar")
-        // The first screenshot of the previous run showed the expanded system sidebar
-        // with Watch Now highlighted. Do not press Left or Back before moving down.
-        note("Initial sidebar focus: \(focusInfo(app))")
-        XCTAssertTrue(music.waitForExistence(timeout: 20), "Music entry not found from Watch Now")
-        // The system focuses the enclosing Cell, not the nested Music icon button exposed to XCTest.
-        // The reset layout starts at Watch Now, then Discover, then Music; verify after activation below.
+        func focusedSidebarCell() -> Bool {
+            let cell = app.cells.matching(NSPredicate(format: "hasFocus == true")).firstMatch
+            return cell.exists && cell.frame.minX < app.frame.width * 0.11 && cell.frame.width < app.frame.width * 0.29
+        }
+        note("Initial focus: \(focusInfo(app))")
+        if !focusedSidebarCell() {
+            let favorites = app.buttons["home.favorites.empty"]
+            XCTAssertTrue(favorites.exists && favorites.hasFocus, "Unexpected initial focus: \(focusInfo(app))")
+            remote.press(.menu); sleep(2)
+            snap(app, "home-sidebar-after-back")
+        }
+        XCTAssertEqual(app.state, .runningForeground, "Back from Watch Now content left the app")
+        XCTAssertTrue(focusedSidebarCell(), "Could not confirm a focused system sidebar row: \(focusInfo(app)) frame \(focusFrame(app))")
+        XCTAssertTrue(music.exists, "Music entry not found in reset sidebar")
+        // With the reset layout the current row is Watch Now, followed by Discover and Music.
         remote.press(.down); sleep(1)
         remote.press(.down); sleep(1)
+        XCTAssertTrue(focusedSidebarCell(), "Direction presses left the sidebar: \(focusInfo(app))")
         snap(app, "music-in-sidebar")
         remote.press(.select)
         XCTAssertTrue(app.buttons["music.settings"].waitForExistence(timeout: 30), "The real sidebar selection did not open Music")
