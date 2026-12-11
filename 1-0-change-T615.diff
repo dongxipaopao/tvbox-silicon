@@ -1,0 +1,433 @@
+diff --git a/App/MusicPlaylistViews.swift b/App/MusicPlaylistViews.swift
+index 990cc33..c4cc87f 100644
+--- a/App/MusicPlaylistViews.swift
++++ b/App/MusicPlaylistViews.swift
+@@ -57,6 +57,7 @@ struct MusicPlaylistsLink: View {
+             .contentShape(Rectangle())
+         }
+         .glassRow()
++        .accessibilityIdentifier("music.playlists")
+     }
+ }
+ 
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index 2cb3784..c4fbd4d 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -19,13 +19,14 @@ struct MusicView: View {
+     /// The query Return was pressed for: its direct hit plays once the search knows it. Typing
+     /// something else clears it.
+     @State private var autoPlayQuery: String?
+-    /// The playlist a pasted NetEase share link opened (MusicSharedLink.swift).
++    /// The saved playlist a pasted share opens.
+     @State private var importedPlaylist: String?
+     /// The link text being resolved, and the text that failed, so one paste resolves once.
+     @State private var resolvingLink: String?
+     @State private var failedLink: String?
+     @State private var showsSettings = false
+-    @State private var showsImport = false
++    @State private var linkTask: Task<Void, Never>?
++    @State private var linkMessage: String?
+     /// The keyboard screen of the magnifier in the page's first row (tvOS); other platforms only pass it along.
+     @State private var searching = false
+     /// Apple TV opens on the first playlist shelf's first cover, not on the search.
+@@ -94,12 +95,7 @@ struct MusicView: View {
+                 .glassPill()
+                 .accessibilityLabel(L10n.text("Music Settings"))
+                 .accessibilityIdentifier("music.settings")
+-            // Import a playlist (T605), right of the gear; the magnifier's gate opens from it when no shuffle shows.
+-            Button { showsImport = true } label: { Image(systemName: "square.and.arrow.down") }
+-                .glassPill()
+                 .onMoveCommand(perform: shuffleShown ? nil : { direction in if direction == .right { magnifierGate.enter() } })
+-                .accessibilityLabel(L10n.text("Import Playlist"))
+-                .accessibilityIdentifier("music.import")
+             MusicWallShuffleButton()
+                 .onMoveCommand { direction in if direction == .right { magnifierGate.enter() } }
+         })
+@@ -118,11 +114,13 @@ struct MusicView: View {
+         let search = store.musicSearch
+         ScrollView {
+             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
++                if resolvingLink != nil { ProgressView(linkMessage ?? L10n.text("Reading the link")) }
++                else if let linkMessage { Text(linkMessage).foregroundStyle(.secondary) }
+                 #if os(tvOS)
+                 let typed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                 // Now Playing, Music Settings and the magnifier sit in the fixed top row (`tvSearchEntry` below), level with
+                 // the sidebar's "Music" label, so nothing here but the search results' own button.
+-                if !typed.isEmpty, typed != search.query {
++                if !typed.isEmpty, typed != search.query, resolvingLink == nil {
+                     SearchQueryButton(query: typed) { if !openLinkedPlaylist(typed) { search.search(typed, immediately: true) } }
+                         .padding(.bottom, 12)
+                 }
+@@ -160,7 +158,13 @@ struct MusicView: View {
+             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
+         }
+         .onChange(of: query) { _, text in
+-            if text.trimmingCharacters(in: .whitespacesAndNewlines) != autoPlayQuery { autoPlayQuery = nil }
++            let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
++            if typed != autoPlayQuery { autoPlayQuery = nil }
++            if let resolvingLink, typed != resolvingLink {
++                linkTask?.cancel(); linkTask = nil; self.resolvingLink = nil; linkMessage = nil
++            }
++            if let failedLink, typed != failedLink { self.failedLink = nil; linkMessage = nil }
++            if !typed.isEmpty, resolvingLink == nil, failedLink == nil { linkMessage = nil }
+             #if os(tvOS)
+             // As in Global Search: typing only edits the query, and results change when it is
+             // submitted. Results replaced under the keyboard took focus away from the letters.
+@@ -210,7 +214,7 @@ struct MusicView: View {
+             #endif
+         }
+         #endif
+-        // A pasted NetEase playlist share is imported and opens as one of the listener's playlists.
++        // A pasted playlist share opens the saved playlist directly.
+         .navigationDestination(item: $importedPlaylist) { id in
+             #if os(macOS)
+             MusicPlaylistView(id: id).musicBar()
+@@ -230,8 +234,6 @@ struct MusicView: View {
+             MusicWallShuffleButton()
+             Button { showsSettings = true } label: { Image(systemName: "slider.horizontal.3") }
+                 .accessibilityLabel(L10n.text("Music Settings"))
+-            Button { showsImport = true } label: { Image(systemName: "square.and.arrow.down") }
+-                .accessibilityLabel(L10n.text("Import Playlist"))
+         }
+         #endif
+         #if os(tvOS)
+@@ -239,11 +241,6 @@ struct MusicView: View {
+         #else
+         .sheet(isPresented: $showsSettings) { MusicSettingsView() }
+         #endif
+-        #if os(tvOS)
+-        .fullScreenCover(isPresented: $showsImport) { MusicImportView() }
+-        #else
+-        .sheet(isPresented: $showsImport) { MusicImportView() }
+-        #endif
+         #if DEBUG
+         // `-qaQueryAfterSettings <text>` searches songs for that text when Music Settings closes, the way typing it would.
+         .onChange(of: showsSettings) { _, open in
+@@ -281,7 +278,9 @@ struct MusicView: View {
+             if query.isEmpty, let text = UserDefaults.standard.string(forKey: "qaQuery") {
+                 if UserDefaults.standard.bool(forKey: "qaMusicPlay") { autoPlayQuery = text }
+                 query = text
+-                search.search(text, kind: UserDefaults.standard.string(forKey: "qaMusicKind").flatMap(MusicSearchKind.init(rawValue:)), immediately: true)
++                if !openLinkedPlaylist(text) {
++                    search.search(text, kind: UserDefaults.standard.string(forKey: "qaMusicKind").flatMap(MusicSearchKind.init(rawValue:)), immediately: true)
++                }
+             }
+             // `-qaMusicSettings 1` opens Music Settings.
+             if UserDefaults.standard.bool(forKey: "qaMusicSettings") { showsSettings = true }
+@@ -307,32 +306,76 @@ struct MusicView: View {
+         #endif
+     }
+ 
+-    /// A NetEase playlist share in the box is imported instead of searched: bare
+-    /// music.163.com playlist links and 163cn.tv short links, alone or inside the share text.
+-    /// The playlist joins the listener's own and opens; it pulls the source's new songs each
+-    /// time it opens, keeping the listener's removals and order. True while the text is such a
+-    /// link, so the caller skips searching for it; a link that does not resolve to a playlist
+-    /// falls back to an ordinary search of the text.
++    /// A supported playlist share is saved from the search field, without a preview step.
++    /// Other text uses ordinary search; pasting a handwritten list does not import it.
+     private func openLinkedPlaylist(_ text: String) -> Bool {
+         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+-        guard MusicSharedLink.mentionsNetEasePlaylist(typed), failedLink != typed else { return false }
+-        if resolvingLink == nil {
+-            resolvingLink = typed
+-            Task {
+-                let collection = await MusicSharedLink.neteasePlaylist(in: typed)
+-                resolvingLink = nil
+-                guard query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
+-                if let collection {
+-                    importedPlaylist = store.playlists.importPlaylist(collection).id
+-                } else {
+-                    failedLink = typed
+-                    store.musicSearch.search(typed, kind: Self.searchKind, immediately: true)
++        guard let platform = MusicImportPlatform.playlistShare(in: typed) else { return false }
++        if resolvingLink == typed || failedLink == typed { return true }
++        linkTask?.cancel()
++        resolvingLink = typed
++        linkMessage = nil
++        autoPlayQuery = nil
++        store.musicSearch.clear()
++        linkTask = Task { @MainActor in
++            defer {
++                if !Task.isCancelled, resolvingLink == typed { resolvingLink = nil; linkTask = nil }
++            }
++            let fallback = L10n.text("Imported Playlist")
++            var saved: MusicPlaylist?
++            var skipped = 0
++            #if DEBUG
++            if UserDefaults.standard.bool(forKey: "qaMusicShareFixture") {
++                let collection = MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-share", title: "QA Shared Playlist")
++                let track = MusicTrack(platform: .netease, songID: "qa-share-song", title: "QA Shared Song", artists: ["QA Artist"])
++                saved = store.playlists.importPlaylist(collection, tracks: [track])
++            }
++            #endif
++            if saved == nil, platform == .netease {
++                if let collection = await MusicSharedLink.neteasePlaylist(in: typed), !Task.isCancelled,
++                   query.trimmingCharacters(in: .whitespacesAndNewlines) == typed {
++                    // Keep the catalog identity, refresh and user removals of the original flow.
++                    saved = store.playlists.importPlaylist(collection)
++                }
++            } else if saved == nil {
++                do {
++                    let list = try await MusicPlaylistLinks.read(typed)
++                    guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
++                    let matches = await MusicPlaylistImport.match(list.songs, search: { await MusicPlaylistImport.searchSources($0) },
++                        progress: { done in await self.linkProgress(done, total: list.songs.count, text: typed) })
++                    guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
++                    let tracks = matches.compactMap(\.track)
++                    skipped = matches.count - tracks.count
++                    if !tracks.isEmpty {
++                        saved = store.playlists.create(name: list.name, fallback: fallback, tracks: tracks)
++                    } else {
++                        linkMessage = L10n.text("No songs found")
++                    }
++                } catch {
++                    guard !Task.isCancelled, resolvingLink == typed else { return }
++                    linkMessage = L10n.text("This link is no longer valid")
+                 }
+             }
++            guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
++            if let saved {
++                resolvingLink = nil; linkTask = nil
++                linkMessage = skipped > 0 ? String(format: L10n.text("Matched %lld, unmatched %lld"), saved.tracks.count, skipped) : nil
++                query = ""
++                searching = false
++                importedPlaylist = saved.id
++            } else {
++                failedLink = typed
++                if linkMessage == nil { linkMessage = L10n.text("This link is no longer valid") }
++            }
+         }
+         return true
+     }
+ 
++    private func linkProgress(_ done: Int, total: Int, text: String) {
++        guard !Task.isCancelled, resolvingLink == text else { return }
++        linkMessage = String(format: L10n.text("Matching %lld of %lld"), done, total)
++    }
++
+     private func playDirectHitIfReady() {
+         let search = store.musicSearch
+         guard let wanted = autoPlayQuery, wanted == search.query, !search.busy else { return }
+@@ -1359,141 +1402,3 @@ struct MusicRecentView: View {
+         }
+     }
+ }
+-
+-
+-
+-// MARK: - Import playlist (T605)
+-
+-/// Reads a pasted playlist link or song list, matches its songs in the music sources and keeps the playlist
+-/// once the listener has seen the matches.
+-@MainActor @Observable final class MusicImportModel {
+-    enum Phase { case input, reading, matching(done: Int, total: Int), results }
+-    var phase: Phase = .input
+-    var name = ""
+-    var matches: [MusicImportMatch] = []
+-    var message: String?
+-    private var task: Task<Void, Never>?
+-
+-    var matchedCount: Int { matches.filter { $0.track != nil }.count }
+-
+-    func start(_ typed: String) {
+-        let input = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+-        guard !input.isEmpty else { return }
+-        message = nil
+-        task?.cancel()
+-        task = Task { [weak self] in
+-            guard let self else { return }
+-            var songs: [MusicImportSong]
+-            var title = ""
+-            if MusicPlaylistImport.containsLink(input) {
+-                phase = .reading
+-                do {
+-                    let list = try await MusicPlaylistLinks.read(input)
+-                    songs = list.songs; title = list.name
+-                } catch {
+-                    message = L10n.text("This link is no longer valid")
+-                    phase = .input
+-                    return
+-                }
+-            } else {
+-                songs = MusicPlaylistImport.songs(inList: input)
+-            }
+-            guard !songs.isEmpty else {
+-                message = L10n.text("No songs found")
+-                phase = .input
+-                return
+-            }
+-            let total = songs.count
+-            name = title
+-            phase = .matching(done: 0, total: total)
+-            let found = await MusicPlaylistImport.match(songs, search: { await MusicPlaylistImport.searchSources($0) },
+-                                                        progress: { done in await self.progress(done, total) })
+-            guard !Task.isCancelled else { return }
+-            matches = found
+-            phase = .results
+-        }
+-    }
+-
+-    private func progress(_ done: Int, _ total: Int) { phase = .matching(done: done, total: total) }
+-
+-    func cancel() { task?.cancel(); task = nil }
+-}
+-
+-struct MusicImportView: View {
+-    @Environment(Store.self) private var store
+-    @Environment(\.dismiss) private var dismiss
+-    @State private var model = MusicImportModel()
+-    @State private var text = ""
+-
+-    var body: some View {
+-        NavigationStack {
+-            VStack(alignment: .leading, spacing: 20) {
+-                switch model.phase {
+-                case .input: inputPage
+-                case .reading: ProgressView(L10n.text("Reading the link"))
+-                case .matching(let done, let total):
+-                    ProgressView(value: Double(done), total: Double(max(total, 1)))
+-                    Text(String(format: L10n.text("Matching %lld of %lld"), done, total))
+-                case .results: resultsPage
+-                }
+-                Spacer(minLength: 0)
+-            }
+-            .padding(.horizontal, 24)
+-            .navigationTitle(L10n.text("Import Playlist"))
+-            #if !os(tvOS)
+-            .navigationBarTitleDisplayMode(.inline)
+-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(L10n.text("Close")) { model.cancel(); dismiss() } } }
+-            #endif
+-        }
+-    }
+-
+-    private var inputPage: some View {
+-        VStack(alignment: .leading, spacing: 16) {
+-            Text(L10n.text("Paste a playlist link from NetEase, QQ Music, Kugou, Kuwo, Migu, Qishui, Apple Music, Spotify or YouTube Music, or a song list with one \"Song - Artist\" per line. Songs are matched by name in the music sources, and you can check the matches before saving."))
+-                .font(.callout).foregroundStyle(.secondary)
+-            #if os(tvOS)
+-            TextField(L10n.text("Playlist link or \"Song - Artist\""), text: $text)
+-            #else
+-            TextField(L10n.text("Playlist link or \"Song - Artist\""), text: $text, axis: .vertical)
+-                .lineLimit(4...12)
+-                .textFieldStyle(.roundedBorder)
+-            Button(L10n.text("Paste")) { if let pasted = UIPasteboard.general.string { text = pasted } }
+-            #endif
+-            if let message = model.message { Text(message).foregroundStyle(.red) }
+-            Button(L10n.text("Import")) { model.start(text) }
+-                .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+-                #if os(tvOS)
+-                .buttonStyle(.borderedProminent)
+-                #endif
+-        }
+-    }
+-
+-    private var resultsPage: some View {
+-        let skipped = model.matches.count - model.matchedCount
+-        return VStack(alignment: .leading, spacing: 12) {
+-            Text(String(format: L10n.text("Matched %lld, unmatched %lld"), model.matchedCount, skipped)).font(.headline)
+-            List(model.matches) { item in
+-                HStack(spacing: 12) {
+-                    Image(systemName: item.track == nil ? "questionmark.circle" : "checkmark.circle.fill")
+-                        .foregroundStyle(item.track == nil ? Color.secondary : Color.green)
+-                    VStack(alignment: .leading, spacing: 2) {
+-                        Text(item.song.line).lineLimit(1)
+-                        if let track = item.track {
+-                            Text("\(track.title) - \(track.artistLine)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+-                        }
+-                    }
+-                }
+-            }
+-            if skipped > 0 { Text(String(format: L10n.text("%lld unmatched songs will be skipped"), skipped)).font(.footnote).foregroundStyle(.secondary) }
+-            Button(L10n.text("Save Playlist")) {
+-                let tracks = model.matches.compactMap(\.track)
+-                store.playlists.create(name: model.name, fallback: L10n.text("Imported Playlist"), tracks: tracks)
+-                dismiss()
+-            }
+-            .disabled(model.matchedCount == 0)
+-            #if os(tvOS)
+-            .buttonStyle(.borderedProminent)
+-            #endif
+-        }
+-    }
+-}
+diff --git a/Sources/TVCore/MusicPlaylistImport.swift b/Sources/TVCore/MusicPlaylistImport.swift
+index bf4470a..6cc997d 100644
+--- a/Sources/TVCore/MusicPlaylistImport.swift
++++ b/Sources/TVCore/MusicPlaylistImport.swift
+@@ -42,6 +42,25 @@ public enum MusicImportPlatform: String, CaseIterable, Sendable {
+     public static func platform(in text: String) -> MusicImportPlatform? {
+         MusicSharedLink.url(in: text).flatMap { platform(of: $0) }
+     }
++
++    /// Music search only intercepts a supported playlist share, not arbitrary text or the service's song links.
++    public static func playlistShare(in text: String) -> MusicImportPlatform? {
++        guard let url = MusicSharedLink.url(in: text), let platform = platform(of: url) else { return nil }
++        let path = url.path.lowercased()
++        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
++        let keys = Set(query.map { $0.name.lowercased() })
++        switch platform {
++        case .netease: return MusicSharedLink.mentionsNetEasePlaylist(text) ? platform : nil
++        case .qq: return path.contains("playlist") || keys.contains("disstid") || path == "/n/ryqq/" || path.hasPrefix("/n/yqq/") && path.contains("redirect") ? platform : nil
++        case .appleMusic: return path.contains("/playlist/") ? platform : nil
++        case .spotify: return path.contains("/playlist/") || url.host()?.lowercased() == "spotify.link" ? platform : nil
++        case .youtubeMusic: return path == "/playlist" && keys.contains("list") ? platform : nil
++        case .kugou, .kuwo, .migu, .qishui:
++            // Provider-specific readers validate their redirects, IDs and returned track lists.
++            return platform
++        }
++    }
++
+ }
+ 
+ /// Reading a pasted song list and matching its songs to the music sources.
+diff --git a/Tests/TVCoreTests/MusicPlaylistImportTests.swift b/Tests/TVCoreTests/MusicPlaylistImportTests.swift
+index 51704cf..8c50166 100644
+--- a/Tests/TVCoreTests/MusicPlaylistImportTests.swift
++++ b/Tests/TVCoreTests/MusicPlaylistImportTests.swift
+@@ -19,6 +19,21 @@ import Foundation
+         #expect(p("https://example.com/a") == nil)
+     }
+ 
++    @Test func searchRecognizesPlaylistSharesWithoutTreatingSongSearchesAsImports() {
++        let share: (String) -> MusicImportPlatform? = MusicImportPlatform.playlistShare(in:)
++        #expect(share("分享歌单：晴天 https://music.163.com/playlist?id=123（网易云音乐）") == .netease)
++        #expect(share("https://163cn.tv/s/abc") == .netease)
++        #expect(share("歌单 https://y.qq.com/n/ryqq/playlist/123") == .qq)
++        #expect(share("https://open.spotify.com/playlist/abc") == .spotify)
++        #expect(share("https://music.youtube.com/playlist?list=abc") == .youtubeMusic)
++        #expect(share("https://music.apple.com/us/playlist/x/pl.abc") == .appleMusic)
++        #expect(share("https://music.163.com/song?id=123") == nil)
++        #expect(share("https://open.spotify.com/track/abc") == nil)
++        #expect(share("https://music.youtube.com/watch?v=abc") == nil)
++        #expect(share("晴天 - 周杰伦\n告白气球 - 周杰伦") == nil)
++        #expect(share("https://example.com/playlist/123") == nil)
++    }
++
+     @Test func matchesBestOrSkips() async {
+         let right = MusicTrack(platform: .netease, songID: "1", title: "七里香", artists: ["周杰伦"])
+         let other = MusicTrack(platform: .netease, songID: "2", title: "七里香 (Live)", artists: ["某人"])
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index b749458..814a2ff 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1520,6 +1520,18 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertFalse(entry.hasFocus, "Down did not leave the magnifier")
+     }
+ 
++    func testMusicSearchShareDirectlySavesPlaylist() throws {
++        let app = launch(["-qaSection", "music", "-qaMusicShareFixture", "1", "-qaQuery", "分享歌单：QA https://music.163.com/playlist?id=123（网易云音乐）"])
++        let song = shown("QA Shared Song", in: app)
++        XCTAssertTrue(song.waitForExistence(timeout: 45), "Search did not open the saved playlist")
++        XCTAssertFalse(app.buttons["music.import"].exists, "The old separate import action is still visible")
++        snap(app, "music-share-saved-directly")
++        XCUIRemote.shared.press(.menu)
++        let playlists = app.descendants(matching: .any).matching(identifier: "music.playlists").firstMatch
++        XCTAssertTrue(playlists.waitForExistence(timeout: 10), "The imported playlist was not added to My Playlists")
++        snap(app, "music-share-my-playlists")
++    }
++
+     /// Apple TV's stand-in for "Add from File": the TV serves a page while its screen is open; a phone posts the script;
+     /// nothing is added until Add is pressed on the TV. Uses the real HTTP path (no debug injection).
+     func testMusicExtensionAddFromPhoneUpload() throws {
