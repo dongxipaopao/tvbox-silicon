@@ -282,6 +282,11 @@ struct MusicView: View {
                 if UserDefaults.standard.bool(forKey: "qaMusicShareFixture") {
                     // Seed the draft but leave Submit to the remote. Pushing from launch bypasses normal tvOS focus setup.
                     query = text
+                    if UserDefaults.standard.bool(forKey: "qaMusicShareDirect") {
+                        try? await Task.sleep(for: .seconds(3))
+                        guard !Task.isCancelled else { return }
+                        _ = openLinkedPlaylist(text)
+                    }
                     return
                 }
                 #endif
