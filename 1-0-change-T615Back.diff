@@ -1,0 +1,22 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index dc86dbf..7825d53 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1527,9 +1527,15 @@ final class TVNavigationUITests: XCTestCase {
+         XCTAssertEqual(app.state, .runningForeground)
+         snap(app, "home-before-sidebar")
+         let current = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Watch Now")).firstMatch
+-        if !current.exists || !current.hasFocus { remote.press(.left); sleep(2) }
++        if !current.exists || !current.hasFocus { remote.press(.menu); sleep(2) }
++        snap(app, "sidebar-after-back")
++        XCTAssertEqual(app.state, .runningForeground, "Back from Watch Now content left the app")
++        note("Sidebar focus after Back: \(focusInfo(app))")
+         XCTAssertTrue(music.waitForExistence(timeout: 20), "Music entry not found from Watch Now")
+-        for _ in 0..<7 where !music.hasFocus { remote.press(.down); sleep(1) }
++        for _ in 0..<7 where !music.hasFocus {
++            remote.press(.down); sleep(1)
++            note("Sidebar focus after Down: \(focusInfo(app))")
++        }
+         XCTAssertTrue(music.hasFocus, "The remote did not focus Music in the sidebar: \(focusInfo(app))")
+         snap(app, "music-in-sidebar")
+         remote.press(.select)
