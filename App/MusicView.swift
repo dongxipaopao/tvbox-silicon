@@ -333,6 +333,7 @@ struct MusicView: View {
             guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
             if let collection {
                 store.favorites.like(collection)
+                store.playlists.importPlaylist(collection)
                 resolvingLink = nil; linkTask = nil
                 query = ""
                 searching = false

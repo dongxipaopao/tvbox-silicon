@@ -212,17 +212,20 @@ private func episode(_ id: String, flag: String, name: String, episodeID: String
     #expect(!Favorites(defaults: defaults).contains(album))
 }
 
-@Test @MainActor func likingTheSameSharedPlaylistDoesNotToggleItOffOrDuplicateIt() throws {
+@Test @MainActor func importingTheSameSharedPlaylistKeepsOneInBothLibraries() throws {
     let suite = "favorites." + UUID().uuidString
     let defaults = try #require(UserDefaults(suiteName: suite))
     defer { defaults.removePersistentDomain(forName: suite) }
     let playlist = MusicCollection(kind: .playlist, platform: .netease, collectionID: "share", title: "Shared Playlist")
     let favorites = Favorites(defaults: defaults)
-    favorites.like(playlist)
-    favorites.like(playlist)
+    let mine = MusicPlaylists(defaults: defaults)
+    for _ in 0..<2 {
+        favorites.like(playlist)
+        mine.importPlaylist(playlist)
+    }
     #expect(Favorites(defaults: defaults).musicCollections.map(\.id) == [playlist.id])
+    #expect(MusicPlaylists(defaults: defaults).playlists.map { $0.source?.id } == [playlist.id])
     #expect(favorites.musicTracks.isEmpty)
-    #expect(MusicPlaylists(defaults: defaults).playlists.isEmpty)
 }
 
 @Test @MainActor func discoverTitlesAreSavedNewestFirstAndSurviveReopening() throws {

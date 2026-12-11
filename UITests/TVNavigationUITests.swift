@@ -1520,7 +1520,7 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertFalse(entry.hasFocus, "Down did not leave the magnifier")
     }
 
-    func testMusicSearchShareSavesToLikedPlaylists() throws {
+    func testMusicSearchShareSavesToBothPlaylistLists() throws {
         let app = launch(["-qaSection", "music", "-qaMusicShareFixture", "1", "-qaQuery", "分享歌单：QA https://music.163.com/playlist?id=123（网易云音乐）"])
         let playlist = shown("QA Shared Playlist", in: app)
         XCTAssertTrue(playlist.waitForExistence(timeout: 45), "The share did not open Liked > Playlists with the saved playlist")
@@ -1529,6 +1529,9 @@ final class TVNavigationUITests: XCTestCase {
         XCUIRemote.shared.press(.menu)
         let liked = app.descendants(matching: .any).matching(identifier: "music.liked").firstMatch
         XCTAssertTrue(liked.waitForExistence(timeout: 10), "Liked did not retain the playlist after navigating back")
+        let mine = app.descendants(matching: .any).matching(identifier: "music.playlists").firstMatch
+        XCTAssertTrue(mine.waitForExistence(timeout: 10), "My Playlists did not receive the same import")
+        snap(app, "music-share-both-library-entries")
     }
 
     /// Apple TV's stand-in for "Add from File": the TV serves a page while its screen is open; a phone posts the script;
