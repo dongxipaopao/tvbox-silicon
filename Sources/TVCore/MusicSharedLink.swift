@@ -6,14 +6,13 @@ public enum MusicSharedLink {
     /// The text holds a NetEase playlist link, or a 163cn.tv short link that may be one: the
     /// share message wraps the link in the playlist's name and the app's tag.
     public static func mentionsNetEasePlaylist(_ text: String) -> Bool {
-        guard let url = url(in: text) else { return false }
-        return playlistID(url) != nil || isShortLink(url)
+        playlistURL(in: text) != nil
     }
 
     /// The playlist the text's link points to, following a 163cn.tv short link first. Nil when
     /// it is not a playlist or the link could not be read.
     public static func neteasePlaylist(in text: String) async -> MusicCollection? {
-        guard let url = url(in: text) else { return nil }
+        guard let url = playlistURL(in: text) else { return nil }
         let id: String
         if let direct = playlistID(url) {
             id = direct
@@ -27,19 +26,34 @@ public enum MusicSharedLink {
 
     /// The first URL in the text; the share message puts it after the playlist's name.
     static func url(in text: String) -> URL? {
-        guard let match = text.range(of: #"https?://[^\s，。；、（）()"']+"#, options: .regularExpression) else { return nil }
-        return URL(string: String(text[match]))
+        urls(in: text).first
+    }
+
+    private static func urls(in text: String) -> [URL] {
+        let source = text as NSString
+        let regex = try! NSRegularExpression(pattern: #"https?://[^\s，。；、（）()"'<>]+"#)
+        return regex.matches(in: text, range: NSRange(location: 0, length: source.length))
+            .compactMap { URL(string: source.substring(with: $0.range)) }
+    }
+
+    private static func playlistURL(in text: String) -> URL? {
+        urls(in: text).first { playlistID($0) != nil || isShortLink($0) }
+    }
+
+    private static func onHost(_ url: URL, _ base: String) -> Bool {
+        guard let host = url.host()?.lowercased() else { return false }
+        return host == base || host.hasSuffix("." + base)
     }
 
     /// A link on NetEase's own shortener, which the share sheet produces.
-    static func isShortLink(_ url: URL) -> Bool { url.host()?.hasSuffix("163cn.tv") == true }
+    static func isShortLink(_ url: URL) -> Bool { onHost(url, "163cn.tv") }
 
     /// The playlist id in a music.163.com playlist URL, in any of its share forms: /playlist?id=,
     /// /m/playlist?id=, or the older #/playlist?id= fragment.
     static func playlistID(_ url: URL) -> String? {
-        guard url.host()?.hasSuffix("music.163.com") == true else { return nil }
+        guard onHost(url, "music.163.com") else { return nil }
         let whole = url.absoluteString
-        guard whole.contains("playlist"), let match = whole.range(of: #"[?&]id=\d+"#, options: .regularExpression) else { return nil }
+        guard url.path.split(separator: "/").last == "playlist" || url.fragment()?.hasPrefix("/playlist?") == true, let match = whole.range(of: #"[?&]id=\d+"#, options: .regularExpression) else { return nil }
         return String(whole[match].dropFirst(4))
     }
 
@@ -51,7 +65,9 @@ public enum MusicSharedLink {
             request.httpMethod = "HEAD"
             return request
         }()
-        if let target = try? await URLSession.shared.data(for: head).1.url { return target }
+        if let (_, response) = try? await URLSession.shared.data(for: head),
+           let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
+           let target = response.url, target != url { return target }
         return try? await URLSession.shared.data(for: MusicHTTP.request(url, timeout: 15, headers: ["Referer": "https://music.163.com/"])).1.url
     }
 

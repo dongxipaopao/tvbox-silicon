@@ -19,6 +19,15 @@ import Foundation
         #expect(p("https://example.com/a") == nil)
     }
 
+    @Test func neteaseSearchAcceptsWholeShareAndRejectsOtherLinks() {
+        #expect(MusicSharedLink.mentionsNetEasePlaylist("分享歌单: 测试收藏 https://163cn.tv/Example8 (@网易云音乐)"))
+        #expect(MusicSharedLink.mentionsNetEasePlaylist("参考 https://example.com/hello 歌单 https://music.163.com/playlist?id=123"))
+        #expect(!MusicSharedLink.mentionsNetEasePlaylist("https://music.163.com/song?id=123"))
+        #expect(!MusicSharedLink.mentionsNetEasePlaylist("https://evil163cn.tv/Example8"))
+        #expect(!MusicSharedLink.mentionsNetEasePlaylist("https://open.spotify.com/playlist/abc"))
+        #expect(!MusicSharedLink.mentionsNetEasePlaylist("晴天 - 周杰伦\n告白气球 - 周杰伦"))
+    }
+
     @Test func matchesBestOrSkips() async {
         let right = MusicTrack(platform: .netease, songID: "1", title: "七里香", artists: ["周杰伦"])
         let other = MusicTrack(platform: .netease, songID: "2", title: "七里香 (Live)", artists: ["某人"])

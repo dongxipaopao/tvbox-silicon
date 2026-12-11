@@ -1520,6 +1520,18 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertFalse(entry.hasFocus, "Down did not leave the magnifier")
     }
 
+    func testMusicSearchShareDirectlySavesPlaylist() throws {
+        let app = launch(["-qaSection", "music", "-qaMusicShareFixture", "1", "-qaQuery", "分享歌单：QA https://music.163.com/playlist?id=123（网易云音乐）"])
+        let song = shown("QA Shared Song", in: app)
+        XCTAssertTrue(song.waitForExistence(timeout: 45), "Search did not open the saved playlist")
+        XCTAssertFalse(app.buttons["music.import"].exists, "The old separate import action is still visible")
+        snap(app, "music-share-saved-directly")
+        XCUIRemote.shared.press(.menu)
+        let playlists = app.descendants(matching: .any).matching(identifier: "music.playlists").firstMatch
+        XCTAssertTrue(playlists.waitForExistence(timeout: 10), "The imported playlist was not added to My Playlists")
+        snap(app, "music-share-my-playlists")
+    }
+
     /// Apple TV's stand-in for "Add from File": the TV serves a page while its screen is open; a phone posts the script;
     /// nothing is added until Add is pressed on the TV. Uses the real HTTP path (no debug injection).
     func testMusicExtensionAddFromPhoneUpload() throws {
