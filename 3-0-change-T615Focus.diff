@@ -1,0 +1,23 @@
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 7825d53..52ffa3d 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -1523,14 +1523,12 @@ final class TVNavigationUITests: XCTestCase {
+     func testMusicSearchShareSavesToBothPlaylistLists() throws {
+         let app = launch(["-qaSection", "home", "-qaMusicShareFixture", "1", "-qaQuery", "分享歌单：QA https://music.163.com/playlist?id=123（网易云音乐）"])
+         let remote = XCUIRemote.shared
+-        let music = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Music")).firstMatch
++        let music = app.buttons["music.note"].firstMatch
+         XCTAssertEqual(app.state, .runningForeground)
+         snap(app, "home-before-sidebar")
+-        let current = app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Watch Now")).firstMatch
+-        if !current.exists || !current.hasFocus { remote.press(.menu); sleep(2) }
+-        snap(app, "sidebar-after-back")
+-        XCTAssertEqual(app.state, .runningForeground, "Back from Watch Now content left the app")
+-        note("Sidebar focus after Back: \(focusInfo(app))")
++        // The first screenshot of the previous run showed the expanded system sidebar
++        // with Watch Now highlighted. Do not press Left or Back before moving down.
++        note("Initial sidebar focus: \(focusInfo(app))")
+         XCTAssertTrue(music.waitForExistence(timeout: 20), "Music entry not found from Watch Now")
+         for _ in 0..<7 where !music.hasFocus {
+             remote.press(.down); sleep(1)
