@@ -804,7 +804,10 @@
 "Continue Playing" = "继续播放";
 "Stopped at %@" = "停在 %@";
 "%lld songs" = "%lld 首";
-"%lld songs saved, the source reports %lld" = "已存 %lld 首，来源报告 %lld 首";
+"%lld songs fetched" = "已获取 %lld 首";
+"%lld songs saved" = "已存 %lld 首";
+"Source reports %lld" = "来源报告 %lld 首";
+"Partial fetch" = "部分获取";
 "Liked Songs" = "我喜欢的歌曲";
 "No Liked Songs" = "还没有喜欢的歌曲";
 "Like a song from its menu, and it waits here, ready to play as one list." = "在歌曲菜单中选择“喜欢”，歌曲就会留在这里，随时可以当一张歌单播放。";

@@ -365,7 +365,7 @@ struct MusicPlaylistTile: View {
     var body: some View {
         #if os(tvOS)
         let card = RouteLink { MusicPlaylistView(id: playlist.id) } label: {
-            WatchNowTVCover(title: playlist.name, detail: L10n.text("%lld songs", playlist.tracks.count),
+            WatchNowTVCover(title: playlist.name, detail: musicLocalPlaylistCount(playlist, compact: true),
                             poster: artwork, square: true, side: WatchNowTVCover.musicSide, symbol: "music.note.list")
         }
         .cardButton()
@@ -389,7 +389,7 @@ struct MusicPlaylistTile: View {
                     .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(playlist.name).font(Self.titleFont).foregroundStyle(.primary).lineLimit(1)
-                    Text(L10n.text("%lld songs", playlist.tracks.count)).font(Self.subtitleFont).foregroundStyle(.secondary).lineLimit(1)
+                    Text(musicLocalPlaylistCount(playlist, compact: true)).font(Self.subtitleFont).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .frame(width: size, alignment: .leading)
@@ -744,12 +744,7 @@ struct MusicCollectionHeader: View {
 
     private var details: String {
         [L10n.text(collection.kind == .album ? "Album" : "Playlist"), collection.year,
-         collection.trackCount.map { count in
-             if let reported = collection.reportedTrackCount, reported > count {
-                 return L10n.text("%lld songs saved, the source reports %lld", count, reported)
-             }
-             return L10n.text("%lld songs", count)
-         }, collection.platform.name]
+         MusicCollectionView.trackCountDetail(collection), collection.platform.name]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }

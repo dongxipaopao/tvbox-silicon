@@ -941,15 +941,17 @@ struct MusicCollectionView: View {
     #endif
 
     static func details(_ collection: MusicCollection) -> String {
-        [collection.subtitle, collection.trackCount.map { trackCountDetail(count: $0, reported: collection.reportedTrackCount) }, collection.year, collection.platform.name]
+        [collection.subtitle, trackCountDetail(collection), collection.year, collection.platform.name]
             .compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// The saved count, with the source's own count beside it when they differ, so a partial copy
-    /// never wears the source's number as its own.
-    static func trackCountDetail(count: Int, reported: Int?) -> String {
-        guard let reported, reported > count else { return L10n.text("%lld songs", count) }
-        return L10n.text("%lld songs saved, the source reports %lld", count, reported)
+    static func trackCountDetail(_ collection: MusicCollection) -> String? {
+        guard let count = collection.trackCount else { return nil }
+        guard collection.partialTrackFetch != nil else { return L10n.text("%lld songs", count) }
+        return [L10n.text("%lld songs fetched", count),
+                collection.reportedTrackCount.map { L10n.text("Source reports %lld", $0) },
+                collection.partialTrackFetch == true ? L10n.text("Partial fetch") : nil]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 
     var body: some View {

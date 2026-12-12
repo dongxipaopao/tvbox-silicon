@@ -19,6 +19,9 @@ public struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
         self.source = source; self.removedFromSource = removedFromSource
     }
 
+    /// Always derived from the local copy, including edits and songs kept from earlier imports.
+    public var savedTrackCount: Int { tracks.count }
+
     /// Playlists saved before imports existed carry no source fields.
     public init(from decoder: Decoder) throws {
         let box = try decoder.container(keyedBy: CodingKeys.self)
@@ -94,6 +97,16 @@ public struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
     @discardableResult public func saveSharedPlaylist(_ collection: MusicCollection, tracks: [MusicTrack]) -> MusicPlaylist {
         let playlist = importPlaylist(collection, tracks: tracks)
         guard let index = playlists.firstIndex(where: { $0.id == playlist.id }) else { return playlist }
+        return applySharedSource(collection, tracks: tracks, at: index)
+    }
+
+    /// Opening a local copy may update its source snapshot, but cannot recreate a deleted copy.
+    public func refreshImportedPlaylist(_ id: String, source: MusicCollection, tracks: [MusicTrack]) {
+        guard let index = playlists.firstIndex(where: { $0.id == id && $0.source?.id == source.id }) else { return }
+        _ = applySharedSource(source, tracks: tracks, at: index)
+    }
+
+    private func applySharedSource(_ collection: MusicCollection, tracks: [MusicTrack], at index: Int) -> MusicPlaylist {
         let changedSource = playlists[index].source != collection
         playlists[index].source = collection
         let added = mergeSourceTracks(tracks, at: index)

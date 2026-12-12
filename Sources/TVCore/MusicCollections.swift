@@ -36,9 +36,10 @@ public struct MusicCollection: Identifiable, Hashable, Codable, Sendable {
     public var subtitle: String?
     public var artwork: URL?
     public var trackCount: Int?
-    /// The source's own track count, kept only when it differs from the saved count, so the
-    /// displays can show both instead of presenting the source's number as saved.
+    /// The source's reported total, recorded verbatim for a hydrated share response.
     public var reportedTrackCount: Int?
+    /// A known discrepancy in the last share response. Nil means no share fetch was recorded.
+    public var partialTrackFetch: Bool?
     /// An album's release year.
     public var year: String?
     public init(kind: Kind, platform: MusicPlatform, collectionID: String, title: String, subtitle: String? = nil,
@@ -46,7 +47,8 @@ public struct MusicCollection: Identifiable, Hashable, Codable, Sendable {
         self.kind = kind; self.platform = platform; self.collectionID = collectionID; self.title = title
         self.subtitle = subtitle.flatMap { $0.isEmpty ? nil : $0 }; self.artwork = artwork
         self.trackCount = trackCount.flatMap { $0 > 0 ? $0 : nil }
-        self.reportedTrackCount = reportedTrackCount.flatMap { $0 > 0 ? $0 : nil }
+        self.reportedTrackCount = reportedTrackCount
+        self.partialTrackFetch = nil
         self.year = year.flatMap { $0.isEmpty ? nil : $0 }
     }
     public var id: String { platform.rawValue + ":" + kind.rawValue + ":" + collectionID }

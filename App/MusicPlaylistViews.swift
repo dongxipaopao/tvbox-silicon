@@ -96,7 +96,7 @@ struct MusicPlaylistsView: View {
                             MusicArtwork(url: playlist.tracks.first?.artwork, size: MusicLayout.art, symbol: "music.note.list")
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(playlist.name).font(.headline).lineLimit(1).foregroundStyle(.primary)
-                                Text(L10n.text("%lld songs", playlist.tracks.count)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                                Text(musicLocalPlaylistCount(playlist, compact: true)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
                             }
                             Spacer(minLength: 8)
                             Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
@@ -163,6 +163,9 @@ struct MusicPlaylistView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
                 header(tracks, title: title).padding(.bottom, 20)
+                if let playlist, playlist.source?.partialTrackFetch != nil {
+                    Text(musicLocalPlaylistCount(playlist)).font(.subheadline).foregroundStyle(.secondary)
+                }
                 if refreshFailed {
                     Text(L10n.text("Couldn't refresh the playlist. Its saved songs stay."))
                         .font(.subheadline).foregroundStyle(.secondary).padding(.bottom, 20)
@@ -198,8 +201,15 @@ struct MusicPlaylistView: View {
             refreshing = true
             refreshFailed = false
             defer { refreshing = false }
-            do { _ = try await store.playlists.refresh(id, fetch: store.collectionTracks) }
-            catch { refreshFailed = true }
+            do {
+                if let source = playlist?.source, source.platform == .netease, source.kind == .playlist {
+                    let fetched = try await NeteaseMusicCatalog().fullPlaylist(id: source.collectionID)
+                    try Task.checkCancellation()
+                    store.playlists.refreshImportedPlaylist(id, source: fetched.collection, tracks: fetched.tracks)
+                } else {
+                    _ = try await store.playlists.refresh(id, fetch: store.collectionTracks)
+                }
+            } catch { if !Task.isCancelled { refreshFailed = true } }
         }
         .musicPlaylistNamePrompt(L10n.text("Rename"), isPresented: $renaming, name: $name, confirm: L10n.text("Rename")) {
             store.playlists.rename(id, to: name)
@@ -263,4 +273,14 @@ extension Store {
         default: throw MusicProviderError.noMatch
         }
     }
+}
+
+/// The cover keeps the warning short. The detail gives the actual saved count and original report.
+func musicLocalPlaylistCount(_ playlist: MusicPlaylist, compact: Bool = false) -> String {
+    let count = playlist.savedTrackCount
+    guard let source = playlist.source, source.partialTrackFetch != nil else { return L10n.text("%lld songs", count) }
+    let warning = source.partialTrackFetch == true ? L10n.text("Partial fetch") : nil
+    return [L10n.text("%lld songs saved", count), warning,
+            compact ? nil : source.reportedTrackCount.map { L10n.text("Source reports %lld", $0) }]
+        .compactMap { $0 }.joined(separator: " · ")
 }

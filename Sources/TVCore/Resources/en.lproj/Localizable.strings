@@ -805,7 +805,10 @@
 "Continue Playing" = "Continue Playing";
 "Stopped at %@" = "Stopped at %@";
 "%lld songs" = "%lld songs";
-"%lld songs saved, the source reports %lld" = "%lld songs saved, the source reports %lld";
+"%lld songs fetched" = "%lld songs fetched";
+"%lld songs saved" = "%lld songs saved";
+"Source reports %lld" = "Source reports %lld";
+"Partial fetch" = "Partial fetch";
 "Liked Songs" = "Liked Songs";
 "No Liked Songs" = "No Liked Songs";
 "Like a song from its menu, and it waits here, ready to play as one list." = "Like a song from its menu, and it waits here, ready to play as one list.";
