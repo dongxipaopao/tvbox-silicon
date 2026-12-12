@@ -224,8 +224,8 @@ struct MusicPlaylistView: View {
                 #if DEBUG
                 if UserDefaults.standard.bool(forKey: "qaOpenPlaylist") && UserDefaults.standard.bool(forKey: "qaIsolatedData") {
                     let source = playlist?.source?.collectionID == "qa-imported" ? "qa-imported" : (playlist == nil ? "missing" : "other")
-                    let current = store.music.track?.songID
-                    let song = current == "qa-song-25" ? "qa-song-25" : current == "qa-foreign" ? "qa-foreign" : (current == nil ? "none" : "other")
+                    let current = store.music.track?.id
+                    let song = current == "netease:qa-song-25" ? "qa-song-25" : current == "qq:qa-foreign" ? "qa-foreign" : (current == nil ? "none" : "other")
                     Text("fixture=\(source); count=\(tracks.count); current=\(song); match=\(playing.map { String($0) } ?? "none")")
                         .accessibilityIdentifier("qa.playlist.locate.state")
                 }
