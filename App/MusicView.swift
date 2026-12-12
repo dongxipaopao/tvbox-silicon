@@ -340,7 +340,14 @@ struct MusicView: View {
                 let imported: (collection: MusicCollection, tracks: [MusicTrack])
                 #if DEBUG
                 if UserDefaults.standard.bool(forKey: "qaMusicShareFixture") {
-                    imported = (MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-share", title: "QA Shared Playlist"), [])
+                    // `-qaMusicShareCount 1693` pads the fixture to that many synthetic songs, so the
+                    // full-import save, completion and reopen paths are exercised offline (#T615).
+                    let count = UserDefaults.standard.integer(forKey: "qaMusicShareCount")
+                    let tracks = count > 0 ? (1...count).map {
+                        MusicTrack(platform: .netease, songID: "qa-\($0)", title: "QA Track \($0)", artists: ["QA Artist"])
+                    } : []
+                    imported = (MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-share",
+                                                title: "QA Shared Playlist", trackCount: tracks.count), tracks)
                 } else {
                     imported = try await MusicSharedLink.neteasePlaylistWithTracks(in: typed)
                 }
