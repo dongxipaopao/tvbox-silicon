@@ -183,7 +183,11 @@ jobs:
           if [ "${{ inputs.scenes }}" = "covers" ]; then
             shot 25a-liked-albums 15 -qaSection music -qaMusicCovers 1 -qaMusicLiked albums -AppleLanguages "(zh-Hans)"
             shot 25b-liked-playlists 15 -qaSection music -qaMusicCovers 1 -qaMusicLiked playlists -AppleLanguages "(zh-Hans)"
-            shot 25c-my-playlists 15 -qaSection music -qaMusicCovers 1 -qaMyPlaylists 1 -AppleLanguages "(zh-Hans)"
+            shot 25d-music-home 15 -qaSection music -qaMusicCovers 1 -AppleLanguages "(zh-Hans)"
+            shot 25c-my-playlists 20 -qaSection music -qaMusicCovers 1 -qaMyPlaylists 1 -AppleLanguages "(zh-Hans)"
+            ls -l ~/Library/Logs/DiagnosticReports > shots/crash-list.txt 2>&1 || true
+            ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -3 | while read f; do cp "$f" shots/ 2>/dev/null || true; done
+            xcrun simctl spawn "$UDID" log show --last 5m --predicate 'process == "TVBox-iOS"' --style compact 2>/dev/null | tail -250 > shots/applog-covers.txt || true
             ls -l shots
             exit 0
           fi
