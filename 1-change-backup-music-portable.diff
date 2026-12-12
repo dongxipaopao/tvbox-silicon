@@ -1,0 +1,457 @@
+diff --git a/App/MusicExtensionReceiver.swift b/App/MusicExtensionReceiver.swift
+index 0eb6da0..658bef9 100644
+--- a/App/MusicExtensionReceiver.swift
++++ b/App/MusicExtensionReceiver.swift
+@@ -447,6 +447,18 @@ func backupRestorePrompt(_ backup: SubscriptionBackup, store: Store) -> String {
+     if signIns.bilibili { kinds.append("Bilibili") }
+     if signIns.douyin { kinds.append(L10n.text("Douyin")) }
+     if !kinds.isEmpty { parts.append(L10n.text("Sign-ins (%@) in the file replace the saved ones.", kinds.joined(separator: ", "))) }
++    if let music = backup.music?.portable(), !music.isEmpty {
++        var details: [String] = []
++        let liked = music.likedSongs.count + music.likedCollections.count + music.likedArtists.count
++        if liked > 0 { details.append(L10n.text("%lld liked music item(s)", liked)) }
++        if !music.playlists.isEmpty { details.append(L10n.text("%lld playlist(s)", music.playlists.count)) }
++        let sources = music.lxSources.count + music.extensions.count
++        if sources > 0 { details.append(L10n.text("%lld music source(s)/extension(s), restored off", sources)) }
++        let incomplete = music.lxSources.filter { $0.origin == nil }.count + music.extensions.filter { $0.origin == nil }.count
++        if incomplete > 0 { details.append(L10n.text("%lld without an address to re-add", incomplete)) }
++        if let omitted = music.omittedMusicItems { details.append(L10n.text("%lld music item(s) skipped", omitted)) }
++        parts.append(L10n.text("Music in the file: %@. It merges; nothing is removed.", details.joined(separator: ", ")))
++    }
+     return parts.joined(separator: " ")
+ }
+ 
+diff --git a/App/SettingsView.swift b/App/SettingsView.swift
+index cfe6fc0..df72156 100644
+--- a/App/SettingsView.swift
++++ b/App/SettingsView.swift
+@@ -3616,7 +3616,7 @@ private struct BackupSubscriptionsPage: View {
+         if signIns.bilibili { kinds.append("Bilibili") }
+         if signIns.douyin { kinds.append(L10n.text("Douyin")) }
+         if !kinds.isEmpty { parts.append(L10n.text("Sign-ins (%@) in the file replace the saved ones.", kinds.joined(separator: ", "))) }
+-        if let music = backup.music, !music.isEmpty {
++        if let music = backup.music?.portable(), !music.isEmpty {
+             var musicParts: [String] = []
+             let liked = music.likedSongs.count + music.likedCollections.count + music.likedArtists.count
+             if liked > 0 { musicParts.append(L10n.text("%lld liked music item(s)", liked)) }
+@@ -3625,6 +3625,9 @@ private struct BackupSubscriptionsPage: View {
+             if scripts > 0 { musicParts.append(L10n.text("%lld music source(s)/extension(s), restored off", scripts)) }
+             let incomplete = music.lxSources.filter { $0.origin == nil }.count + music.extensions.filter { $0.origin == nil }.count
+             if incomplete > 0 { musicParts.append(L10n.text("%lld without an address to re-add", incomplete)) }
++            if let omitted = music.omittedMusicItems {
++                musicParts.append(L10n.text("%lld music item(s) skipped", omitted))
++            }
+             if !musicParts.isEmpty { parts.append(L10n.text("Music in the file: %@. It merges; nothing is removed.", musicParts.joined(separator: ", "))) }
+         }
+         return parts.joined(separator: " ")
+diff --git a/App/Store.swift b/App/Store.swift
+index 8433770..3547ef4 100644
+--- a/App/Store.swift
++++ b/App/Store.swift
+@@ -1197,7 +1197,10 @@ import TVCore
+         // the listener turns it on in Music Settings, and the summary names what arrived dormant or
+         // incomplete.
+         var musicLines: [String] = []
+-        if let music = backup.music {
++        if let music = backup.music?.portable() {
++            if let omitted = music.omittedMusicItems {
++                musicLines.append(L10n.text("%lld music item(s) without safe catalog references were skipped. Add them again on this device.", omitted))
++            }
+             let likedAdded = favorites.adoptLikedMusic(songs: music.likedSongs, collections: music.likedCollections, artists: music.likedArtists)
+             let playlistsAdded = playlists.adopt(music.playlists)
+             if likedAdded > 0 { musicLines.append(L10n.text("Restored %lld liked music item(s).", likedAdded)) }
+diff --git a/Sources/TVCore/BackupProtection.swift b/Sources/TVCore/BackupProtection.swift
+index 01952de..d27b8fb 100644
+--- a/Sources/TVCore/BackupProtection.swift
++++ b/Sources/TVCore/BackupProtection.swift
+@@ -77,7 +77,7 @@ public enum BackupProtection {
+               let nonce = try? AES.GCM.Nonce(data: nonceData) else { return nil }
+         let box = try? AES.GCM.SealedBox(nonce: nonce, ciphertext: Data(combined.dropLast(16)), tag: Data(combined.suffix(16)))
+         guard let box, let plain = try? AES.GCM.open(box, using: key) else { return nil }
+-        return try? SubscriptionBackup.decoder.decode(SubscriptionBackup.self, from: plain)
++        return SubscriptionBackup.decode(String(decoding: plain, as: UTF8.self))
+     }
+ 
+     /// PBKDF2-HMAC-SHA256 through CommonCrypto (CryptoKit has no password KDF). Nil only on a parameter error.
+diff --git a/Sources/TVCore/MusicBackup.swift b/Sources/TVCore/MusicBackup.swift
+index fe839c3..e910fb4 100644
+--- a/Sources/TVCore/MusicBackup.swift
++++ b/Sources/TVCore/MusicBackup.swift
+@@ -5,17 +5,14 @@ import Foundation
+ ///
+ /// Secrets boundary: a third-party script can embed credentials, and an origin address can carry
+ /// them in a query, so neither the script text nor any address outside the app's own reviewed built-in origins ever enters the file. A
+-/// source or extension restores as metadata only, always off, and the restore screen names what
+-/// arrived; nothing from a backup runs or downloads until the listener turns it on, and turning one
+-/// on re-fetches its script from its address the way the app already does. Sources built into the
+-/// app (bundled or built-in ids) restore with the app's own copy of their script, never the file's.
++/// source or extension restores as metadata only, always off, and the restore screen reports what
++/// arrived. Restore does not write script files, fetch scripts, or start a source.
+ public struct MusicBackup: Codable, Equatable, Sendable {
+     /// An LX subscription source as metadata: who it is and where it came from, never its script.
+     public struct LXItem: Codable, Equatable, Sendable {
+         public var id: String
+         public var info: LXSourceInfo
+-        /// The plain address it can be re-fetched from; nil when its address carried anything beyond
+-        /// a path (query, fragment, credentials), which a restore reports as needs-re-adding.
++        /// An exact app-reviewed origin, or nil; restored without an address if omitted.
+         public var origin: URL?
+         public var enabled: Bool
+         public var added: Date
+@@ -48,12 +45,13 @@ public struct MusicBackup: Codable, Equatable, Sendable {
+     public var playlists: [MusicPlaylist] = []
+     public var lxSources: [LXItem] = []
+     public var extensions: [ExtensionItem] = []
++    public var omittedMusicItems: Int?
+ 
+     public init() {}
+ 
+     public var isEmpty: Bool {
+         likedSongs.isEmpty && likedCollections.isEmpty && likedArtists.isEmpty
+-            && playlists.isEmpty && lxSources.isEmpty && extensions.isEmpty
++            && playlists.isEmpty && lxSources.isEmpty && extensions.isEmpty && (omittedMusicItems ?? 0) == 0
+     }
+ 
+     /// A source address may travel only when it is one the app itself ships and has reviewed: the
+@@ -81,7 +79,82 @@ public struct MusicBackup: Codable, Equatable, Sendable {
+             ExtensionItem(id: $0.id, name: $0.name, summary: $0.summary, version: $0.version, author: $0.author,
+                           origin: sanitizedOrigin($0.origin), enabled: $0.enabled, added: $0.added)
+         }
+-        return music
++        return music.portable()
++    }
++
++    // Never serialize a source model (which can contain play addresses, share links, credentials
++    // and runtime text). Project at export AND again after decoding someone else's backup.
++    public func portable() -> MusicBackup {
++        var result = MusicBackup()
++        // Preserve the warning when a sanitized file is read back without counting omissions twice.
++        var omitted = min(max(omittedMusicItems ?? 0, 0), 1_000_000)
++        func portableTrack(_ track: MusicTrack) -> MusicTrack? {
++            guard track.source == nil else { omitted += 1; return nil }
++            let ids = track.ids.filter { $0.key != .ext && Self.isCatalogID($0.value) }
++            guard !ids.isEmpty else { omitted += 1; return nil }
++            var sanitized = track
++            sanitized.ids = ids
++            // Preserve the primary ID for normal multi-catalog tracks. Never keep an arbitrary ID.
++            if !ids.contains(where: { track.id == $0.key.rawValue + ":" + $0.value }) {
++                guard let platform = MusicPlatform.allCases.first(where: { ids[$0] != nil }), let key = ids[platform] else { return nil }
++                sanitized.id = platform.rawValue + ":" + key
++            }
++            sanitized.artwork = nil
++            sanitized.evidence = []
++            return sanitized
++        }
++        func portableCollection(_ collection: MusicCollection) -> MusicCollection? {
++            let knownChart = collection.platform == .qq && collection.kind == .playlist &&
++                collection.collectionID.hasPrefix(QQMusicCatalog.chartPrefix) &&
++                UInt64(collection.collectionID.dropFirst(QQMusicCatalog.chartPrefix.count)) != nil
++            guard collection.platform != .ext, Self.isCatalogID(collection.collectionID) || knownChart else {
++                omitted += 1
++                return nil
++            }
++            var sanitized = collection
++            sanitized.artwork = nil // also removes private share URLs carried in a cover field
++            return sanitized
++        }
++        result.likedSongs = likedSongs.compactMap(portableTrack)
++        result.likedCollections = likedCollections.compactMap(portableCollection)
++        result.likedArtists = likedArtists.map { FavoriteArtist(name: $0.name) }
++        result.playlists = playlists.compactMap { item in
++            guard UUID(uuidString: item.id) != nil else { omitted += 1; return nil }
++            var sanitized = item
++            sanitized.tracks = item.tracks.compactMap(portableTrack)
++            sanitized.source = item.source.flatMap(portableCollection)
++            sanitized.removedFromSource = item.removedFromSource.filter(Self.isCatalogTrackID)
++            return sanitized
++        }
++        result.lxSources = lxSources.compactMap { item in
++            let builtin = LXBuiltInSource.all.first { $0.id == item.id }
++            let bundled = item.id == LXSourceLibrary.bundledID
++            guard builtin != nil || bundled || UUID(uuidString: item.id) != nil else { omitted += 1; return nil }
++            // Script header fields are external strings and may embed private URLs or keys.
++            let name = builtin?.name ?? (bundled ? "独家音源" : "LX Music")
++            return LXItem(id: item.id, info: LXSourceInfo(name: name), origin: Self.sanitizedOrigin(item.origin),
++                          enabled: false, added: item.added)
++        }
++        result.extensions = extensions.compactMap { item in
++            guard UUID(uuidString: item.id) != nil else { omitted += 1; return nil }
++            return ExtensionItem(id: item.id, name: "Music Extension", summary: "", version: "", author: "",
++                                 origin: Self.sanitizedOrigin(item.origin), enabled: false, added: item.added)
++        }
++        result.omittedMusicItems = omitted > 0 ? min(omitted, 1_000_000) : nil
++        return result
++    }
++
++    private static func isCatalogID(_ value: String) -> Bool {
++        let bytes = value.utf8
++        return (1...128).contains(bytes.count) && bytes.allSatisfy {
++            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || $0 == 45 || $0 == 95
++        }
++    }
++
++    private static func isCatalogTrackID(_ value: String) -> Bool {
++        let parts = value.split(separator: ":", maxSplits: 1)
++        guard parts.count == 2, let platform = MusicPlatform(rawValue: String(parts[0])), platform != .ext else { return false }
++        return isCatalogID(String(parts[1]))
+     }
+ 
+     // MARK: - Merge (pure, tested)
+diff --git a/Sources/TVCore/MusicLXSources.swift b/Sources/TVCore/MusicLXSources.swift
+index 7d6ac1d..ea45e30 100644
+--- a/Sources/TVCore/MusicLXSources.swift
++++ b/Sources/TVCore/MusicLXSources.swift
+@@ -157,6 +157,10 @@ public final class LXSourceLibrary: @unchecked Sendable {
+     @discardableResult
+     public func ensureBundled(runtime: LXSourceRuntime = .shared) async -> Bool {
+         guard !defaults.bool(forKey: Self.bundledSeededKey) else { return false }
++        if sources.contains(where: { $0.id == Self.bundledID }) {
++            defaults.set(true, forKey: Self.bundledSeededKey)
++            return false
++        }
+         guard let script = Self.bundledScript else { return false }
+         do {
+             try await add(script: script, origin: nil, id: Self.bundledID, runtime: runtime)
+@@ -321,6 +325,7 @@ public final class LXSourceLibrary: @unchecked Sendable {
+     func script(for source: LXSource) async throws -> String {
+         if let data = try? Data(contentsOf: file(source.id)) { return String(decoding: data, as: UTF8.self) }
+         // A built-in source has its script inside the app until the listener refreshes it.
++        if source.id == Self.bundledID, let bundled = Self.bundledScript { return bundled }
+         if let bundled = LXBuiltInSource.all.first(where: { $0.id == source.id })?.script { return bundled }
+         guard let origin = source.origin else { throw MusicProviderError.noResource }
+         let script = try await Self.download(origin)
+@@ -350,21 +355,12 @@ public final class LXSourceLibrary: @unchecked Sendable {
+     /// A backup's source, restored dormant: its record, always off, never started. Scripts do not
+     /// travel in backups (they can embed credentials), so a third-party source is its metadata
+     /// alone: when the listener turns it on, the script is fetched again from its address, as the
+-    /// app already does for a cleared copy. A source built into the app (bundled or built-in id)
+-    /// gets the app's own script. Returns false when the source is already here, by id or address.
++    /// app already does for a cleared copy. Built-ins read their app copy only after enabling.
++    /// Returns false when the source is already here, by id or address.
+     @discardableResult
+     public func restoreDormant(id: String, info: LXSourceInfo, origin: URL?, added: Date) -> Bool {
+         guard !sources.contains(where: { $0.id == id || (origin != nil && $0.origin == origin) }) else { return false }
+-        var declared: [String: [String]] = [:]
+-        if id == Self.bundledID, let script = Self.bundledScript {
+-            // Its catalogs are declared when the listener turns it on and the script starts.
+-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+-            try? Data(script.utf8).write(to: file(id), options: .atomic)
+-        } else if let built = LXBuiltInSource.all.first(where: { $0.id == id }), let script = built.script {
+-            declared = built.sources
+-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+-            try? Data(script.utf8).write(to: file(id), options: .atomic)
+-        }
++        let declared = LXBuiltInSource.all.first(where: { $0.id == id })?.sources ?? [:]
+         update { $0.append(LXSource(id: id, info: info, sources: declared, origin: origin, enabled: false, added: added)) }
+         return true
+     }
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index 0e6d4ea..04db50f 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2567,3 +2567,6 @@
+ /* 网易云分享歌单 */
+ "Reading the link" = "Reading the link";
+ "This link is no longer valid" = "This link is no longer valid";
++
++"%lld music item(s) skipped" = "%lld music item(s) skipped";
++"%lld music item(s) without safe catalog references were skipped. Add them again on this device." = "%lld music item(s) without safe catalog references were skipped. Add them again on this device.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index ea24c69..280ad8f 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2655,3 +2655,6 @@
+ /* 网易云分享歌单 */
+ "Reading the link" = "リンクを読み込み中";
+ "This link is no longer valid" = "このリンクは無効です";
++
++"%lld music item(s) skipped" = "%lld 件の音楽項目をスキップ";
++"%lld music item(s) without safe catalog references were skipped. Add them again on this device." = "安全なカタログ ID がない %lld 件の音楽項目をスキップしました。この端末で追加し直してください。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index 9cf59c3..37c8b32 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2584,3 +2584,6 @@
+ /* 网易云分享歌单 */
+ "Reading the link" = "正在读取链接";
+ "This link is no longer valid" = "链接失效";
++
++"%lld music item(s) skipped" = "跳过 %lld 个音乐条目";
++"%lld music item(s) without safe catalog references were skipped. Add them again on this device." = "跳过了 %lld 个没有可备份曲库标识的音乐条目，请在此设备上重新添加。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 33ee76f..5e6d7b8 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2544,3 +2544,6 @@
+ /* 网易云分享歌单 */
+ "Reading the link" = "正在讀取連結";
+ "This link is no longer valid" = "連結失效";
++
++"%lld music item(s) skipped" = "略過 %lld 個音樂項目";
++"%lld music item(s) without safe catalog references were skipped. Add them again on this device." = "略過了 %lld 個沒有可備份曲庫識別碼的音樂項目，請在此裝置上重新加入。";
+diff --git a/Sources/TVCore/SubscriptionBackup.swift b/Sources/TVCore/SubscriptionBackup.swift
+index fb64625..9b41bf3 100644
+--- a/Sources/TVCore/SubscriptionBackup.swift
++++ b/Sources/TVCore/SubscriptionBackup.swift
+@@ -39,14 +39,18 @@ public struct SubscriptionBackup: Codable, Sendable {
+     public static func decode(_ text: String) -> SubscriptionBackup? {
+         guard let data = text.data(using: .utf8), let backup = try? decoder.decode(SubscriptionBackup.self, from: data),
+               backup.app == "XiPlayer", backup.kind == "subscriptions-backup" else { return nil }
+-        return backup
++        var portable = backup
++        portable.music = backup.music?.portable()
++        return portable
+     }
+ 
+     public func encoded() throws -> Data {
+         let encoder = JSONEncoder()
+         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+         encoder.dateEncodingStrategy = .iso8601
+-        return try encoder.encode(self)
++        var portable = self
++        portable.music = music?.portable()
++        return try encoder.encode(portable)
+     }
+ 
+     /// Encoder matching encoded(): ISO dates survive the round trip.
+diff --git a/Tests/TVCoreTests/MusicBackupTests.swift b/Tests/TVCoreTests/MusicBackupTests.swift
+index 50f7100..b526921 100644
+--- a/Tests/TVCoreTests/MusicBackupTests.swift
++++ b/Tests/TVCoreTests/MusicBackupTests.swift
+@@ -23,7 +23,7 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
+     music.likedSongs = [song("1"), song("2")]
+     music.likedCollections = [collection("a", kind: .album), collection("p")]
+     music.likedArtists = [FavoriteArtist(name: "周杰伦")]
+-    music.playlists = [MusicPlaylist(name: "Mine", tracks: [song("1")], source: collection("p"))]
++    music.playlists = [MusicPlaylist(name: "Mine", tracks: [song("1")], created: Date(timeIntervalSince1970: 500), source: collection("p"))]
+     music.lxSources = [MusicBackup.LXItem(id: "lx1", info: LXSourceInfo(name: "源一", version: "1.0"),
+                                           origin: URL(string: "https://example.com/lx1.js"), enabled: true,
+                                           added: Date(timeIntervalSince1970: 1000))]
+@@ -33,7 +33,8 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
+     var backup = SubscriptionBackup()
+     backup.music = music
+     let decoded = try #require(SubscriptionBackup.decode(String(decoding: try backup.encoded(), as: UTF8.self)))
+-    #expect(decoded.music == music)
++    #expect(decoded.music == music.portable())
++    #expect(decoded.music?.likedSongs.map(\.id) == ["netease:1", "netease:2"])
+ }
+ 
+ /// The secrets boundary: only an exact match of a built-in source's own reviewed address survives;
+@@ -154,24 +155,6 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
+     #expect(MusicExtensionLibrary(folder: folder, defaults: defaults).extensions.count == 1)
+ }
+ 
+-/// A restored music extension is dormant too: recorded, off, its script on disk, never started.
+-@Test func musicExtensionRestoresDormantWithItsScript() throws {
+-    let suite = "backup-ext-" + UUID().uuidString
+-    let defaults = try #require(UserDefaults(suiteName: suite))
+-    defer { defaults.removePersistentDomain(forName: suite) }
+-    let folder = FileManager.default.temporaryDirectory.appending(path: suite)
+-    defer { try? FileManager.default.removeItem(at: folder) }
+-    let library = MusicExtensionLibrary(folder: folder, defaults: defaults)
+-    #expect(library.restoreDormant(id: "ex1", name: "扩展", summary: "s", version: "1", author: "a",
+-                                   origin: URL(string: "https://example.com/ex.js"), added: Date(), script: "// x"))
+-    let item = try #require(library.extensions.first)
+-    #expect(item.enabled == false && library.enabled.isEmpty)
+-    #expect(library.scriptText(for: "ex1") == "// x")
+-    #expect(library.restoreDormant(id: "ex9", name: "扩展", summary: "s", version: "1", author: "a",
+-                                   origin: URL(string: "https://example.com/ex.js"), added: Date(), script: "// x") == false)
+-    #expect(MusicExtensionLibrary(folder: folder, defaults: defaults).extensions.count == 1)
+-}
+-
+ /// Capture carries metadata only: no script text anywhere, origins sanitized.
+ @MainActor @Test func captureCarriesNoScriptTextAndSanitizesOrigins() throws {
+     let suite = "backup-capture-" + UUID().uuidString
+@@ -180,13 +163,14 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
+     let folder = FileManager.default.temporaryDirectory.appending(path: suite)
+     defer { try? FileManager.default.removeItem(at: folder) }
+     let lx = LXSourceLibrary(folder: folder, defaults: defaults)
+-    #expect(lx.restoreDormant(id: "plain", info: LXSourceInfo(name: "plain"), origin: URL(string: "https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js"), added: Date()))
+-    #expect(lx.restoreDormant(id: "tokened", info: LXSourceInfo(name: "tokened"), origin: URL(string: "https://example.com/b.js?key=abc"), added: Date()))
++    let plainID = UUID().uuidString, privateID = UUID().uuidString, extensionID = UUID().uuidString
++    #expect(lx.restoreDormant(id: plainID, info: LXSourceInfo(name: "plain"), origin: URL(string: "https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js"), added: Date()))
++    #expect(lx.restoreDormant(id: privateID, info: LXSourceInfo(name: "tokened"), origin: URL(string: "https://example.com/b.js?key=abc"), added: Date()))
+     let extensions = MusicExtensionLibrary(folder: folder, defaults: defaults)
+-    #expect(extensions.restoreDormant(id: "ex", name: "e", summary: "", version: "", author: "", origin: nil, added: Date()))
++    #expect(extensions.restoreDormant(id: extensionID, name: "e", summary: "", version: "", author: "", origin: nil, added: Date()))
+     let music = MusicBackup.capture(favorites: Favorites(defaults: defaults), playlists: MusicPlaylists(defaults: defaults),
+                                     lx: lx, extensions: extensions)
+-    #expect(music.lxSources.map(\.id) == ["plain", "tokened"])
++    #expect(music.lxSources.map(\.id) == [plainID, privateID])
+     #expect(music.lxSources[0].origin?.absoluteString == "https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js")
+     #expect(music.lxSources[1].origin == nil)
+     #expect(music.extensions.first?.origin == nil)
+@@ -194,3 +178,73 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
+     let text = String(decoding: try JSONEncoder().encode(music), as: UTF8.self)
+     #expect(!text.contains("script") && !text.contains("token") && !text.contains("key=abc"))
+ }
++
++/// Music saved and decoded through either backup path carries only portable catalog references.
++@Test func portableMusicDropsPrivateSourceFieldsBeforeWriteAndAfterRead() throws {
++    let privateURL = try #require(URL(string: "https://example.invalid/private/synthetic?marker=DO_NOT_SAVE"))
++    let context = PlaybackHistoryContext(origin: privateURL, sourceKey: "feed", sourceName: "Feed", videoID: "book",
++                                         videoName: "Book", poster: privateURL, episodeID: "1", episodeName: "Part", episodeFlag: "audio")
++    var track = song("12")
++    track.artwork = privateURL
++    track.ids[.ext] = privateURL.absoluteString
++    track.evidence = [privateURL.absoluteString]
++    var catalog = collection("42")
++    catalog.artwork = privateURL
++    let badCollection = collection(privateURL.absoluteString)
++    var music = MusicBackup()
++    music.likedSongs = [track, MusicTrack(source: context, address: privateURL.absoluteString), song("ext-synthetic", platform: .ext)]
++    music.likedCollections = [catalog, badCollection]
++    music.likedArtists = [FavoriteArtist(name: "Synthetic", artwork: privateURL)]
++    music.playlists = [MusicPlaylist(name: "Imported", tracks: [track], source: catalog, removedFromSource: ["netease:13", privateURL.absoluteString])]
++    music.lxSources = [MusicBackup.LXItem(id: UUID().uuidString, info: LXSourceInfo(name: "Demo", homepage: privateURL.absoluteString), origin: privateURL, enabled: true, added: Date())]
++    music.extensions = [MusicBackup.ExtensionItem(id: UUID().uuidString, name: "Demo", summary: privateURL.absoluteString, version: "1.0", author: "x", origin: privateURL, enabled: true, added: Date())]
++    var backup = SubscriptionBackup()
++    backup.music = music
++    let data = try backup.encoded()
++    let text = String(decoding: data, as: UTF8.self)
++    #expect(!text.contains("DO_NOT_SAVE"))
++    let restored = try #require(SubscriptionBackup.decode(text)?.music)
++    #expect(restored == restored.portable())
++    #expect(restored.omittedMusicItems == 3)
++    #expect(restored.likedSongs.map(\.id) == ["netease:12"])
++    #expect(restored.playlists.first?.source?.id == catalog.id)
++    #expect(restored.playlists.first?.removedFromSource == ["netease:13"])
++    #expect(restored.lxSources.first?.origin == nil && restored.lxSources.first?.enabled == false)
++    #expect(restored.extensions.first?.origin == nil && restored.extensions.first?.enabled == false)
++    // Old or separately generated input also gets projected when read.
++    let legacyEncoder = JSONEncoder()
++    legacyEncoder.dateEncodingStrategy = .iso8601
++    let legacy = try legacyEncoder.encode(backup)
++    #expect(String(decoding: legacy, as: UTF8.self).contains("DO_NOT_SAVE"))
++    #expect(SubscriptionBackup.decode(String(decoding: legacy, as: UTF8.self))?.music == restored)
++    let password = "synthetic-backup-test"
++    let encrypted = try BackupProtection.encrypt(backup, password: password)
++    let envelope = String(decoding: encrypted, as: UTF8.self)
++    #expect(!envelope.contains("DO_NOT_SAVE"))
++    #expect(BackupProtection.decrypt(envelope, password: "wrong") == nil)
++    #expect(BackupProtection.decrypt(envelope, password: password)?.music == restored)
++}
++
++@Test func restoredBuiltInLXMetadataDoesNotWriteOrStartScripts() throws {
++    let suite = "backup-lx-builtin-" + UUID().uuidString
++    let defaults = try #require(UserDefaults(suiteName: suite))
++    defer { defaults.removePersistentDomain(forName: suite) }
++    let folder = FileManager.default.temporaryDirectory.appending(path: suite)
++    defer { try? FileManager.default.removeItem(at: folder) }
++    let library = LXSourceLibrary(folder: folder, defaults: defaults)
++    let built = try #require(LXBuiltInSource.all.first)
++    #expect(library.restoreDormant(id: built.id, info: LXSourceInfo(name: built.name), origin: built.origin, added: Date()))
++    #expect(library.restoreDormant(id: LXSourceLibrary.bundledID, info: LXSourceInfo(name: "Bundled"), origin: nil, added: Date()))
++    #expect(library.enabled.isEmpty)
++    #expect(!FileManager.default.fileExists(atPath: folder.path))
++}
++
++@Test func samePlaylistNameAloneDoesNotMerge() {
++    let local = MusicPlaylist(name: "Same", tracks: [song("41")])
++    let distinct = MusicPlaylist(name: "Same", tracks: [song("42")], source: collection("100"))
++    let duplicateSource = MusicPlaylist(name: "Renamed", tracks: [song("43")], source: collection("100"))
++    let first = MusicBackup.mergedPlaylists(current: [local], backup: [distinct, duplicateSource])
++    #expect(first.added == 1)
++    #expect(first.list == [local, distinct])
++    #expect(MusicBackup.mergedPlaylists(current: first.list, backup: [distinct, duplicateSource]).added == 0)
++}
