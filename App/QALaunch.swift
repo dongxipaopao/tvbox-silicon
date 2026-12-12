@@ -173,6 +173,21 @@ enum QALaunch {
                                                            title: "QA 导入歌单", subtitle: "QA 作者", artwork: cover, trackCount: 8),
                                            tracks: tracks)
         }
+        #if os(tvOS)
+        if UserDefaults.standard.bool(forKey: "qaIsolatedData"),
+           let stage = UserDefaults.standard.string(forKey: "qaBackupFixture") {
+            let safe = MusicTrack(platform: .netease, songID: "90101", title: "QA Catalog Song", artists: ["QA Artist"])
+            let unsafe = MusicTrack(platform: .ext, songID: "QA-OMIT-FROM-BACKUP", title: "QA Unsupported Song", artists: [])
+            let name = "QA Portable Music List"
+            if stage == "source", !store.playlists.playlists.contains(where: { $0.name == name }) {
+                _ = store.playlists.create(name: name, fallback: name, tracks: [safe, unsafe])
+                _ = LXSourceLibrary.shared.restoreDormant(id: "3906C603-71B3-4EE3-AA08-3CFB0B6E3063",
+                    info: LXSourceInfo(name: "QA Music Source"), origin: URL(string: "https://example.invalid/QA-OMIT-ORIGIN"), added: Date())
+            } else if stage == "destination" {
+                for playlist in store.playlists.playlists where playlist.name == name { store.playlists.delete(playlist.id) }
+            }
+        }
+        #endif
         if let section { store.section = section }
         if let page, page.hasPrefix("search:") {
             // Let the tab settle first: switching sections suspends a search that is already running.
@@ -347,7 +362,13 @@ enum QALaunch {
     /// The pushed page to show as the section's root, so detail screens can be captured without taps.
     @MainActor @ViewBuilder static func page(for section: AppSection, store: Store) -> some View {
         // Pages that need no subscription, so an App Store build (`-qaAppStore 1`) can show them before one is added.
-        if section == self.section, store.subscription == nil, page == "cloud-accounts" {
+        if section == self.section, page == "backup-ui", UserDefaults.standard.bool(forKey: "qaIsolatedData") {
+            #if os(tvOS)
+            TVBackupPage()
+            #else
+            EmptyView()
+            #endif
+        } else if section == self.section, store.subscription == nil, page == "cloud-accounts" {
             CloudDriveView()
         } else if section == self.section, store.subscription == nil, let page, page.hasPrefix("cloud-login:"),
                   let drive = CloudDriveQRLogin.Drive(rawValue: String(page.dropFirst("cloud-login:".count))) {

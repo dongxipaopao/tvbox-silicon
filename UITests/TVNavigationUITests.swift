@@ -3333,4 +3333,84 @@ final class TVNavigationUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 }
+final class TVMusicBackupAcceptance: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+    private final class Reply: @unchecked Sendable {
+        var data: Data?
+        var status = -1
+    }
+
+    func testOriginalBackupPageRoundTripsSyntheticMusic() throws {
+        let app = XCUIApplication(), remote = XCUIRemote.shared
+        let base = ["-qaSection", "settings", "-qaPage", "backup-ui", "-qaIsolatedData", "1", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        func element(_ key: String) -> XCUIElement { app.descendants(matching: .any)[key] }
+        func select(_ key: String, limit: Int = 8) {
+            let item = element(key)
+            XCTAssertTrue(item.waitForExistence(timeout: 30), "No control: \(key)")
+            for _ in 0..<limit where !item.hasFocus { remote.press(.down); usleep(300_000) }
+            if !item.hasFocus { for _ in 0..<limit where !item.hasFocus { remote.press(.up); usleep(300_000) } }
+            if !item.hasFocus { for _ in 0..<4 where !item.hasFocus { remote.press(.right); usleep(300_000) } }
+            if !item.hasFocus { for _ in 0..<4 where !item.hasFocus { remote.press(.left); usleep(300_000) } }
+            XCTAssertTrue(item.hasFocus, "No focus: \(key)")
+            remote.press(.select)
+        }
+        func loopback(_ id: String, download: Bool = false) throws -> URL {
+            let label = element(id)
+            XCTAssertTrue(label.waitForExistence(timeout: 25))
+            var u = try XCTUnwrap(URLComponents(string: label.label))
+            XCTAssertEqual(u.scheme, "http"); XCTAssertNotNil(u.port)
+            u.host = "127.0.0.1"
+            if download { u.path += "/dl" }
+            return try XCTUnwrap(u.url)
+        }
+        func exchange(_ url: URL, payload: Data? = nil) throws -> Data {
+            var req = URLRequest(url: url); req.timeoutInterval = 15
+            if let payload { req.httpBody = payload; req.httpMethod = "POST"; req.setValue("text/plain", forHTTPHeaderField: "Content-Type") }
+            let done = DispatchSemaphore(value: 0)
+            let reply = Reply()
+            URLSession.shared.dataTask(with: req) { data, response, _ in
+                reply.data = data; reply.status = (response as? HTTPURLResponse)?.statusCode ?? -1; done.signal()
+            }.resume()
+            guard done.wait(timeout: .now() + 20) == .success else {
+                XCTFail("Local backup exchange timed out")
+                return Data()
+            }
+            XCTAssertEqual(reply.status, 200)
+            return try XCTUnwrap(reply.data)
+        }
+        let password = "SyntheticQA2026"
+        func enter(_ key: String) {
+            select(key)
+            app.typeText(password)
+            if app.buttons["Done"].exists, app.buttons["Done"].hasFocus { remote.press(.select) }
+            else if app.keyboards.firstMatch.exists { remote.press(.menu) }
+        }
+        app.launchArguments = base + ["-qaBackupFixture", "source"]
+        app.launch()
+        select("backup.export")
+        enter("backup.export.password"); enter("backup.export.confirm")
+        select("backup.export.start")
+        let encrypted = try exchange(loopback("backup.export.address", download: true))
+        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: encrypted) as? [String: Any])
+        XCTAssertNotNil(root["protection"], "Expected encrypted backup")
+        let transport = String(decoding: encrypted, as: UTF8.self)
+        XCTAssertFalse(transport.contains("QA-OMIT")); XCTAssertFalse(transport.contains("QA Portable Music List"))
+        app.terminate()
+        app.launchArguments = base + ["-qaBackupFixture", "destination"]
+        app.launch()
+        select("backup.restore")
+        _ = try exchange(loopback("backup.restore.address"), payload: encrypted)
+        enter("backup.restore.password")
+        select("backup.restore.unlock")
+        let pending = element("backup.restore.pending")
+        XCTAssertTrue(pending.waitForExistence(timeout: 20))
+        XCTAssertTrue(pending.label.contains("1 music item(s) skipped"))
+        XCTAssertTrue(pending.label.contains("without an address to re-add"))
+        select("backup.restore.accept")
+        let restored = app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Restored 1 playlist(s).")).firstMatch
+        XCTAssertTrue(restored.waitForExistence(timeout: 15), "The empty target did not restore the exported playlist")
+        XCTAssertTrue(restored.label.contains("without safe catalog references were skipped"))
+    }
+}
+
 #endif

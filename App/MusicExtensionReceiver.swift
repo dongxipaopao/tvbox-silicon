@@ -495,8 +495,8 @@ private struct TVBackupExportScreen: View {
             if server.address == nil, !server.sent {
                 Text(L10n.text("Set a backup password. The whole backup file is encrypted with it before it leaves the Apple TV; you need it to restore."))
                     .multilineTextAlignment(.center)
-                SecureField(L10n.text("Password (6+ characters)"), text: $password).frame(width: 520)
-                SecureField(L10n.text("Confirm password"), text: $passwordCheck).frame(width: 520)
+                SecureField(L10n.text("Password (6+ characters)"), text: $password).frame(width: 520).accessibilityIdentifier("backup.export.password")
+                SecureField(L10n.text("Confirm password"), text: $passwordCheck).frame(width: 520).accessibilityIdentifier("backup.export.confirm")
                 if let failed { Text(failed).foregroundStyle(.secondary) }
                 Button(L10n.text("Encrypt and Continue")) { start() }.accessibilityIdentifier("backup.export.start")
             } else {
@@ -562,7 +562,7 @@ private struct TVBackupRestoreScreen: View {
             }
             if server.locked != nil {
                 Text(L10n.text("This backup is locked. Enter the password it was exported with.")).multilineTextAlignment(.center)
-                SecureField(L10n.text("Password"), text: $unlock).frame(width: 520)
+                SecureField(L10n.text("Password"), text: $unlock).frame(width: 520).accessibilityIdentifier("backup.restore.password")
                 Button(L10n.text("Unlock")) {
                     unlockNote = server.unlock(unlock) ? nil : L10n.text("Wrong password or damaged file.")
                     unlock = ""
