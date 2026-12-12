@@ -1,0 +1,153 @@
+diff --git a/.github/workflows/2-2-tvos-ui.yml b/.github/workflows/2-2-tvos-ui.yml
+index 03d0a5a..6b37395 100644
+--- a/.github/workflows/2-2-tvos-ui.yml
++++ b/.github/workflows/2-2-tvos-ui.yml
+@@ -74,6 +74,16 @@ jobs:
+           mkdir -p shots
+           xcrun xcresulttool export attachments --path build/TVUI/result.xcresult --output-path shots 2>&1 | tail -5 || true
+           ls shots | head -80
++      - name: Publish tvOS shots to a branch
++        if: ${{ always() }}
++        run: |
++          rm -rf /tmp/pub && mkdir /tmp/pub
++          cp shots/* /tmp/pub/ 2>/dev/null || true
++          cd /tmp/pub
++          git init -q && git checkout -qb shots-evidence-tvos
++          git config user.name ci && git config user.email ci@users.noreply.github.com
++          git add -A && (git commit -qm "tvos shots for ${{ github.sha }}" || exit 0)
++          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" shots-evidence-tvos
+       - uses: actions/upload-artifact@v4
+         if: always()
+         with:
+diff --git a/.github/workflows/3-simulator-shots.yml b/.github/workflows/3-simulator-shots.yml
+index 765ed9a..f044fd4 100644
+--- a/.github/workflows/3-simulator-shots.yml
++++ b/.github/workflows/3-simulator-shots.yml
+@@ -3,7 +3,7 @@ on:
+   workflow_dispatch:
+     inputs:
+       scenes:
+-        description: full (default), music-share (offline NetEase import), targeted (zh-Hans settings, zh-Hans whatsnew, music without subscriptions), or playerfix (no-picture timeout, endless buffer, audio-only reveal)
++        description: full (default), music-share (offline NetEase import), targeted (zh-Hans settings, zh-Hans whatsnew, music without subscriptions), playerfix (no-picture timeout, endless buffer, audio-only reveal), or covers (synthetic liked/imported square covers)
+         default: full
+ permissions:
+   contents: write
+@@ -180,6 +180,13 @@ jobs:
+             ls -l shots
+             exit 0
+           fi
++          if [ "${{ inputs.scenes }}" = "covers" ]; then
++            shot 25a-liked-albums 15 -qaSection music -qaMusicCovers 1 -qaMusicLiked albums -AppleLanguages "(zh-Hans)"
++            shot 25b-liked-playlists 15 -qaSection music -qaMusicCovers 1 -qaMusicLiked playlists -AppleLanguages "(zh-Hans)"
++            shot 25c-my-playlists 15 -qaSection music -qaMusicCovers 1 -qaMyPlaylists 1 -AppleLanguages "(zh-Hans)"
++            ls -l shots
++            exit 0
++          fi
+           shot 01-home 30 -qaSection home -qaSeedHistory qa-standard:1,qa-standard:2
+           shot 02-discover 25 -qaSection discover
+           shot 03-music 15 -qaSection music
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index e3ea06e..6973b8b 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -45,6 +45,10 @@ struct MusicView: View {
+     /// Downloaded Songs.
+     @State private var qaDownloaded = false
+     @State private var qaDownloads = UserDefaults.standard.bool(forKey: "qaMusicDownloads")
++    /// `-qaMusicLiked albums|playlists` opens Liked on that chip; `-qaMyPlaylists 1` opens My Playlists.
++    @State private var qaLikedAlbums = UserDefaults.standard.string(forKey: "qaMusicLiked") == "albums"
++    @State private var qaLikedPlaylists = UserDefaults.standard.string(forKey: "qaMusicLiked") == "playlists"
++    @State private var qaMyPlaylists = UserDefaults.standard.bool(forKey: "qaMyPlaylists")
+     #endif
+ 
+     /// The Apple TV's keyboard opens from the magnifier fixed at the top right; elsewhere the page's own control opens it.
+@@ -217,6 +221,29 @@ struct MusicView: View {
+             #endif
+         }
+         #endif
++        #if DEBUG
++        .navigationDestination(isPresented: $qaLikedAlbums) {
++            #if os(macOS)
++            MusicLikedView(initialKind: .albums).musicBar()
++            #else
++            MusicLikedView(initialKind: .albums)
++            #endif
++        }
++        .navigationDestination(isPresented: $qaLikedPlaylists) {
++            #if os(macOS)
++            MusicLikedView(initialKind: .playlists).musicBar()
++            #else
++            MusicLikedView(initialKind: .playlists)
++            #endif
++        }
++        .navigationDestination(isPresented: $qaMyPlaylists) {
++            #if os(macOS)
++            MusicPlaylistsView().musicBar()
++            #else
++            MusicPlaylistsView()
++            #endif
++        }
++        #endif
+         .navigationDestination(isPresented: $showsLikedPlaylists) {
+             #if os(macOS)
+             MusicLikedView(initialKind: .playlists).musicBar()
+diff --git a/App/QALaunch.swift b/App/QALaunch.swift
+index 60a084d..659f3a3 100644
+--- a/App/QALaunch.swift
++++ b/App/QALaunch.swift
+@@ -159,6 +159,20 @@ enum QALaunch {
+                 }
+             }
+         }
++        // `-qaMusicCovers 1`: a synthetic liked album, a liked playlist and an imported playlist with
++        // the QA server's poster as cover art, so the square-cover pages show real tiles offline.
++        if UserDefaults.standard.bool(forKey: "qaMusicCovers") {
++            let cover = URL(string: "http://127.0.0.1:8765/poster.png")
++            store.favorites.like(MusicCollection(kind: .album, platform: .netease, collectionID: "qa-album",
++                                                 title: "QA 专辑", subtitle: "QA 歌手", artwork: cover, trackCount: 10))
++            store.favorites.like(MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-liked-playlist",
++                                                 title: "QA 喜欢的歌单", subtitle: "QA 作者", artwork: cover, trackCount: 20))
++            let tracks = (1...8).map { MusicTrack(platform: .netease, songID: "qa-song-\($0)", title: "QA 曲目 \($0)",
++                                                  artists: ["QA 歌手"], duration: 200, artwork: cover) }
++            store.playlists.importPlaylist(MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-imported",
++                                                           title: "QA 导入歌单", subtitle: "QA 作者", artwork: cover, trackCount: 8),
++                                           tracks: tracks)
++        }
+         if let section { store.section = section }
+         if let page, page.hasPrefix("search:") {
+             // Let the tab settle first: switching sections suspends a search that is already running.
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 92fdd09..afa7aec 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -12,6 +12,30 @@ final class TVNavigationUITests: XCTestCase {
+         _ = semaphore.wait(timeout: .now() + 10)
+     }
+ 
++    /// The Liked albums, Liked playlists and My Playlists pages as square covers with synthetic
++    /// seeded data (user 12-12): one screenshot each for visual QA, no real account or network.
++    func testMusicSquareCoversQA() throws {
++        func snap(_ name: String, _ app: XCUIApplication) {
++            let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
++        }
++        let scenes: [(String, [String])] = [
++            ("26a-liked-albums", ["-qaMusicLiked", "albums"]),
++            ("26b-liked-playlists", ["-qaMusicLiked", "playlists"]),
++            ("26c-my-playlists", ["-qaMyPlaylists", "1"]),
++        ]
++        for (name, extra) in scenes {
++            let app = XCUIApplication()
++            app.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaIsolatedData", "1",
++                                   "-qaSubscription", "http://127.0.0.1:8776/config.json",
++                                   "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"] + extra
++            app.launch()
++            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not come up for \(name)")
++            sleep(12)
++            snap(name, app)
++            app.terminate()
++        }
++    }
++
+     /// Back on a video page whose details are still loading returns to the source. With nothing
+     /// focusable on the page, tvOS used to hand the press to the system, which left the app.
+     func testBackWhileDetailsLoadReturnsToTheSource() throws {
