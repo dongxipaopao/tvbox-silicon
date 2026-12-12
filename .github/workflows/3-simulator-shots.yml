@@ -150,9 +150,11 @@ jobs:
             B=com.dongxipaopao.xiplayer.ios
             SHARE='Share playlist: QA https://163cn.tv/Example8 (@NetEase)'
             echo 1693 > expected-count.txt
+            n=0
             launch_app() {
+              n=$((n+1))
               xcrun simctl terminate "$UDID" "$B" 2>/dev/null || true
-              xcrun simctl launch "$UDID" "$B" -qaIsolatedData 1 -qaSection music -AppleLanguages '(en)' "$@" >/dev/null 2>&1 || true
+              xcrun simctl launch --console-pty "$UDID" "$B" -qaIsolatedData 1 -qaSection music -AppleLanguages '(en)' "$@" > "shots/console-$n.log" 2>&1 &
             }
             check() {
               sleep 2
@@ -225,8 +227,8 @@ jobs:
               xcrun simctl terminate "$UDID" "$B" || true
               if check imported; then done_import=1; break; fi
             done
-            echo '== app log from the import attempts =='
-            xcrun simctl spawn "$UDID" log show --last 5m --style compact --predicate 'subsystem CONTAINS "tvbox" OR process == "TVBox-iOS"' 2>/dev/null | grep -E "QA-SHARE" | tail -40 || true
+            echo '== app console from the launches =='
+            grep -h "QA-SHARE" shots/console-*.log 2>/dev/null | tail -40 || true
             [ "$done_import" = 1 ]
             echo '== reopen: the saved stores survive a fresh start =='
             launch_app
