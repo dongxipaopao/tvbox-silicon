@@ -1,0 +1,78 @@
+diff --git a/App/MusicPlaylistViews.swift b/App/MusicPlaylistViews.swift
+index d349168..1284532 100644
+--- a/App/MusicPlaylistViews.swift
++++ b/App/MusicPlaylistViews.swift
+@@ -155,14 +155,27 @@ struct MusicPlaylistView: View {
+     /// An imported playlist pulls its source's new songs when it opens.
+     @State private var refreshing = false
+     @State private var refreshFailed = false
++    #if os(tvOS)
++    @Namespace private var rows
++    @Environment(\.resetFocus) private var resetFocus
++    #endif
+ 
+     var body: some View {
+         let playlist = store.playlists.playlist(id)
+         let tracks = playlist?.tracks ?? []
+         let title = playlist?.name ?? ""
++        let playing = store.music.track.flatMap { current in tracks.firstIndex { $0.id == current.id } }
++        ScrollViewReader { proxy in
+         ScrollView {
+             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
+-                header(tracks, title: title).padding(.bottom, 20)
++                header(tracks, title: title, playing: playing) {
++                    guard let playing else { return }
++                    withAnimation { proxy.scrollTo(tracks[playing].id, anchor: .center) }
++                    #if os(tvOS)
++                    // The list moves first, then focus follows to the row that is playing.
++                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { resetFocus(in: rows) }
++                    #endif
++                }.padding(.bottom, 20)
+                 if let playlist, playlist.source?.partialTrackFetch != nil {
+                     Text(musicLocalPlaylistCount(playlist)).font(.subheadline).foregroundStyle(.secondary)
+                 }
+@@ -179,14 +192,20 @@ struct MusicPlaylistView: View {
+                     }
+                 }
+                 ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
+-                    MusicTrackRow(track: track, removeFromPlaylist: { store.playlists.remove(track, from: id) }) {
++                    let row = MusicTrackRow(track: track, removeFromPlaylist: { store.playlists.remove(track, from: id) }) {
+                         store.music.play(MusicQueue(tracks: tracks, start: index, source: title))
+                     }
++                    #if os(tvOS)
++                    row.prefersDefaultFocus(index == playing, in: rows)
++                    #else
++                    row
++                    #endif
+                 }
+             }
+             .glassRowInsets()
+             .pageContainer()
+         }
++        }
+         .screenBackdrop()
+         .screenTitle(title)
+         #if os(macOS)
+@@ -223,7 +242,7 @@ struct MusicPlaylistView: View {
+         }
+     }
+ 
+-    private func header(_ tracks: [MusicTrack], title: String) -> some View {
++    private func header(_ tracks: [MusicTrack], title: String, playing: Int?, locate: @escaping () -> Void) -> some View {
+         VStack(alignment: .leading, spacing: 14) {
+             #if os(tvOS)
+             MusicNowPlayingButton()
+@@ -245,6 +264,13 @@ struct MusicPlaylistView: View {
+                     .controlButton()
+                 }
+                 .disabled(tracks.isEmpty)
++                // Scrolls to the song that is playing, when this list has it; greyed out when it does not.
++                Button(action: locate) {
++                    Label(L10n.text("Show Playing Song"), systemImage: "scope").labelStyle(.iconOnly)
++                }
++                .controlButton()
++                .disabled(playing == nil)
++                .accessibilityIdentifier("playlist.locate")
+                 Menu {
+                     Button { store.music.addToUpNext(tracks) } label: {
+                         Label(L10n.text("Add to Up Next"), systemImage: "text.line.last.and.arrowtriangle.forward")
