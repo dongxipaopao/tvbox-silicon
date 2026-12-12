@@ -6,7 +6,8 @@ on:
         description: full (default), music-share (offline NetEase import), targeted (zh-Hans settings, zh-Hans whatsnew, music without subscriptions), playerfix (no-picture timeout, endless buffer, audio-only reveal), or covers (synthetic liked/imported square covers)
         default: full
 permissions:
-  contents: write
+  contents: read
+  actions: read
 jobs:
   runtime-sim:
     if: false
@@ -180,6 +181,11 @@ jobs:
             ls -l shots
             exit 0
           fi
+          if [ "${{ inputs.scenes }}" = "liked-artists" ]; then
+            shot liked-artists-ios 20 -qaSection music -qaMusicLiked artists -AppleLanguages "(zh-Hans)" -AppleLocale zh_CN
+            test -s shots/liked-artists-ios.png
+            exit 0
+          fi
           if [ "${{ inputs.scenes }}" = "covers" ]; then
             shot 25a-liked-albums 15 -qaSection music -qaMusicCovers 1 -qaMusicLiked albums -AppleLanguages "(zh-Hans)"
             shot 25b-liked-playlists 15 -qaSection music -qaMusicCovers 1 -qaMusicLiked playlists -AppleLanguages "(zh-Hans)"
@@ -234,18 +240,6 @@ jobs:
           shot 15a-music-play 40 -qaSection music -qaQuery 晴天 -qaMusicPlay 1
           xcrun simctl terminate "$UDID" $B || true
           ls -l shots
-      - name: Publish simulator shots to a branch
-        if: ${{ always() && inputs.scenes != 'music-share' }}
-        run: |
-          rm -rf /tmp/pub && mkdir /tmp/pub
-          cp shots/*.png shots/applog-python-timing.txt /tmp/pub/ || true
-          cp qa-server.log crash-list.txt /tmp/pub/ || true
-          tail -300 sim-build.log > /tmp/pub/sim-build-tail.log || true
-          cd /tmp/pub
-          git init -q && git checkout -qb shots-evidence
-          git config user.name ci && git config user.email ci@users.noreply.github.com
-          git add -A && git commit -qm "simulator shots for ${{ github.sha }}"
-          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" shots-evidence
       - uses: actions/upload-artifact@v4
         if: always()
         with:
