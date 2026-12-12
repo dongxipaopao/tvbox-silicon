@@ -1289,6 +1289,10 @@ struct MusicLikedView: View {
             MusicLikedArtistTile(artist: artist, side: side)
         }
         .tvFocusSection()
+        #if os(tvOS)
+        // Leave room for the first row's focused covers to scale without covering the count.
+        .padding(.top, 16)
+        #endif
         #endif
     }
 
