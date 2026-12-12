@@ -74,6 +74,16 @@ jobs:
           mkdir -p shots
           xcrun xcresulttool export attachments --path build/TVUI/result.xcresult --output-path shots 2>&1 | tail -5 || true
           ls shots | head -80
+      - name: Publish tvOS shots to a branch
+        if: ${{ always() }}
+        run: |
+          rm -rf /tmp/pub && mkdir /tmp/pub
+          cp shots/* /tmp/pub/ 2>/dev/null || true
+          cd /tmp/pub
+          git init -q && git checkout -qb shots-evidence-tvos
+          git config user.name ci && git config user.email ci@users.noreply.github.com
+          git add -A && (git commit -qm "tvos shots for ${{ github.sha }}" || exit 0)
+          git push -f "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git" shots-evidence-tvos
       - uses: actions/upload-artifact@v4
         if: always()
         with:
