@@ -12,16 +12,21 @@ public enum MusicSharedLink {
     /// The playlist the text's link points to, following a 163cn.tv short link first. Nil when
     /// it is not a playlist or the link could not be read.
     public static func neteasePlaylist(in text: String) async -> MusicCollection? {
-        guard let url = playlistURL(in: text) else { return nil }
-        let id: String
-        if let direct = playlistID(url) {
-            id = direct
-        } else if isShortLink(url), let target = await follow(url), let found = playlistID(target) {
-            id = found
-        } else {
-            return nil
-        }
+        guard let id = await resolvePlaylistID(in: text) else { return nil }
         return await details(id: id)
+    }
+
+    /// Resolve and hydrate before saving: an incomplete public response is a failure, not a partial import.
+    public static func neteasePlaylistWithTracks(in text: String) async throws -> (collection: MusicCollection, tracks: [MusicTrack]) {
+        guard let id = await resolvePlaylistID(in: text) else { throw MusicProviderError.noMatch }
+        return try await NeteaseMusicCatalog().fullPlaylist(id: id)
+    }
+
+    private static func resolvePlaylistID(in text: String) async -> String? {
+        guard let url = playlistURL(in: text) else { return nil }
+        if let direct = playlistID(url) { return direct }
+        if isShortLink(url), let target = await follow(url) { return playlistID(target) }
+        return nil
     }
 
     private static func urls(in text: String) -> [URL] {

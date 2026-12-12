@@ -301,6 +301,15 @@ struct FavoriteDocument: Codable {
         saveMusicCollections()
     }
 
+    /// Refresh share metadata without moving or duplicating an existing collection.
+    public func saveSharedPlaylist(_ collection: MusicCollection) {
+        if let index = musicCollections.firstIndex(where: { $0.id == collection.id }) {
+            guard musicCollections[index] != collection else { return }
+            musicCollections[index] = collection
+            saveMusicCollections()
+        } else { like(collection) }
+    }
+
     /// Likes an album or playlist, to the top, or unlikes it.
     public func toggle(_ collection: MusicCollection) {
         guard let index = musicCollections.firstIndex(where: { $0.id == collection.id }) else { like(collection); return }

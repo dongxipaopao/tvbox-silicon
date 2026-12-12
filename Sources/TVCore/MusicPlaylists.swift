@@ -49,8 +49,8 @@ public struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
     /// A new playlist at the top. A blank name becomes `fallback`, numbered when that name is taken.
     @discardableResult public func create(name: String, fallback: String, tracks: [MusicTrack] = []) -> MusicPlaylist {
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        var unique: [MusicTrack] = []
-        for track in tracks where !unique.contains(where: { $0.id == track.id }) { unique.append(track) }
+        var ids = Set<String>()
+        let unique = tracks.filter { ids.insert($0.id).inserted }
         let playlist = MusicPlaylist(name: typed.isEmpty ? unused(fallback) : typed, tracks: unique)
         playlists.insert(playlist, at: 0)
         save()
@@ -89,6 +89,18 @@ public struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
         return playlists[index]
     }
 
+    /// Re-importing a share fills missing songs in the existing copy instead of duplicating it.
+    /// Keep the user's name, order, local additions and deliberate removals.
+    @discardableResult public func saveSharedPlaylist(_ collection: MusicCollection, tracks: [MusicTrack]) -> MusicPlaylist {
+        let playlist = importPlaylist(collection, tracks: tracks)
+        guard let index = playlists.firstIndex(where: { $0.id == playlist.id }) else { return playlist }
+        let changedSource = playlists[index].source != collection
+        playlists[index].source = collection
+        let added = mergeSourceTracks(tracks, at: index)
+        if changedSource || added > 0 { save() }
+        return playlists[index]
+    }
+
     /// One step toward the top (newer) end of the list.
     public func moveUp(_ id: String) {
         guard let index = playlists.firstIndex(where: { $0.id == id }), index > 0 else { return }
@@ -109,11 +121,15 @@ public struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
         guard let index = playlists.firstIndex(where: { $0.id == id }), let source = playlists[index].source else { return 0 }
         let remote = try await fetch(source)
         guard let fresh = playlists.firstIndex(where: { $0.id == id }) else { return 0 }
-        let held = Set(playlists[fresh].tracks.map(\.id) + playlists[fresh].removedFromSource)
-        let new = remote.filter { !held.contains($0.id) }
-        guard !new.isEmpty else { return 0 }
-        playlists[fresh].tracks += new
-        save()
+        let added = mergeSourceTracks(remote, at: fresh)
+        if added > 0 { save() }
+        return added
+    }
+
+    private func mergeSourceTracks(_ remote: [MusicTrack], at index: Int) -> Int {
+        var held = Set(playlists[index].tracks.map(\.id) + playlists[index].removedFromSource)
+        let new = remote.filter { held.insert($0.id).inserted }
+        playlists[index].tracks += new
         return new.count
     }
 

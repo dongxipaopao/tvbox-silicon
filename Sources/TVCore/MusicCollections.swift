@@ -51,12 +51,12 @@ public struct MusicCollection: Identifiable, Hashable, Codable, Sendable {
 public protocol MusicCollectionSource: Sendable {
     var platform: MusicPlatform { get }
     func searchCollections(_ query: String, kind: MusicCollection.Kind, page: Int) async throws -> [MusicCollection]
-    /// The tracks in order, at most `MusicCollections.trackLimit`.
+    /// The tracks in catalog order. Some providers cap how much of their list is available.
     func tracks(of collection: MusicCollection) async throws -> [MusicTrack]
 }
 
 public enum MusicCollections {
-    /// A playlist can hold thousands of songs; a queue this long is plenty to play through.
+    /// Default for sources that fetch a bounded preview. NetEase shared playlists use their full catalog order.
     public static let trackLimit = 500
 
     /// Best first: the title the query names, then the artist or creator who is the whole query (by name, or by pinyin

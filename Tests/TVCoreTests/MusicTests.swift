@@ -940,3 +940,38 @@ private struct FakeCatalog: MusicCatalogSource {
     #expect(selection.stream.upstream == "lx:full")
     #expect(Date().timeIntervalSince(start) < 2)
 }
+
+@Test func neteasePlaylistHydrates1693InCatalogOrderWithoutTruncating() async throws {
+    let ids = Array(1...1693)
+    let transport = FakeTransport { request in
+        let url = try #require(request.url)
+        #expect(url.host == "music.163.com")
+        func record(_ id: Int) -> [String: Any] { ["id": id, "name": "Track \(id)"] }
+        let payload: [String: Any]
+        if url.path.contains("playlist/detail") {
+            payload = ["code": 200, "playlist": ["id": 42, "name": "Long list", "trackCount": ids.count,
+                       "trackIds": ids.map { ["id": $0] }, "tracks": [record(20), record(1)]]]
+        } else {
+            let query = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "ids" }?.value)
+            let batch = try JSONDecoder().decode([Int].self, from: Data(query.utf8))
+            #expect(batch.count <= 200)
+            payload = ["code": 200, "songs": batch.reversed().map(record)]
+        }
+        return MusicHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: payload))
+    }
+    let result = try await NeteaseMusicCatalog(transport: transport).fullPlaylist(id: "42")
+    #expect(result.collection.trackCount == 1693)
+    #expect(result.tracks.compactMap { $0.ids[.netease] } == ids.map { String($0) })
+    #expect(transport.requests.count == 10)
+}
+
+@Test func neteasePlaylistRejectsAProviderTruncatedIDListWithoutGuessing() async throws {
+    let transport = FakeTransport { _ in
+        let json = #"{"code":200,"playlist":{"id":42,"name":"Missing","trackCount":1693,"trackIds":[{"id":1}],"tracks":[{"id":1,"name":"Track"}]}}"#
+        return MusicHTTPResponse(status: 200, body: Data(json.utf8))
+    }
+    await #expect(throws: MusicProviderError.invalidResponse("NetEase playlist ID list incomplete")) {
+        try await NeteaseMusicCatalog(transport: transport).fullPlaylist(id: "42")
+    }
+    #expect(transport.requests.count == 1)
+}

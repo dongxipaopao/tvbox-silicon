@@ -121,7 +121,7 @@ struct MusicView: View {
                 // Now Playing, Music Settings and the magnifier sit in the fixed top row (`tvSearchEntry` below), level with
                 // the sidebar's "Music" label, so nothing here but the search results' own button.
                 if !typed.isEmpty, typed != search.query, resolvingLink == nil {
-                    SearchQueryButton(query: typed) { if !openLinkedPlaylist(typed) { search.search(typed, immediately: true) } }
+                    SearchQueryButton(query: typed) { if !openLinkedPlaylist(typed, retry: true) { search.search(typed, immediately: true) } }
                         #if DEBUG
                         .accessibilityIdentifier("music.search.submit")
                         #endif
@@ -156,7 +156,7 @@ struct MusicView: View {
         // 9 points above the pill's (the user's R33 photo, T458).
         .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), leading: musicTopLeading, trailing: musicTopTrailing,
                        lift: musicTopLift, external: searchExternal, top: 59, gate: tvGate) {
-            guard !openLinkedPlaylist(query) else { return }
+            guard !openLinkedPlaylist(query, retry: true) else { return }
             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
         }
@@ -177,7 +177,7 @@ struct MusicView: View {
             #endif
         }
         .onSubmit(of: .search) {
-            guard !openLinkedPlaylist(query) else { return }
+            guard !openLinkedPlaylist(query, retry: true) else { return }
             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
         }
@@ -322,10 +322,11 @@ struct MusicView: View {
 
     /// A supported playlist share is saved from the search field, without a preview step.
     /// Other text uses ordinary search; pasting a handwritten list does not import it.
-    private func openLinkedPlaylist(_ text: String) -> Bool {
+    private func openLinkedPlaylist(_ text: String, retry: Bool = false) -> Bool {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard MusicSharedLink.mentionsNetEasePlaylist(typed) else { return false }
-        if resolvingLink == typed || failedLink == typed { return true }
+        if resolvingLink == typed || (!retry && failedLink == typed) { return true }
+        failedLink = nil
         linkTask?.cancel()
         resolvingLink = typed
         linkMessage = nil
@@ -335,27 +336,28 @@ struct MusicView: View {
             defer {
                 if !Task.isCancelled, resolvingLink == typed { resolvingLink = nil; linkTask = nil }
             }
-            let collection: MusicCollection?
-            #if DEBUG
-            if UserDefaults.standard.bool(forKey: "qaMusicShareFixture") {
-                collection = MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-share", title: "QA Shared Playlist")
-            } else {
-                collection = await MusicSharedLink.neteasePlaylist(in: typed)
-            }
-            #else
-            collection = await MusicSharedLink.neteasePlaylist(in: typed)
-            #endif
-            guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
-            if let collection {
-                store.favorites.like(collection)
-                store.playlists.importPlaylist(collection)
+            do {
+                let imported: (collection: MusicCollection, tracks: [MusicTrack])
+                #if DEBUG
+                if UserDefaults.standard.bool(forKey: "qaMusicShareFixture") {
+                    imported = (MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-share", title: "QA Shared Playlist"), [])
+                } else {
+                    imported = try await MusicSharedLink.neteasePlaylistWithTracks(in: typed)
+                }
+                #else
+                imported = try await MusicSharedLink.neteasePlaylistWithTracks(in: typed)
+                #endif
+                guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
+                store.favorites.saveSharedPlaylist(imported.collection)
+                store.playlists.saveSharedPlaylist(imported.collection, tracks: imported.tracks)
                 resolvingLink = nil; linkTask = nil
                 query = ""
                 searching = false
                 showsLikedPlaylists = true
-            } else {
+            } catch {
+                guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
                 failedLink = typed
-                linkMessage = L10n.text("This link is no longer valid")
+                linkMessage = error.localizedDescription
             }
         }
         return true

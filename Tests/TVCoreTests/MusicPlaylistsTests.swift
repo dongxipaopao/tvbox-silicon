@@ -137,3 +137,35 @@ private func song(_ title: String, _ id: String) -> MusicTrack {
     // A playlist without a source never fetches.
     #expect(try await playlists.refresh("legacy-1") { _ in throw MusicProviderError.noMatch } == 0)
 }
+
+@MainActor @Test func largeSharedPlaylistCompletesTheExistingCopyAndReopensWithoutDuplicates() throws {
+    let suite = "netEase-large-share-" + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let mine = MusicPlaylists(defaults: defaults)
+    let liked = Favorites(defaults: defaults)
+    let tracks = (1...1693).map { MusicTrack(platform: .netease, songID: String($0), title: "Track \($0)", artists: []) }
+    let stale = MusicCollection(kind: .playlist, platform: .netease, collectionID: "42", title: "Old", trackCount: 500)
+    let existing = mine.importPlaylist(stale, tracks: Array(tracks.prefix(500)))
+    liked.like(stale)
+    var current = stale
+    current.trackCount = tracks.count
+    liked.saveSharedPlaylist(current)
+    let completed = mine.saveSharedPlaylist(current, tracks: tracks)
+    #expect(completed.id == existing.id)
+    #expect(completed.tracks == tracks)
+    liked.saveSharedPlaylist(current)
+    #expect(mine.saveSharedPlaylist(current, tracks: tracks).id == existing.id)
+    let reopenedMine = MusicPlaylists(defaults: defaults)
+    let reopenedLiked = Favorites(defaults: defaults)
+    #expect(reopenedMine.playlists.count == 1)
+    #expect(reopenedMine.playlists.first?.tracks == tracks)
+    #expect(reopenedMine.playlists.first?.source?.trackCount == 1693)
+    #expect(reopenedLiked.musicCollections == [current])
+    #expect(reopenedLiked.musicTracks.isEmpty)
+    reopenedMine.remove(tracks[0], from: existing.id)
+    reopenedMine.rename(existing.id, to: "My name")
+    let updated = reopenedMine.saveSharedPlaylist(current, tracks: tracks + [tracks[1]])
+    #expect(updated.name == "My name")
+    #expect(updated.tracks == Array(tracks.dropFirst()))
+}
