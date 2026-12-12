@@ -82,7 +82,16 @@ final class TVNavigationUITests: XCTestCase {
         app.launch()
         let locate = app.buttons["playlist.locate"]
         XCTAssertTrue(locate.waitForExistence(timeout: 60), "The locate button did not appear")
-        XCTAssertTrue(locate.isEnabled, "A song from this list is playing: the button should be on")
+        let state = app.staticTexts["qa.playlist.locate.state"]
+        XCTAssertTrue(state.waitForExistence(timeout: 10), "Missing locate fixture diagnostics")
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: locate)
+        let enabledResult = XCTWaiter.wait(for: [enabled], timeout: 10)
+        print("QA locate state: \(state.label); buttonEnabled=\(locate.isEnabled)")
+        XCTAssertTrue(state.label.contains("fixture=qa-imported; count=30; current=qa-song-25; match=24"), "Fixture did not reach the expected playlist and playback state: \(state.label)")
+        guard enabledResult == .completed else {
+            XCTFail("Locate is disabled; see the synthetic playlist/playback state above")
+            return
+        }
         // The playing row starts off screen: the lazy list has not rendered it.
         let target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "QA 曲目 25")).firstMatch
         XCTAssertFalse(target.exists && app.frame.intersects(target.frame), "The 25th row should not be visible yet")
@@ -108,6 +117,10 @@ final class TVNavigationUITests: XCTestCase {
         foreign.launch()
         let off = foreign.buttons["playlist.locate"]
         XCTAssertTrue(off.waitForExistence(timeout: 60), "The locate button did not appear")
+        let foreignState = foreign.staticTexts["qa.playlist.locate.state"]
+        XCTAssertTrue(foreignState.waitForExistence(timeout: 10))
+        print("QA locate foreign: \(foreignState.label); buttonEnabled=\(off.isEnabled)")
+        XCTAssertTrue(foreignState.label.contains("fixture=qa-imported; count=30; current=qa-foreign; match=none"))
         XCTAssertFalse(off.isEnabled, "A foreign song is playing: the button should be off")
         foreign.terminate()
     }
