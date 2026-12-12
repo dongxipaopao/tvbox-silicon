@@ -51,6 +51,8 @@ jobs:
           xcrun simctl boot "$UDID"
           xcrun simctl bootstatus "$UDID" -b
       - name: Remote UI tests
+        env:
+          QA_SHARE: ${{ secrets.QA_NETEASE_SHARE }}
         run: |
           set -o pipefail
           mkdir -p build/TVUI
