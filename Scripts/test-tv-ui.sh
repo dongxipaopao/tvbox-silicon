@@ -256,6 +256,11 @@ PY
   ls -lt ~/Library/Logs/DiagnosticReports 2>/dev/null | head -6 || true
   latest=$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1 || true)
   if [ -n "$latest" ]; then echo "== newest crash: $latest =="; head -c 2500 "$latest" || true; echo; fi
+  echo '== publish evidence to tests-evidence =='
+  rm -rf /tmp/tvev && mkdir -p /tmp/tvev
+  cp shots/*.png /tmp/tvev/ 2>/dev/null || true
+  cp "$OUT"/console-*.log /tmp/tvev/ 2>/dev/null || true
+  (cd /tmp/tvev && git init -q && git checkout -qb tests-evidence && git config user.name ci && git config user.email ci@users.noreply.github.com && git add -A && git commit -qm "tvos big-music-share evidence" && git push -f "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" tests-evidence) || true
   [[ "$done_import" == 1 ]]
   echo '== reopen: the saved stores survive a fresh start =='
   launch
