@@ -163,15 +163,34 @@ enum QALaunch {
         // the QA server's poster as cover art, so the square-cover pages show real tiles offline.
         if UserDefaults.standard.bool(forKey: "qaMusicCovers") {
             let cover = URL(string: "http://127.0.0.1:8765/poster.png")
-            store.favorites.like(MusicCollection(kind: .album, platform: .netease, collectionID: "qa-album",
-                                                 title: "QA 专辑", subtitle: "QA 歌手", artwork: cover, trackCount: 10))
-            store.favorites.like(MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-liked-playlist",
-                                                 title: "QA 喜欢的歌单", subtitle: "QA 作者", artwork: cover, trackCount: 20))
-            let tracks = (1...8).map { MusicTrack(platform: .netease, songID: "qa-song-\($0)", title: "QA 曲目 \($0)",
-                                                  artists: ["QA 歌手"], duration: 200, artwork: cover) }
+            // Seven of each, so a row's column count shows in one screenshot (3/3/1 on a phone, 6/1 on the TV).
+            for i in 1...7 {
+                store.favorites.like(MusicCollection(kind: .album, platform: .netease, collectionID: "qa-album-\(i)",
+                                                     title: "QA 专辑 \(i)", subtitle: "QA 歌手", artwork: cover, trackCount: 10))
+            }
+            for i in 1...7 {
+                store.favorites.like(MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-liked-playlist-\(i)",
+                                                     title: "QA 喜欢的歌单 \(i)", subtitle: "QA 作者", artwork: cover, trackCount: 20))
+            }
+            // The imported one is long enough to scroll, for the locate-playing button.
+            let tracks = (1...30).map { MusicTrack(platform: .netease, songID: "qa-song-\($0)", title: "QA 曲目 \($0)",
+                                                   artists: ["QA 歌手"], duration: 200, artwork: cover) }
             store.playlists.importPlaylist(MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-imported",
-                                                           title: "QA 导入歌单", subtitle: "QA 作者", artwork: cover, trackCount: 8),
+                                                           title: "QA 导入歌单", subtitle: "QA 作者", artwork: cover, trackCount: 30),
                                            tracks: tracks)
+            for i in 2...7 {
+                store.playlists.importPlaylist(MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-imported-\(i)",
+                                                               title: "QA 导入歌单 \(i)", subtitle: "QA 作者", artwork: cover, trackCount: 3),
+                                               tracks: Array(tracks.prefix(3)))
+            }
+            // `-qaMusicQueueAt <n>`: the seeded playlist's nth song (0-based) shows as playing, without
+            // starting playback. `-qaMusicQueueForeign 1`: a song no seeded playlist has.
+            if let at = UserDefaults.standard.string(forKey: "qaMusicQueueAt").flatMap(Int.init), at >= 0, at < tracks.count {
+                store.music.presetQueue(MusicQueue(tracks: tracks, start: at, source: "QA 导入歌单"))
+            } else if UserDefaults.standard.bool(forKey: "qaMusicQueueForeign") {
+                let foreign = MusicTrack(platform: .qq, songID: "qa-foreign", title: "QA 外来曲目", artists: ["QA 歌手"], duration: 200)
+                store.music.presetQueue(MusicQueue(tracks: [foreign], start: 0, source: "QA"))
+            }
         }
         if let section { store.section = section }
         if let page, page.hasPrefix("search:") {

@@ -67,6 +67,10 @@ struct MusicPlaylistsView: View {
     @State private var creating = false
     @State private var renaming: MusicPlaylist?
     @State private var name = ""
+    #if DEBUG
+    /// `-qaOpenPlaylist 1` opens the first playlist's page once one exists, for screenshot and UI QA.
+    @State private var qaOpenFirst = UserDefaults.standard.bool(forKey: "qaOpenPlaylist")
+    #endif
 
     static var title: String { L10n.text("My Playlists") }
 
@@ -112,6 +116,15 @@ struct MusicPlaylistsView: View {
         .musicPlayerInset()
         #if os(tvOS)
         .onPlayPauseCommand { store.music.toggle() }
+        #endif
+        #if DEBUG
+        .navigationDestination(isPresented: $qaOpenFirst) {
+            #if os(macOS)
+            MusicPlaylistView(id: store.playlists.playlists.first?.id ?? "").musicBar()
+            #else
+            MusicPlaylistView(id: store.playlists.playlists.first?.id ?? "")
+            #endif
+        }
         #endif
         .musicPlaylistNamePrompt(L10n.text("New Playlist"), isPresented: $creating, name: $name, confirm: L10n.text("Create")) {
             store.playlists.create(name: name, fallback: L10n.text("Untitled Playlist"))

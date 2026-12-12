@@ -36,6 +36,72 @@ final class TVNavigationUITests: XCTestCase {
         }
     }
 
+    /// Square covers column counts (user 12-12): seven seeded cards per page, so the frames prove
+    /// six a row on the TV (6+1) rather than one card proving only that it is square.
+    func testMusicSquareCoverColumnsQA() throws {
+        let scenes: [(String, String, [String])] = [
+            ("liked-albums", "QA 专辑 ", ["-qaMusicLiked", "albums"]),
+            ("liked-playlists", "QA 喜欢的歌单 ", ["-qaMusicLiked", "playlists"]),
+            ("my-playlists", "QA 导入歌单", ["-qaMyPlaylists", "1"]),
+        ]
+        for (name, prefix, extra) in scenes {
+            let app = XCUIApplication()
+            app.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaIsolatedData", "1",
+                                   "-qaSubscription", "http://127.0.0.1:8776/config.json",
+                                   "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"] + extra
+            app.launch()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not come up for \(name)")
+            let cards = (1...7).compactMap { i in
+                app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix + String(i))).firstMatch
+            }.filter { $0.waitForExistence(timeout: 20) }
+            XCTAssertEqual(cards.count, 7, "\(name): expected 7 cards, saw \(cards.count)")
+            // Group the cards' frames by their top edge: [6, 1] says six a row, one wrapped.
+            var rows: [Int: Int] = [:]
+            for card in cards { rows[Int(card.frame.minY.rounded()), default: 0] += 1 }
+            XCTAssertEqual(rows.values.sorted(by: >), [6, 1], "\(name): rows were \(rows.values.sorted(by: >))")
+            app.terminate()
+        }
+    }
+
+    /// The imported playlist's locate-playing button (user 12-12, 15:41): the remote scrolls the
+    /// list to the playing song and focus lands on its row; a song from elsewhere leaves it off.
+    func testMusicPlaylistLocateQA() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaMyPlaylists", "1", "-qaOpenPlaylist", "1",
+                               "-qaMusicQueueAt", "24", "-qaIsolatedData", "1",
+                               "-qaSubscription", "http://127.0.0.1:8776/config.json",
+                               "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let locate = app.buttons["playlist.locate"]
+        XCTAssertTrue(locate.waitForExistence(timeout: 60), "The locate button did not appear")
+        XCTAssertTrue(locate.isEnabled, "A song from this list is playing: the button should be on")
+        // The playing row starts off screen: the lazy list has not rendered it.
+        let target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "QA 曲目 25")).firstMatch
+        XCTAssertFalse(target.exists, "The 25th row should not be on screen yet")
+        // Focus the button with the remote, as a person would.
+        let remote = XCUIRemote.shared
+        for _ in 0..<8 where !locate.hasFocus { remote.press(.right); sleep(1) }
+        if !locate.hasFocus { for _ in 0..<6 where !locate.hasFocus { remote.press(.down); sleep(1) } }
+        XCTAssertTrue(locate.hasFocus, "The locate button did not take focus")
+        remote.press(.select)
+        // The list scrolls there and the row renders, then focus follows onto it.
+        XCTAssertTrue(target.waitForExistence(timeout: 15), "The list did not scroll to the playing row")
+        XCTAssertTrue(target.waitForExistence(timeout: 1) && target.hasFocus, "Focus did not land on the playing row")
+        app.terminate()
+
+        // A song from somewhere else: the button stays greyed out.
+        let foreign = XCUIApplication()
+        foreign.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaMyPlaylists", "1", "-qaOpenPlaylist", "1",
+                                   "-qaMusicQueueForeign", "1", "-qaIsolatedData", "1",
+                                   "-qaSubscription", "http://127.0.0.1:8776/config.json",
+                                   "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        foreign.launch()
+        let off = foreign.buttons["playlist.locate"]
+        XCTAssertTrue(off.waitForExistence(timeout: 60), "The locate button did not appear")
+        XCTAssertFalse(off.isEnabled, "A foreign song is playing: the button should be off")
+        foreign.terminate()
+    }
+
     /// Back on a video page whose details are still loading returns to the source. With nothing
     /// focusable on the page, tvOS used to hand the press to the system, which left the app.
     func testBackWhileDetailsLoadReturnsToTheSource() throws {
