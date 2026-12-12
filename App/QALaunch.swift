@@ -362,13 +362,7 @@ enum QALaunch {
     /// The pushed page to show as the section's root, so detail screens can be captured without taps.
     @MainActor @ViewBuilder static func page(for section: AppSection, store: Store) -> some View {
         // Pages that need no subscription, so an App Store build (`-qaAppStore 1`) can show them before one is added.
-        if section == self.section, page == "backup-ui", UserDefaults.standard.bool(forKey: "qaIsolatedData") {
-            #if os(tvOS)
-            TVBackupPage()
-            #else
-            EmptyView()
-            #endif
-        } else if section == self.section, store.subscription == nil, page == "cloud-accounts" {
+        if section == self.section, store.subscription == nil, page == "cloud-accounts" {
             CloudDriveView()
         } else if section == self.section, store.subscription == nil, let page, page.hasPrefix("cloud-login:"),
                   let drive = CloudDriveQRLogin.Drive(rawValue: String(page.dropFirst("cloud-login:".count))) {
