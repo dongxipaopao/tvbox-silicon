@@ -284,9 +284,7 @@ struct MusicView: View {
                     query = text
                     print("QA-SHARE launch fixture direct=\(UserDefaults.standard.bool(forKey: "qaMusicShareDirect"))")
                     if UserDefaults.standard.bool(forKey: "qaMusicShareDirect") {
-                        try? await Task.sleep(for: .seconds(3))
-                        guard !Task.isCancelled else { print("QA-SHARE launch task cancelled"); return }
-                        print("QA-SHARE launch task alive, opening link")
+                        print("QA-SHARE opening link immediately")
                         _ = openLinkedPlaylist(text)
                     }
                     return
