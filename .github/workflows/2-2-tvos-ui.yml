@@ -52,7 +52,7 @@ jobs:
           xcrun simctl bootstatus "$UDID" -b
       - name: Remote UI tests
         env:
-          QA_SHARE: ${{ secrets.QA_NETEASE_SHARE }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -o pipefail
           mkdir -p build/TVUI
