@@ -1,0 +1,362 @@
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index be014b9..c9c5c19 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -121,7 +121,7 @@ struct MusicView: View {
+                 // Now Playing, Music Settings and the magnifier sit in the fixed top row (`tvSearchEntry` below), level with
+                 // the sidebar's "Music" label, so nothing here but the search results' own button.
+                 if !typed.isEmpty, typed != search.query, resolvingLink == nil {
+-                    SearchQueryButton(query: typed) { if !openLinkedPlaylist(typed) { search.search(typed, immediately: true) } }
++                    SearchQueryButton(query: typed) { if !openLinkedPlaylist(typed, retry: true) { search.search(typed, immediately: true) } }
+                         #if DEBUG
+                         .accessibilityIdentifier("music.search.submit")
+                         #endif
+@@ -156,7 +156,7 @@ struct MusicView: View {
+         // 9 points above the pill's (the user's R33 photo, T458).
+         .tvSearchEntry(text: $query, prompt: L10n.text("Song, artist, album or playlist"), leading: musicTopLeading, trailing: musicTopTrailing,
+                        lift: musicTopLift, external: searchExternal, top: 59, gate: tvGate) {
+-            guard !openLinkedPlaylist(query) else { return }
++            guard !openLinkedPlaylist(query, retry: true) else { return }
+             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
+         }
+@@ -177,7 +177,7 @@ struct MusicView: View {
+             #endif
+         }
+         .onSubmit(of: .search) {
+-            guard !openLinkedPlaylist(query) else { return }
++            guard !openLinkedPlaylist(query, retry: true) else { return }
+             autoPlayQuery = search.kind == .songs || search.kind == .top ? query.trimmingCharacters(in: .whitespacesAndNewlines) : nil
+             search.search(query, kind: Self.searchKind, immediately: true); playDirectHitIfReady()
+         }
+@@ -322,10 +322,11 @@ struct MusicView: View {
+ 
+     /// A supported playlist share is saved from the search field, without a preview step.
+     /// Other text uses ordinary search; pasting a handwritten list does not import it.
+-    private func openLinkedPlaylist(_ text: String) -> Bool {
++    private func openLinkedPlaylist(_ text: String, retry: Bool = false) -> Bool {
+         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+         guard MusicSharedLink.mentionsNetEasePlaylist(typed) else { return false }
+-        if resolvingLink == typed || failedLink == typed { return true }
++        if resolvingLink == typed || (!retry && failedLink == typed) { return true }
++        failedLink = nil
+         linkTask?.cancel()
+         resolvingLink = typed
+         linkMessage = nil
+@@ -335,27 +336,28 @@ struct MusicView: View {
+             defer {
+                 if !Task.isCancelled, resolvingLink == typed { resolvingLink = nil; linkTask = nil }
+             }
+-            let collection: MusicCollection?
+-            #if DEBUG
+-            if UserDefaults.standard.bool(forKey: "qaMusicShareFixture") {
+-                collection = MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-share", title: "QA Shared Playlist")
+-            } else {
+-                collection = await MusicSharedLink.neteasePlaylist(in: typed)
+-            }
+-            #else
+-            collection = await MusicSharedLink.neteasePlaylist(in: typed)
+-            #endif
+-            guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
+-            if let collection {
+-                store.favorites.like(collection)
+-                store.playlists.importPlaylist(collection)
++            do {
++                let imported: (collection: MusicCollection, tracks: [MusicTrack])
++                #if DEBUG
++                if UserDefaults.standard.bool(forKey: "qaMusicShareFixture") {
++                    imported = (MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-share", title: "QA Shared Playlist"), [])
++                } else {
++                    imported = try await MusicSharedLink.neteasePlaylistWithTracks(in: typed)
++                }
++                #else
++                imported = try await MusicSharedLink.neteasePlaylistWithTracks(in: typed)
++                #endif
++                guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
++                store.favorites.saveSharedPlaylist(imported.collection)
++                store.playlists.saveSharedPlaylist(imported.collection, tracks: imported.tracks)
+                 resolvingLink = nil; linkTask = nil
+                 query = ""
+                 searching = false
+                 showsLikedPlaylists = true
+-            } else {
++            } catch {
++                guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
+                 failedLink = typed
+-                linkMessage = L10n.text("This link is no longer valid")
++                linkMessage = error.localizedDescription
+             }
+         }
+         return true
+diff --git a/Sources/TVCore/Favorites.swift b/Sources/TVCore/Favorites.swift
+index ff82973..2fa3168 100644
+--- a/Sources/TVCore/Favorites.swift
++++ b/Sources/TVCore/Favorites.swift
+@@ -301,6 +301,15 @@ struct FavoriteDocument: Codable {
+         saveMusicCollections()
+     }
+ 
++    /// Refresh share metadata without moving or duplicating an existing collection.
++    public func saveSharedPlaylist(_ collection: MusicCollection) {
++        if let index = musicCollections.firstIndex(where: { $0.id == collection.id }) {
++            guard musicCollections[index] != collection else { return }
++            musicCollections[index] = collection
++            saveMusicCollections()
++        } else { like(collection) }
++    }
++
+     /// Likes an album or playlist, to the top, or unlikes it.
+     public func toggle(_ collection: MusicCollection) {
+         guard let index = musicCollections.firstIndex(where: { $0.id == collection.id }) else { like(collection); return }
+diff --git a/Sources/TVCore/MusicCollections.swift b/Sources/TVCore/MusicCollections.swift
+index 547a06b..50e15c8 100644
+--- a/Sources/TVCore/MusicCollections.swift
++++ b/Sources/TVCore/MusicCollections.swift
+@@ -51,12 +51,12 @@ public struct MusicCollection: Identifiable, Hashable, Codable, Sendable {
+ public protocol MusicCollectionSource: Sendable {
+     var platform: MusicPlatform { get }
+     func searchCollections(_ query: String, kind: MusicCollection.Kind, page: Int) async throws -> [MusicCollection]
+-    /// The tracks in order, at most `MusicCollections.trackLimit`.
++    /// The tracks in catalog order. Some providers cap how much of their list is available.
+     func tracks(of collection: MusicCollection) async throws -> [MusicTrack]
+ }
+ 
+ public enum MusicCollections {
+-    /// A playlist can hold thousands of songs; a queue this long is plenty to play through.
++    /// Default for sources that fetch a bounded preview. NetEase shared playlists use their full catalog order.
+     public static let trackLimit = 500
+ 
+     /// Best first: the title the query names, then the artist or creator who is the whole query (by name, or by pinyin
+diff --git a/Sources/TVCore/MusicNeteaseCollections.swift b/Sources/TVCore/MusicNeteaseCollections.swift
+index 0abefd7..7cb883a 100644
+--- a/Sources/TVCore/MusicNeteaseCollections.swift
++++ b/Sources/TVCore/MusicNeteaseCollections.swift
+@@ -16,19 +16,42 @@ extension NeteaseMusicCatalog: MusicCollectionSource {
+             let json = try await neteaseJSON(URL(string: "https://music.163.com/api/v1/album/\(collection.collectionID)")!)
+             return (json["songs"]?.array ?? json[path: "album", "songs"]?.array ?? []).compactMap(Self.track)
+         case .playlist:
+-            let json = try await neteaseJSON(MusicHTTP.url("https://music.163.com/api/v6/playlist/detail", [("id", collection.collectionID), ("n", "1000")]))
+-            var tracks = (json[path: "playlist", "tracks"]?.array ?? []).compactMap(Self.track)
+-            // Long playlists list only their first tracks in full, the rest by ID.
+-            let listed = Set(tracks.compactMap { $0.ids[.netease] })
+-            let missing = (json[path: "playlist", "trackIds"]?.array ?? []).compactMap { $0["id"]?.string }.filter { !listed.contains($0) }
+-            let wanted = Array(missing.prefix(max(0, MusicCollections.trackLimit - tracks.count)))
+-            for start in stride(from: 0, to: wanted.count, by: 200) {
+-                let ids = wanted[start..<min(wanted.count, start + 200)]
+-                let url = MusicHTTP.url("https://music.163.com/api/song/detail/", [("ids", "[" + ids.joined(separator: ",") + "]")])
+-                tracks += (try await neteaseJSON(url)["songs"]?.array ?? []).compactMap(Self.track)
++            return try await fullPlaylist(id: collection.collectionID).tracks
++        }
++    }
++
++    /// The playlist endpoint lists the complete public order as IDs, but expands only some songs.
++    /// Hydrate the remaining metadata in bounded serial batches, never a preview-sized prefix.
++    func fullPlaylist(id: String) async throws -> (collection: MusicCollection, tracks: [MusicTrack]) {
++        let json = try await neteaseJSON(MusicHTTP.url("https://music.163.com/api/v6/playlist/detail", [("id", id), ("n", "1")]))
++        guard let payload = json["playlist"], let collection = Self.playlist(payload) else {
++            throw MusicProviderError.invalidResponse("NetEase playlist missing")
++        }
++        let initial = (payload["tracks"]?.array ?? []).compactMap(Self.track)
++        let explicitIDs = payload["trackIds"]?.array?.compactMap { $0["id"]?.string }
++        let rawIDs = explicitIDs ?? initial.compactMap { $0.ids[.netease] }
++        if let reported = payload["trackCount"]?.int, rawIDs.count != reported {
++            throw MusicProviderError.invalidResponse("NetEase playlist ID list incomplete")
++        }
++        var seen = Set<String>()
++        let order = rawIDs.filter { !$0.isEmpty && seen.insert($0).inserted }
++        var byID: [String: MusicTrack] = [:]
++        for track in initial { if let id = track.ids[.netease] { byID[id] = track } }
++        let missing = order.filter { byID[$0] == nil }
++        for start in stride(from: 0, to: missing.count, by: 200) {
++            try Task.checkCancellation()
++            let ids = missing[start..<min(missing.count, start + 200)]
++            let url = MusicHTTP.url("https://music.163.com/api/song/detail/", [("ids", "[" + ids.joined(separator: ",") + "]")])
++            let details = try await neteaseJSON(url)
++            for track in (details["songs"]?.array ?? []).compactMap(Self.track) {
++                if let id = track.ids[.netease] { byID[id] = track }
+             }
+-            return Array(tracks.prefix(MusicCollections.trackLimit))
+         }
++        let tracks = order.compactMap { byID[$0] }
++        guard tracks.count == order.count else {
++            throw MusicProviderError.invalidResponse("NetEase omitted some playlist tracks")
++        }
++        return (collection, tracks)
+     }
+ 
+     func neteaseJSON(_ url: URL) async throws -> JSONValue {
+diff --git a/Sources/TVCore/MusicPlaylists.swift b/Sources/TVCore/MusicPlaylists.swift
+index db0006a..f98ab10 100644
+--- a/Sources/TVCore/MusicPlaylists.swift
++++ b/Sources/TVCore/MusicPlaylists.swift
+@@ -49,8 +49,8 @@ public struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
+     /// A new playlist at the top. A blank name becomes `fallback`, numbered when that name is taken.
+     @discardableResult public func create(name: String, fallback: String, tracks: [MusicTrack] = []) -> MusicPlaylist {
+         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+-        var unique: [MusicTrack] = []
+-        for track in tracks where !unique.contains(where: { $0.id == track.id }) { unique.append(track) }
++        var ids = Set<String>()
++        let unique = tracks.filter { ids.insert($0.id).inserted }
+         let playlist = MusicPlaylist(name: typed.isEmpty ? unused(fallback) : typed, tracks: unique)
+         playlists.insert(playlist, at: 0)
+         save()
+@@ -89,6 +89,18 @@ public struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
+         return playlists[index]
+     }
+ 
++    /// Re-importing a share fills missing songs in the existing copy instead of duplicating it.
++    /// Keep the user's name, order, local additions and deliberate removals.
++    @discardableResult public func saveSharedPlaylist(_ collection: MusicCollection, tracks: [MusicTrack]) -> MusicPlaylist {
++        let playlist = importPlaylist(collection, tracks: tracks)
++        guard let index = playlists.firstIndex(where: { $0.id == playlist.id }) else { return playlist }
++        let changedSource = playlists[index].source != collection
++        playlists[index].source = collection
++        let added = mergeSourceTracks(tracks, at: index)
++        if changedSource || added > 0 { save() }
++        return playlists[index]
++    }
++
+     /// One step toward the top (newer) end of the list.
+     public func moveUp(_ id: String) {
+         guard let index = playlists.firstIndex(where: { $0.id == id }), index > 0 else { return }
+@@ -109,11 +121,15 @@ public struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
+         guard let index = playlists.firstIndex(where: { $0.id == id }), let source = playlists[index].source else { return 0 }
+         let remote = try await fetch(source)
+         guard let fresh = playlists.firstIndex(where: { $0.id == id }) else { return 0 }
+-        let held = Set(playlists[fresh].tracks.map(\.id) + playlists[fresh].removedFromSource)
+-        let new = remote.filter { !held.contains($0.id) }
+-        guard !new.isEmpty else { return 0 }
+-        playlists[fresh].tracks += new
+-        save()
++        let added = mergeSourceTracks(remote, at: fresh)
++        if added > 0 { save() }
++        return added
++    }
++
++    private func mergeSourceTracks(_ remote: [MusicTrack], at index: Int) -> Int {
++        var held = Set(playlists[index].tracks.map(\.id) + playlists[index].removedFromSource)
++        let new = remote.filter { held.insert($0.id).inserted }
++        playlists[index].tracks += new
+         return new.count
+     }
+ 
+diff --git a/Sources/TVCore/MusicSharedLink.swift b/Sources/TVCore/MusicSharedLink.swift
+index 8641c54..463108c 100644
+--- a/Sources/TVCore/MusicSharedLink.swift
++++ b/Sources/TVCore/MusicSharedLink.swift
+@@ -12,18 +12,23 @@ public enum MusicSharedLink {
+     /// The playlist the text's link points to, following a 163cn.tv short link first. Nil when
+     /// it is not a playlist or the link could not be read.
+     public static func neteasePlaylist(in text: String) async -> MusicCollection? {
+-        guard let url = playlistURL(in: text) else { return nil }
+-        let id: String
+-        if let direct = playlistID(url) {
+-            id = direct
+-        } else if isShortLink(url), let target = await follow(url), let found = playlistID(target) {
+-            id = found
+-        } else {
+-            return nil
+-        }
++        guard let id = await resolvePlaylistID(in: text) else { return nil }
+         return await details(id: id)
+     }
+ 
++    /// Resolve and hydrate before saving: an incomplete public response is a failure, not a partial import.
++    public static func neteasePlaylistWithTracks(in text: String) async throws -> (collection: MusicCollection, tracks: [MusicTrack]) {
++        guard let id = await resolvePlaylistID(in: text) else { throw MusicProviderError.noMatch }
++        return try await NeteaseMusicCatalog().fullPlaylist(id: id)
++    }
++
++    private static func resolvePlaylistID(in text: String) async -> String? {
++        guard let url = playlistURL(in: text) else { return nil }
++        if let direct = playlistID(url) { return direct }
++        if isShortLink(url), let target = await follow(url) { return playlistID(target) }
++        return nil
++    }
++
+     private static func urls(in text: String) -> [URL] {
+         let source = text as NSString
+         let regex = try! NSRegularExpression(pattern: #"https?://[^\s，。；、（）()"'<>]+"#)
+diff --git a/Tests/TVCoreTests/MusicPlaylistsTests.swift b/Tests/TVCoreTests/MusicPlaylistsTests.swift
+index dfdb26d..c1cd950 100644
+--- a/Tests/TVCoreTests/MusicPlaylistsTests.swift
++++ b/Tests/TVCoreTests/MusicPlaylistsTests.swift
+@@ -137,3 +137,35 @@ private func song(_ title: String, _ id: String) -> MusicTrack {
+     // A playlist without a source never fetches.
+     #expect(try await playlists.refresh("legacy-1") { _ in throw MusicProviderError.noMatch } == 0)
+ }
++
++@MainActor @Test func largeSharedPlaylistCompletesTheExistingCopyAndReopensWithoutDuplicates() throws {
++    let suite = "netEase-large-share-" + UUID().uuidString
++    let defaults = try #require(UserDefaults(suiteName: suite))
++    defer { defaults.removePersistentDomain(forName: suite) }
++    let mine = MusicPlaylists(defaults: defaults)
++    let liked = Favorites(defaults: defaults)
++    let tracks = (1...1693).map { MusicTrack(platform: .netease, songID: String($0), title: "Track \($0)", artists: []) }
++    let stale = MusicCollection(kind: .playlist, platform: .netease, collectionID: "42", title: "Old", trackCount: 500)
++    let existing = mine.importPlaylist(stale, tracks: Array(tracks.prefix(500)))
++    liked.like(stale)
++    var current = stale
++    current.trackCount = tracks.count
++    liked.saveSharedPlaylist(current)
++    let completed = mine.saveSharedPlaylist(current, tracks: tracks)
++    #expect(completed.id == existing.id)
++    #expect(completed.tracks == tracks)
++    liked.saveSharedPlaylist(current)
++    #expect(mine.saveSharedPlaylist(current, tracks: tracks).id == existing.id)
++    let reopenedMine = MusicPlaylists(defaults: defaults)
++    let reopenedLiked = Favorites(defaults: defaults)
++    #expect(reopenedMine.playlists.count == 1)
++    #expect(reopenedMine.playlists.first?.tracks == tracks)
++    #expect(reopenedMine.playlists.first?.source?.trackCount == 1693)
++    #expect(reopenedLiked.musicCollections == [current])
++    #expect(reopenedLiked.musicTracks.isEmpty)
++    reopenedMine.remove(tracks[0], from: existing.id)
++    reopenedMine.rename(existing.id, to: "My name")
++    let updated = reopenedMine.saveSharedPlaylist(current, tracks: tracks + [tracks[1]])
++    #expect(updated.name == "My name")
++    #expect(updated.tracks == Array(tracks.dropFirst()))
++}
+diff --git a/Tests/TVCoreTests/MusicTests.swift b/Tests/TVCoreTests/MusicTests.swift
+index 09799e1..393eb1f 100644
+--- a/Tests/TVCoreTests/MusicTests.swift
++++ b/Tests/TVCoreTests/MusicTests.swift
+@@ -940,3 +940,38 @@ private struct FakeCatalog: MusicCatalogSource {
+     #expect(selection.stream.upstream == "lx:full")
+     #expect(Date().timeIntervalSince(start) < 2)
+ }
++
++@Test func neteasePlaylistHydrates1693InCatalogOrderWithoutTruncating() async throws {
++    let ids = Array(1...1693)
++    let transport = FakeTransport { request in
++        let url = try #require(request.url)
++        #expect(url.host == "music.163.com")
++        func record(_ id: Int) -> [String: Any] { ["id": id, "name": "Track \(id)"] }
++        let payload: [String: Any]
++        if url.path.contains("playlist/detail") {
++            payload = ["code": 200, "playlist": ["id": 42, "name": "Long list", "trackCount": ids.count,
++                       "trackIds": ids.map { ["id": $0] }, "tracks": [record(20), record(1)]]]
++        } else {
++            let query = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "ids" }?.value)
++            let batch = try JSONDecoder().decode([Int].self, from: Data(query.utf8))
++            #expect(batch.count <= 200)
++            payload = ["code": 200, "songs": batch.reversed().map(record)]
++        }
++        return MusicHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: payload))
++    }
++    let result = try await NeteaseMusicCatalog(transport: transport).fullPlaylist(id: "42")
++    #expect(result.collection.trackCount == 1693)
++    #expect(result.tracks.compactMap { $0.ids[.netease] } == ids.map { String($0) })
++    #expect(transport.requests.count == 10)
++}
++
++@Test func neteasePlaylistRejectsAProviderTruncatedIDListWithoutGuessing() async throws {
++    let transport = FakeTransport { _ in
++        let json = #"{"code":200,"playlist":{"id":42,"name":"Missing","trackCount":1693,"trackIds":[{"id":1}],"tracks":[{"id":1,"name":"Track"}]}}"#
++        return MusicHTTPResponse(status: 200, body: Data(json.utf8))
++    }
++    await #expect(throws: MusicProviderError.invalidResponse("NetEase playlist ID list incomplete")) {
++        try await NeteaseMusicCatalog(transport: transport).fullPlaylist(id: "42")
++    }
++    #expect(transport.requests.count == 1)
++}
