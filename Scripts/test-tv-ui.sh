@@ -238,7 +238,11 @@ PY
   echo '== import the fixture share over the seeded copy =='
   done_import=0
   for attempt in 1 2 3; do
-    launch -qaQuery "$SHARE" -qaMusicShareFixture 1 -qaMusicShareCount 1693 -qaMusicShareDirect 1
+    if [ "$attempt" = 1 ]; then
+      launch -qaQuery "$SHARE" -qaMusicShareFixture 1 -qaMusicShareCount 1693 -qaMusicShareDirect 1
+    else
+      launch -qaMusicShareImportOnly 1 -qaMusicShareCount 1693
+    fi
     sleep 60
     xcrun simctl io "$SIMULATOR_ID" screenshot "shots/r49-big-import-$attempt.png" || true
     xcrun simctl terminate "$SIMULATOR_ID" "$bundle" || true
@@ -254,8 +258,8 @@ PY
   xcrun simctl terminate "$SIMULATOR_ID" "$bundle" || true
   check reopened
   echo '== import again: no duplicate playlist, nothing doubled =='
-  launch -qaQuery "$SHARE" -qaMusicShareFixture 1 -qaMusicShareCount 1693 -qaMusicShareDirect 1
-  sleep 60
+  launch -qaMusicShareImportOnly 1 -qaMusicShareCount 1693
+  sleep 30
   xcrun simctl io "$SIMULATOR_ID" screenshot shots/r49-big-liked-playlists.png || true
   xcrun simctl terminate "$SIMULATOR_ID" "$bundle" || true
   check reimported

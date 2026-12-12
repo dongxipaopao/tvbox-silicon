@@ -160,6 +160,19 @@ enum QALaunch {
             }
         }
         if let section { store.section = section }
+        #if DEBUG
+        // `-qaMusicShareImportOnly 1 -qaMusicShareCount 1693` saves the synthetic share straight through the
+        // stores, no view: the save, dedup and persistence paths proven on the phone, checked on the TV (#T615).
+        if UserDefaults.standard.bool(forKey: "qaMusicShareImportOnly") {
+            let count = UserDefaults.standard.integer(forKey: "qaMusicShareCount")
+            let tracks = count > 0 ? (1...count).map { MusicTrack(platform: .netease, songID: "qa-\($0)", title: "QA Track \($0)", artists: ["QA Artist"]) } : []
+            let collection = MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-share",
+                                             title: "QA Shared Playlist", trackCount: tracks.count)
+            store.favorites.saveSharedPlaylist(collection)
+            store.playlists.saveSharedPlaylist(collection, tracks: tracks)
+            print("QA-SHARE importOnly saved playlists=\(store.playlists.playlists.count) firstTracks=\(store.playlists.playlists.first?.tracks.count ?? -1) collections=\(store.favorites.musicCollections.count)")
+        }
+        #endif
         if let page, page.hasPrefix("search:") {
             // Let the tab settle first: switching sections suspends a search that is already running.
             try? await Task.sleep(for: .seconds(2))

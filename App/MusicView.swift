@@ -286,6 +286,7 @@ struct MusicView: View {
                     if UserDefaults.standard.bool(forKey: "qaMusicShareDirect") {
                         print("QA-SHARE opening link immediately")
                         _ = openLinkedPlaylist(text)
+                        Task.detached { print("QA-SHARE detached tick") }
                     }
                     return
                 }
@@ -336,6 +337,9 @@ struct MusicView: View {
         autoPlayQuery = nil
         store.musicSearch.clear()
         linkTask = Task { @MainActor in
+            #if DEBUG
+            print("QA-SHARE linkTask started")
+            #endif
             defer {
                 if !Task.isCancelled, resolvingLink == typed { resolvingLink = nil; linkTask = nil }
             }
