@@ -229,7 +229,12 @@ struct MusicView: View {
         .onPlayPauseCommand { store.music.toggle() }
         #endif
         // The shelves load the first time the page shows with nothing searched, not at launch.
-        .task(id: search.query.isEmpty) { if search.query.isEmpty { await store.musicBrowse.load() } }
+        .task(id: search.query.isEmpty) {
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "qaMusicNoBrowse") { return }
+            #endif
+            if search.query.isEmpty { await store.musicBrowse.load() }
+        }
         .tabTitle(L10n.text("Music"))
         #if !os(tvOS)
         .toolbar {
@@ -287,6 +292,11 @@ struct MusicView: View {
                         print("QA-SHARE opening link immediately")
                         _ = openLinkedPlaylist(text)
                         Task.detached { print("QA-SHARE detached tick") }
+                        Task.detached {
+                            try? await Task.sleep(for: .seconds(5))
+                            print("QA-SHARE detached 5s, hopping to main")
+                            await MainActor.run { print("QA-SHARE main responsive") }
+                        }
                     }
                     return
                 }

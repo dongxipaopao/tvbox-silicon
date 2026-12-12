@@ -239,7 +239,7 @@ PY
   done_import=0
   for attempt in 1 2 3; do
     if [ "$attempt" = 1 ]; then
-      launch -qaQuery "$SHARE" -qaMusicShareFixture 1 -qaMusicShareCount 1693 -qaMusicShareDirect 1
+      launch -qaQuery "$SHARE" -qaMusicShareFixture 1 -qaMusicShareCount 1693 -qaMusicShareDirect 1 -qaMusicNoBrowse 1
     else
       launch -qaMusicShareImportOnly 1 -qaMusicShareCount 1693
     fi
