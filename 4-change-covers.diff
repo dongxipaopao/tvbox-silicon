@@ -1,0 +1,182 @@
+diff --git a/App/MusicMacBrowse.swift b/App/MusicMacBrowse.swift
+index 07c5601..5c96d5d 100644
+--- a/App/MusicMacBrowse.swift
++++ b/App/MusicMacBrowse.swift
+@@ -794,3 +794,41 @@ private struct MusicImmersiveGrid<Tile: View>: View {
+         })
+     }
+ }
++
++/// A fixed number of square covers a row, sharing the page width evenly: six on the TV and three on a
++/// phone (user 12-12), each cover stretching to its column so no gap is left on the right. On the Mac
++/// as many columns as 180-point covers allow. Liked albums, liked playlists and My Playlists use it.
++struct MusicSquareCoverGrid<Item: Identifiable, Tile: View>: View {
++    let items: [Item]
++    @ViewBuilder let tile: (Item, CGFloat) -> Tile
++    @State private var width: CGFloat = 0
++
++    #if os(tvOS)
++    private let spacing: CGFloat = 40, rowSpacing: CGFloat = 40
++    #else
++    private let spacing: CGFloat = 16, rowSpacing: CGFloat = 20
++    #endif
++    private var columns: Int {
++        #if os(tvOS)
++        6
++        #elseif os(macOS)
++        max(1, Int((width + spacing) / (180 + spacing)))
++        #else
++        3
++        #endif
++    }
++    private var side: CGFloat { max(40, floor((width - spacing * CGFloat(columns - 1)) / CGFloat(columns))) }
++
++    var body: some View {
++        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: columns),
++                  alignment: .center, spacing: rowSpacing) {
++            ForEach(items) { tile($0, side) }
++        }
++        .frame(maxWidth: .infinity)
++        .background(GeometryReader { proxy in
++            Color.clear
++                .onAppear { width = proxy.size.width }
++                .onChange(of: proxy.size.width) { _, new in width = new }
++        })
++    }
++}
+diff --git a/App/MusicPlaylistViews.swift b/App/MusicPlaylistViews.swift
+index c4cc87f..c4c0a50 100644
+--- a/App/MusicPlaylistViews.swift
++++ b/App/MusicPlaylistViews.swift
+@@ -90,37 +90,16 @@ struct MusicPlaylistsView: View {
+                     EmptyResults(symbol: "music.note.list", title: L10n.text("No Playlists"),
+                                  message: L10n.text("Make a playlist here, or from a song's menu with Add to Playlist."))
+                 }
+-                ForEach(playlists) { playlist in
+-                    RouteLink { MusicPlaylistView(id: playlist.id) } label: {
+-                        HStack(spacing: MusicLayout.gap) {
+-                            MusicArtwork(url: playlist.tracks.first?.artwork, size: MusicLayout.art, symbol: "music.note.list")
+-                            VStack(alignment: .leading, spacing: 3) {
+-                                Text(playlist.name).font(.headline).lineLimit(1).foregroundStyle(.primary)
+-                                Text(L10n.text("%lld songs", playlist.tracks.count)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+-                            }
+-                            Spacer(minLength: 8)
+-                            Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
+-                        }
+-                        .padding(.vertical, 6)
+-                        .contentShape(Rectangle())
+-                    }
+-                    .glassRow()
+-                    // On Apple TV, a long press.
+-                    .contextMenu {
+-                        Button { store.music.play(MusicQueue(tracks: playlist.tracks, start: 0, source: playlist.name)) } label: {
+-                            Label(L10n.text("Play"), systemImage: "play.fill")
+-                        }
+-                        .disabled(playlist.tracks.isEmpty)
+-                        Button { name = playlist.name; renaming = playlist } label: { Label(L10n.text("Rename"), systemImage: "pencil") }
+-                        Divider()
+-                        Button { store.playlists.moveUp(playlist.id) } label: { Label(L10n.text("Move Up"), systemImage: "arrow.up") }
+-                            .disabled(playlist.id == playlists.first?.id)
+-                        Button { store.playlists.moveDown(playlist.id) } label: { Label(L10n.text("Move Down"), systemImage: "arrow.down") }
+-                            .disabled(playlist.id == playlists.last?.id)
+-                        Divider()
+-                        Button(role: .destructive) { store.playlists.delete(playlist.id) } label: { Label(L10n.text("Delete Playlist"), systemImage: "trash") }
+-                    }
++                // The Music home's square covers (user 12-12): six a row on the TV, three on a phone.
++                MusicSquareCoverGrid(items: playlists) { playlist, side in
++                    MusicPlaylistTile(playlist: playlist, side: side,
++                                      canMoveUp: playlist.id != playlists.first?.id,
++                                      canMoveDown: playlist.id != playlists.last?.id,
++                                      rename: { name = playlist.name; renaming = playlist })
+                 }
++                #if os(tvOS)
++                .tvFocusSection()
++                #endif
+             }
+             .glassRowInsets()
+             .pageContainer()
+@@ -144,6 +123,65 @@ struct MusicPlaylistsView: View {
+     }
+ }
+ 
++/// One of the listener's playlists as a square cover, as on the Music home (user 12-12). The menu keeps
++/// the row's operations: Play, Rename, Move Up and Down, Delete.
++private struct MusicPlaylistTile: View {
++    @Environment(Store.self) private var store
++    let playlist: MusicPlaylist
++    let side: CGFloat
++    let canMoveUp: Bool
++    let canMoveDown: Bool
++    /// Renaming is the page's alert: this hands it the playlist and its current name.
++    let rename: () -> Void
++
++    var body: some View {
++        #if os(tvOS)
++        RouteLink { MusicPlaylistView(id: playlist.id) } label: {
++            WatchNowTVCover(title: playlist.name, detail: L10n.text("%lld songs", playlist.tracks.count),
++                            poster: playlist.tracks.first?.artwork, square: true, side: side, symbol: "music.note.list")
++        }
++        .cardButton()
++        .contextMenu { menu }
++        #else
++        RouteLink { MusicPlaylistView(id: playlist.id) } label: {
++            VStack(alignment: .leading, spacing: 7) {
++                MusicArtwork(url: playlist.tracks.first?.artwork, size: side, symbol: "music.note.list")
++                    .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
++                VStack(alignment: .leading, spacing: 2) {
++                    Text(playlist.name).font(Self.titleFont).foregroundStyle(.primary).lineLimit(1)
++                    Text(L10n.text("%lld songs", playlist.tracks.count)).font(Self.subtitleFont).foregroundStyle(.secondary).lineLimit(1)
++                }
++            }
++            .frame(width: side, alignment: .leading)
++            .contentShape(.rect)
++        }
++        .buttonStyle(.plain)
++        .contextMenu { menu }
++        #endif
++    }
++
++    @ViewBuilder private var menu: some View {
++        Button { store.music.play(MusicQueue(tracks: playlist.tracks, start: 0, source: playlist.name)) } label: {
++            Label(L10n.text("Play"), systemImage: "play.fill")
++        }
++        .disabled(playlist.tracks.isEmpty)
++        Button(action: rename) { Label(L10n.text("Rename"), systemImage: "pencil") }
++        Divider()
++        Button { store.playlists.moveUp(playlist.id) } label: { Label(L10n.text("Move Up"), systemImage: "arrow.up") }
++            .disabled(!canMoveUp)
++        Button { store.playlists.moveDown(playlist.id) } label: { Label(L10n.text("Move Down"), systemImage: "arrow.down") }
++            .disabled(!canMoveDown)
++        Divider()
++        Button(role: .destructive) { store.playlists.delete(playlist.id) } label: { Label(L10n.text("Delete Playlist"), systemImage: "trash") }
++    }
++
++    #if os(iOS)
++    private static let titleFont = Font.subheadline.weight(.medium), subtitleFont = Font.caption
++    #elseif os(macOS)
++    private static let titleFont = Font.system(size: 12, weight: .medium), subtitleFont = Font.system(size: 11)
++    #endif
++}
++
+ /// One playlist: its songs in the order they were added, played as one list. A song leaves from its menu.
+ struct MusicPlaylistView: View {
+     let id: String
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index c9c5c19..e3ea06e 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -1215,7 +1215,13 @@ struct MusicLikedView: View {
+         } else if shown.isEmpty {
+             EmptyResults(symbol: "magnifyingglass", title: L10n.text("No Matches"))
+         }
+-        ForEach(shown) { MusicCollectionRow(collection: $0) }
++        // The Music home's square covers (user 12-12): six a row on the TV, three on a phone.
++        MusicSquareCoverGrid(items: shown) { collection, side in
++            MusicCollectionTile(collection: collection, size: side)
++        }
++        #if os(tvOS)
++        .tvFocusSection()
++        #endif
+     }
+ 
+     private func header(_ tracks: [MusicTrack]) -> some View {
