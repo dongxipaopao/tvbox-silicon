@@ -167,9 +167,11 @@ if [[ " $* " == *" -only-testing:big-music-share "* ]]; then
   mkdir -p shots
   SHARE='Share playlist: QA https://163cn.tv/Example8 (@NetEase)'
   echo 1693 > expected-count.txt
+  n=0
   launch() {
+    n=$((n+1))
     xcrun simctl terminate "$SIMULATOR_ID" "$bundle" 2>/dev/null || true
-    xcrun simctl launch "$SIMULATOR_ID" "$bundle" -qaSection music -qaIsolatedData 1 -AppleLanguages '(en)' -AppleLocale en_US "$@" >/dev/null 2>&1 || true
+    xcrun simctl launch --console-pty "$SIMULATOR_ID" "$bundle" -qaSection music -qaIsolatedData 1 -AppleLanguages '(en)' -AppleLocale en_US "$@" > "$OUT/console-$n.log" 2>&1 &
   }
   check() {
     sleep 2
@@ -242,8 +244,8 @@ PY
     xcrun simctl terminate "$SIMULATOR_ID" "$bundle" || true
     if check imported; then done_import=1; break; fi
   done
-  echo '== app log from the import attempts =='
-  xcrun simctl spawn "$SIMULATOR_ID" log show --last 5m --style compact --predicate 'process == "TVUI"' 2>/dev/null | grep -E "QA-SHARE" | tail -40 || true
+  echo '== app console from the launches =='
+  grep -h "QA-SHARE" "$OUT"/console-*.log 2>/dev/null | tail -40 || true
   [[ "$done_import" == 1 ]]
   echo '== reopen: the saved stores survive a fresh start =='
   launch
