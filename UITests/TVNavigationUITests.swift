@@ -71,60 +71,6 @@ final class TVNavigationUITests: XCTestCase {
         }
     }
 
-    /// The imported playlist's locate-playing button (user 12-12, 15:41): the remote scrolls the
-    /// list to the playing song and focus lands on its row; a song from elsewhere leaves it off.
-    func testMusicPlaylistLocateQA() throws {
-        let app = XCUIApplication()
-        app.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaMyPlaylists", "1", "-qaOpenPlaylist", "1",
-                               "-qaMusicQueueAt", "24", "-qaIsolatedData", "1",
-                               "-qaSubscription", "http://127.0.0.1:8776/config.json",
-                               "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
-        app.launch()
-        let locate = app.buttons["playlist.locate"]
-        XCTAssertTrue(locate.waitForExistence(timeout: 60), "The locate button did not appear")
-        let state = app.staticTexts["qa.playlist.locate.state"]
-        XCTAssertTrue(state.waitForExistence(timeout: 10), "Missing locate fixture diagnostics")
-        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: locate)
-        let enabledResult = XCTWaiter.wait(for: [enabled], timeout: 10)
-        print("QA locate state: \(state.label); buttonEnabled=\(locate.isEnabled)")
-        XCTAssertTrue(state.label.contains("fixture=qa-imported; count=30; current=qa-song-25; match=24"), "Fixture did not reach the expected playlist and playback state: \(state.label)")
-        guard enabledResult == .completed else {
-            XCTFail("Locate is disabled; see the synthetic playlist/playback state above")
-            return
-        }
-        // The playing row starts off screen: the lazy list has not rendered it.
-        let target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "QA 曲目 25")).firstMatch
-        XCTAssertFalse(target.exists && app.frame.intersects(target.frame), "The 25th row should not be visible yet")
-        // Focus the button with the remote, as a person would.
-        let remote = XCUIRemote.shared
-        for _ in 0..<8 where !locate.hasFocus { remote.press(.right); sleep(1) }
-        if !locate.hasFocus { for _ in 0..<6 where !locate.hasFocus { remote.press(.down); sleep(1) } }
-        XCTAssertTrue(locate.hasFocus, "The locate button did not take focus")
-        remote.press(.select)
-        // The list scrolls there and the row renders, then focus follows onto it.
-        XCTAssertTrue(target.waitForExistence(timeout: 15), "The list did not scroll to the playing row")
-        let focused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in target.exists && target.hasFocus }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 5), .completed, "Focus did not land on the playing row")
-        XCTAssertTrue(app.frame.intersects(target.frame), "The playing row is focused but not visible")
-        app.terminate()
-
-        // A song from somewhere else: the button stays greyed out.
-        let foreign = XCUIApplication()
-        foreign.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaMyPlaylists", "1", "-qaOpenPlaylist", "1",
-                                   "-qaMusicQueueForeign", "1", "-qaIsolatedData", "1",
-                                   "-qaSubscription", "http://127.0.0.1:8776/config.json",
-                                   "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
-        foreign.launch()
-        let off = foreign.buttons["playlist.locate"]
-        XCTAssertTrue(off.waitForExistence(timeout: 60), "The locate button did not appear")
-        let foreignState = foreign.staticTexts["qa.playlist.locate.state"]
-        XCTAssertTrue(foreignState.waitForExistence(timeout: 10))
-        print("QA locate foreign: \(foreignState.label); buttonEnabled=\(off.isEnabled)")
-        XCTAssertTrue(foreignState.label.contains("fixture=qa-imported; count=30; current=qa-foreign; match=none"))
-        XCTAssertFalse(off.isEnabled, "A foreign song is playing: the button should be off")
-        foreign.terminate()
-    }
-
     /// Back on a video page whose details are still loading returns to the source. With nothing
     /// focusable on the page, tvOS used to hand the press to the system, which left the app.
     func testBackWhileDetailsLoadReturnsToTheSource() throws {
@@ -3421,5 +3367,80 @@ final class TVNavigationUITests: XCTestCase {
     private func shown(_ text: String, in app: XCUIApplication) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
+}
+
+final class TVPlaylistLocateUITests: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    /// The imported playlist's locate-playing button (user 12-12, 15:41): the remote scrolls the
+    /// list to the playing song and focus lands on its row; a song from elsewhere leaves it off.
+    func testMusicPlaylistLocateQA() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaMyPlaylists", "1", "-qaOpenPlaylist", "1",
+                               "-qaMusicQueueAt", "24", "-qaIsolatedData", "1",
+                               "-qaSubscription", "http://127.0.0.1:8776/config.json",
+                               "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let locate = app.buttons["playlist.locate"]
+        XCTAssertTrue(locate.waitForExistence(timeout: 60), "The locate button did not appear")
+        let state = app.staticTexts["qa.playlist.locate.state"]
+        XCTAssertTrue(state.waitForExistence(timeout: 10), "Missing locate fixture diagnostics")
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: locate)
+        let enabledResult = XCTWaiter.wait(for: [enabled], timeout: 10)
+        print("QA locate state: \(state.label); buttonEnabled=\(locate.isEnabled)")
+        XCTAssertTrue(state.label.contains("fixture=qa-imported; count=30; current=qa-song-25; match=24"), "Fixture did not reach the expected playlist and playback state: \(state.label)")
+        guard enabledResult == .completed else {
+            XCTFail("Locate is disabled; see the synthetic playlist/playback state above")
+            return
+        }
+        // The playing row starts off screen: the lazy list has not rendered it.
+        let target = app.buttons.matching(NSPredicate(format: "label == %@", "QA 曲目 25, QA 歌手")).firstMatch
+        XCTAssertFalse(target.exists && app.frame.intersects(target.frame), "The 25th row should not be visible yet")
+        // Focus the button with the remote, as a person would.
+        let remote = XCUIRemote.shared
+        for _ in 0..<8 where !locate.hasFocus { remote.press(.right); sleep(1) }
+        if !locate.hasFocus { for _ in 0..<6 where !locate.hasFocus { remote.press(.down); sleep(1) } }
+        XCTAssertTrue(locate.hasFocus, "The locate button did not take focus")
+        remote.press(.select)
+        // An existing lazy row is not proof that it is visible. Check pixels by its screen frame,
+        // then check focus separately. Match the full label so "25" is not an ambiguous prefix.
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard target.exists else { return false }
+            let frame = target.frame
+            let intersection = app.frame.intersection(frame)
+            return frame.height > 0 && !intersection.isNull && intersection.height >= frame.height * 0.75
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 15), .completed, "The playing row did not scroll visibly into the viewport")
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in target.exists && target.hasFocus }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 5), .completed, "Focus did not land on the playing row")
+        let next = app.buttons.matching(NSPredicate(format: "label == %@", "QA 曲目 26, QA 歌手")).firstMatch
+        remote.press(.down)
+        let moving = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in next.exists && next.hasFocus }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [moving], timeout: 5), .completed, "Ordinary browsing could not move focus to the next row")
+        sleep(1)
+        XCTAssertTrue(next.hasFocus, "The locate request stole focus back after normal browsing")
+        app.terminate()
+    }
+
+    /// A separate case, so a focus regression cannot skip the disabled behavior check.
+    func testMusicPlaylistLocateForeignQA() throws {
+        let foreign = XCUIApplication()
+        foreign.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaMyPlaylists", "1", "-qaOpenPlaylist", "1",
+                                   "-qaMusicQueueForeign", "1", "-qaIsolatedData", "1",
+                                   "-qaSubscription", "http://127.0.0.1:8776/config.json",
+                                   "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        foreign.launch()
+        let off = foreign.buttons["playlist.locate"]
+        XCTAssertTrue(off.waitForExistence(timeout: 60), "The locate button did not appear")
+        let foreignState = foreign.staticTexts["qa.playlist.locate.state"]
+        XCTAssertTrue(foreignState.waitForExistence(timeout: 10))
+        let ready = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "fixture=qa-imported; count=30; current=qa-foreign; match=none"), object: foreignState)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 15), .completed, "The scenario must have a real off-list current song")
+        print("QA locate foreign: \(foreignState.label); buttonEnabled=\(off.isEnabled)")
+        XCTAssertTrue(foreignState.label.contains("fixture=qa-imported; count=30; current=qa-foreign; match=none"))
+        XCTAssertFalse(off.isEnabled, "A foreign song is playing: the button should be off")
+        foreign.terminate()
+    }
+
 }
 #endif

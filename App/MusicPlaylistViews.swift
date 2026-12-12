@@ -209,8 +209,9 @@ struct MusicPlaylistView: View {
     @State private var refreshing = false
     @State private var refreshFailed = false
     #if os(tvOS)
-    @Namespace private var rows
-    @Environment(\.resetFocus) private var resetFocus
+    @FocusState private var focusedTrack: String?
+    @State private var locateTarget: String?
+    @State private var visibleTracks: Set<String> = []
     #endif
 
     var body: some View {
@@ -232,10 +233,13 @@ struct MusicPlaylistView: View {
                 #endif
                 header(tracks, title: title, playing: playing) {
                     guard let playing else { return }
-                    withAnimation { proxy.scrollTo(tracks[playing].id, anchor: .center) }
+                    let target = tracks[playing].id
                     #if os(tvOS)
-                    // The list moves first, then focus follows to the row that is playing.
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { resetFocus(in: rows) }
+                    locateTarget = target
+                    #endif
+                    withAnimation { proxy.scrollTo(target, anchor: .center) }
+                    #if os(tvOS)
+                    if visibleTracks.contains(target) { focusVisibleTrack(target) }
                     #endif
                 }.padding(.bottom, 20)
                 if refreshFailed {
@@ -251,19 +255,24 @@ struct MusicPlaylistView: View {
                     }
                 }
                 ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                    let row = MusicTrackRow(track: track, removeFromPlaylist: { store.playlists.remove(track, from: id) }) {
-                        store.music.play(MusicQueue(tracks: tracks, start: index, source: title))
-                    }
+                    let play = { store.music.play(MusicQueue(tracks: tracks, start: index, source: title)) }
+                    let remove = { store.playlists.remove(track, from: id) }
                     #if os(tvOS)
-                    row.prefersDefaultFocus(index == playing, in: rows)
+                    MusicTrackRow(track: track, removeFromPlaylist: remove, trackFocus: $focusedTrack, action: play)
+                        .onScrolledIntoView(threshold: 0.75) { visible in
+                            if visible {
+                                visibleTracks.insert(track.id)
+                                focusVisibleTrack(track.id)
+                            } else {
+                                visibleTracks.remove(track.id)
+                            }
+                        }
+                        .onDisappear { visibleTracks.remove(track.id) }
                     #else
-                    row
+                    MusicTrackRow(track: track, removeFromPlaylist: remove, action: play)
                     #endif
                 }
             }
-            #if os(tvOS)
-            .focusScope(rows)
-            #endif
             .glassRowInsets()
             .pageContainer()
         }
@@ -276,6 +285,8 @@ struct MusicPlaylistView: View {
         .musicPlayerInset()
         #if os(tvOS)
         .onPlayPauseCommand { store.music.toggle() }
+        .onChange(of: store.music.track?.id) { _, _ in locateTarget = nil }
+        .onDisappear { locateTarget = nil }
         #endif
         .task(id: playlist?.source?.id) {
             #if DEBUG
@@ -299,6 +310,19 @@ struct MusicPlaylistView: View {
             Button(L10n.text("Cancel"), role: .cancel) {}
         }
     }
+
+    #if os(tvOS)
+    /// The focus engine can only take the request once the lazy row has a visible button.
+    private func focusVisibleTrack(_ id: String) {
+        guard locateTarget == id else { return }
+        Task { @MainActor in
+            await Task.yield()
+            guard locateTarget == id, visibleTracks.contains(id), store.music.track?.id == id else { return }
+            locateTarget = nil
+            focusedTrack = id
+        }
+    }
+    #endif
 
     private func header(_ tracks: [MusicTrack], title: String, playing: Int?, locate: @escaping () -> Void) -> some View {
         VStack(alignment: .leading, spacing: 14) {
