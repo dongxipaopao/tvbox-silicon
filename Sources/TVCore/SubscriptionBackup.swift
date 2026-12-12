@@ -39,14 +39,18 @@ public struct SubscriptionBackup: Codable, Sendable {
     public static func decode(_ text: String) -> SubscriptionBackup? {
         guard let data = text.data(using: .utf8), let backup = try? decoder.decode(SubscriptionBackup.self, from: data),
               backup.app == "XiPlayer", backup.kind == "subscriptions-backup" else { return nil }
-        return backup
+        var portable = backup
+        portable.music = backup.music?.portable()
+        return portable
     }
 
     public func encoded() throws -> Data {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         encoder.dateEncodingStrategy = .iso8601
-        return try encoder.encode(self)
+        var portable = self
+        portable.music = music?.portable()
+        return try encoder.encode(portable)
     }
 
     /// Encoder matching encoded(): ISO dates survive the round trip.

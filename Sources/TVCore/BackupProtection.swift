@@ -77,7 +77,7 @@ public enum BackupProtection {
               let nonce = try? AES.GCM.Nonce(data: nonceData) else { return nil }
         let box = try? AES.GCM.SealedBox(nonce: nonce, ciphertext: Data(combined.dropLast(16)), tag: Data(combined.suffix(16)))
         guard let box, let plain = try? AES.GCM.open(box, using: key) else { return nil }
-        return try? SubscriptionBackup.decoder.decode(SubscriptionBackup.self, from: plain)
+        return SubscriptionBackup.decode(String(decoding: plain, as: UTF8.self))
     }
 
     /// PBKDF2-HMAC-SHA256 through CommonCrypto (CryptoKit has no password KDF). Nil only on a parameter error.

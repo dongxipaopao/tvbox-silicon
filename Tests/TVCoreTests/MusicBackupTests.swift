@@ -23,7 +23,7 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
     music.likedSongs = [song("1"), song("2")]
     music.likedCollections = [collection("a", kind: .album), collection("p")]
     music.likedArtists = [FavoriteArtist(name: "周杰伦")]
-    music.playlists = [MusicPlaylist(name: "Mine", tracks: [song("1")], source: collection("p"))]
+    music.playlists = [MusicPlaylist(name: "Mine", tracks: [song("1")], created: Date(timeIntervalSince1970: 500), source: collection("p"))]
     music.lxSources = [MusicBackup.LXItem(id: "lx1", info: LXSourceInfo(name: "源一", version: "1.0"),
                                           origin: URL(string: "https://example.com/lx1.js"), enabled: true,
                                           added: Date(timeIntervalSince1970: 1000))]
@@ -33,7 +33,8 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
     var backup = SubscriptionBackup()
     backup.music = music
     let decoded = try #require(SubscriptionBackup.decode(String(decoding: try backup.encoded(), as: UTF8.self)))
-    #expect(decoded.music == music)
+    #expect(decoded.music == music.portable())
+    #expect(decoded.music?.likedSongs.map(\.id) == ["netease:1", "netease:2"])
 }
 
 /// The secrets boundary: only an exact match of a built-in source's own reviewed address survives;
@@ -154,24 +155,6 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
     #expect(MusicExtensionLibrary(folder: folder, defaults: defaults).extensions.count == 1)
 }
 
-/// A restored music extension is dormant too: recorded, off, its script on disk, never started.
-@Test func musicExtensionRestoresDormantWithItsScript() throws {
-    let suite = "backup-ext-" + UUID().uuidString
-    let defaults = try #require(UserDefaults(suiteName: suite))
-    defer { defaults.removePersistentDomain(forName: suite) }
-    let folder = FileManager.default.temporaryDirectory.appending(path: suite)
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let library = MusicExtensionLibrary(folder: folder, defaults: defaults)
-    #expect(library.restoreDormant(id: "ex1", name: "扩展", summary: "s", version: "1", author: "a",
-                                   origin: URL(string: "https://example.com/ex.js"), added: Date(), script: "// x"))
-    let item = try #require(library.extensions.first)
-    #expect(item.enabled == false && library.enabled.isEmpty)
-    #expect(library.scriptText(for: "ex1") == "// x")
-    #expect(library.restoreDormant(id: "ex9", name: "扩展", summary: "s", version: "1", author: "a",
-                                   origin: URL(string: "https://example.com/ex.js"), added: Date(), script: "// x") == false)
-    #expect(MusicExtensionLibrary(folder: folder, defaults: defaults).extensions.count == 1)
-}
-
 /// Capture carries metadata only: no script text anywhere, origins sanitized.
 @MainActor @Test func captureCarriesNoScriptTextAndSanitizesOrigins() throws {
     let suite = "backup-capture-" + UUID().uuidString
@@ -180,17 +163,88 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
     let folder = FileManager.default.temporaryDirectory.appending(path: suite)
     defer { try? FileManager.default.removeItem(at: folder) }
     let lx = LXSourceLibrary(folder: folder, defaults: defaults)
-    #expect(lx.restoreDormant(id: "plain", info: LXSourceInfo(name: "plain"), origin: URL(string: "https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js"), added: Date()))
-    #expect(lx.restoreDormant(id: "tokened", info: LXSourceInfo(name: "tokened"), origin: URL(string: "https://example.com/b.js?key=abc"), added: Date()))
+    let plainID = UUID().uuidString, privateID = UUID().uuidString, extensionID = UUID().uuidString
+    #expect(lx.restoreDormant(id: plainID, info: LXSourceInfo(name: "plain"), origin: URL(string: "https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js"), added: Date()))
+    #expect(lx.restoreDormant(id: privateID, info: LXSourceInfo(name: "tokened"), origin: URL(string: "https://example.com/b.js?key=abc"), added: Date()))
     let extensions = MusicExtensionLibrary(folder: folder, defaults: defaults)
-    #expect(extensions.restoreDormant(id: "ex", name: "e", summary: "", version: "", author: "", origin: nil, added: Date()))
+    #expect(extensions.restoreDormant(id: extensionID, name: "e", summary: "", version: "", author: "", origin: nil, added: Date()))
     let music = MusicBackup.capture(favorites: Favorites(defaults: defaults), playlists: MusicPlaylists(defaults: defaults),
                                     lx: lx, extensions: extensions)
-    #expect(music.lxSources.map(\.id) == ["plain", "tokened"])
+    #expect(music.lxSources.map(\.id) == [plainID, privateID])
     #expect(music.lxSources[0].origin?.absoluteString == "https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js")
     #expect(music.lxSources[1].origin == nil)
     #expect(music.extensions.first?.origin == nil)
     // The section is metadata + library state: no field can hold a script.
     let text = String(decoding: try JSONEncoder().encode(music), as: UTF8.self)
     #expect(!text.contains("script") && !text.contains("token") && !text.contains("key=abc"))
+}
+
+/// Music saved and decoded through either backup path carries only portable catalog references.
+@Test func portableMusicDropsPrivateSourceFieldsBeforeWriteAndAfterRead() throws {
+    let privateURL = try #require(URL(string: "https://example.invalid/private/synthetic?marker=DO_NOT_SAVE"))
+    let context = PlaybackHistoryContext(origin: privateURL, sourceKey: "feed", sourceName: "Feed", videoID: "book",
+                                         videoName: "Book", poster: privateURL, episodeID: "1", episodeName: "Part", episodeFlag: "audio")
+    var track = song("12")
+    track.artwork = privateURL
+    track.ids[.ext] = privateURL.absoluteString
+    track.evidence = [privateURL.absoluteString]
+    var catalog = collection("42")
+    catalog.artwork = privateURL
+    let badCollection = collection(privateURL.absoluteString)
+    var music = MusicBackup()
+    music.likedSongs = [track, MusicTrack(source: context, address: privateURL.absoluteString), song("ext-synthetic", platform: .ext)]
+    music.likedCollections = [catalog, badCollection]
+    music.likedArtists = [FavoriteArtist(name: "Synthetic", artwork: privateURL)]
+    music.playlists = [MusicPlaylist(name: "Imported", tracks: [track], source: catalog, removedFromSource: ["netease:13", privateURL.absoluteString])]
+    music.lxSources = [MusicBackup.LXItem(id: UUID().uuidString, info: LXSourceInfo(name: "Demo", homepage: privateURL.absoluteString), origin: privateURL, enabled: true, added: Date())]
+    music.extensions = [MusicBackup.ExtensionItem(id: UUID().uuidString, name: "Demo", summary: privateURL.absoluteString, version: "1.0", author: "x", origin: privateURL, enabled: true, added: Date())]
+    var backup = SubscriptionBackup()
+    backup.music = music
+    let data = try backup.encoded()
+    let text = String(decoding: data, as: UTF8.self)
+    #expect(!text.contains("DO_NOT_SAVE"))
+    let restored = try #require(SubscriptionBackup.decode(text)?.music)
+    #expect(restored == restored.portable())
+    #expect(restored.omittedMusicItems == 3)
+    #expect(restored.likedSongs.map(\.id) == ["netease:12"])
+    #expect(restored.playlists.first?.source?.id == catalog.id)
+    #expect(restored.playlists.first?.removedFromSource == ["netease:13"])
+    #expect(restored.lxSources.first?.origin == nil && restored.lxSources.first?.enabled == false)
+    #expect(restored.extensions.first?.origin == nil && restored.extensions.first?.enabled == false)
+    // Old or separately generated input also gets projected when read.
+    let legacyEncoder = JSONEncoder()
+    legacyEncoder.dateEncodingStrategy = .iso8601
+    let legacy = try legacyEncoder.encode(backup)
+    #expect(String(decoding: legacy, as: UTF8.self).contains("DO_NOT_SAVE"))
+    #expect(SubscriptionBackup.decode(String(decoding: legacy, as: UTF8.self))?.music == restored)
+    let password = "synthetic-backup-test"
+    let encrypted = try BackupProtection.encrypt(backup, password: password)
+    let envelope = String(decoding: encrypted, as: UTF8.self)
+    #expect(!envelope.contains("DO_NOT_SAVE"))
+    #expect(BackupProtection.decrypt(envelope, password: "wrong") == nil)
+    #expect(BackupProtection.decrypt(envelope, password: password)?.music == restored)
+}
+
+@Test func restoredBuiltInLXMetadataDoesNotWriteOrStartScripts() throws {
+    let suite = "backup-lx-builtin-" + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let folder = FileManager.default.temporaryDirectory.appending(path: suite)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let library = LXSourceLibrary(folder: folder, defaults: defaults)
+    let built = try #require(LXBuiltInSource.all.first)
+    #expect(library.restoreDormant(id: built.id, info: LXSourceInfo(name: built.name), origin: built.origin, added: Date()))
+    #expect(library.restoreDormant(id: LXSourceLibrary.bundledID, info: LXSourceInfo(name: "Bundled"), origin: nil, added: Date()))
+    #expect(library.enabled.isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: folder.path))
+}
+
+@Test func samePlaylistNameAloneDoesNotMerge() {
+    let local = MusicPlaylist(name: "Same", tracks: [song("41")])
+    let distinct = MusicPlaylist(name: "Same", tracks: [song("42")], source: collection("100"))
+    let duplicateSource = MusicPlaylist(name: "Renamed", tracks: [song("43")], source: collection("100"))
+    let first = MusicBackup.mergedPlaylists(current: [local], backup: [distinct, duplicateSource])
+    #expect(first.added == 1)
+    #expect(first.list == [local, distinct])
+    #expect(MusicBackup.mergedPlaylists(current: first.list, backup: [distinct, duplicateSource]).added == 0)
 }

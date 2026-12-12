@@ -2544,3 +2544,6 @@
 /* 网易云分享歌单 */
 "Reading the link" = "正在讀取連結";
 "This link is no longer valid" = "連結失效";
+
+"%lld music item(s) skipped" = "略過 %lld 個音樂項目";
+"%lld music item(s) without safe catalog references were skipped. Add them again on this device." = "略過了 %lld 個沒有可備份曲庫識別碼的音樂項目，請在此裝置上重新加入。";

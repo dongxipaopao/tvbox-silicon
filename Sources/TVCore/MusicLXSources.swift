@@ -157,6 +157,10 @@ public final class LXSourceLibrary: @unchecked Sendable {
     @discardableResult
     public func ensureBundled(runtime: LXSourceRuntime = .shared) async -> Bool {
         guard !defaults.bool(forKey: Self.bundledSeededKey) else { return false }
+        if sources.contains(where: { $0.id == Self.bundledID }) {
+            defaults.set(true, forKey: Self.bundledSeededKey)
+            return false
+        }
         guard let script = Self.bundledScript else { return false }
         do {
             try await add(script: script, origin: nil, id: Self.bundledID, runtime: runtime)
@@ -321,6 +325,7 @@ public final class LXSourceLibrary: @unchecked Sendable {
     func script(for source: LXSource) async throws -> String {
         if let data = try? Data(contentsOf: file(source.id)) { return String(decoding: data, as: UTF8.self) }
         // A built-in source has its script inside the app until the listener refreshes it.
+        if source.id == Self.bundledID, let bundled = Self.bundledScript { return bundled }
         if let bundled = LXBuiltInSource.all.first(where: { $0.id == source.id })?.script { return bundled }
         guard let origin = source.origin else { throw MusicProviderError.noResource }
         let script = try await Self.download(origin)
@@ -350,21 +355,12 @@ public final class LXSourceLibrary: @unchecked Sendable {
     /// A backup's source, restored dormant: its record, always off, never started. Scripts do not
     /// travel in backups (they can embed credentials), so a third-party source is its metadata
     /// alone: when the listener turns it on, the script is fetched again from its address, as the
-    /// app already does for a cleared copy. A source built into the app (bundled or built-in id)
-    /// gets the app's own script. Returns false when the source is already here, by id or address.
+    /// app already does for a cleared copy. Built-ins read their app copy only after enabling.
+    /// Returns false when the source is already here, by id or address.
     @discardableResult
     public func restoreDormant(id: String, info: LXSourceInfo, origin: URL?, added: Date) -> Bool {
         guard !sources.contains(where: { $0.id == id || (origin != nil && $0.origin == origin) }) else { return false }
-        var declared: [String: [String]] = [:]
-        if id == Self.bundledID, let script = Self.bundledScript {
-            // Its catalogs are declared when the listener turns it on and the script starts.
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? Data(script.utf8).write(to: file(id), options: .atomic)
-        } else if let built = LXBuiltInSource.all.first(where: { $0.id == id }), let script = built.script {
-            declared = built.sources
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try? Data(script.utf8).write(to: file(id), options: .atomic)
-        }
+        let declared = LXBuiltInSource.all.first(where: { $0.id == id })?.sources ?? [:]
         update { $0.append(LXSource(id: id, info: info, sources: declared, origin: origin, enabled: false, added: added)) }
         return true
     }

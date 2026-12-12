@@ -3616,7 +3616,7 @@ private struct BackupSubscriptionsPage: View {
         if signIns.bilibili { kinds.append("Bilibili") }
         if signIns.douyin { kinds.append(L10n.text("Douyin")) }
         if !kinds.isEmpty { parts.append(L10n.text("Sign-ins (%@) in the file replace the saved ones.", kinds.joined(separator: ", "))) }
-        if let music = backup.music, !music.isEmpty {
+        if let music = backup.music?.portable(), !music.isEmpty {
             var musicParts: [String] = []
             let liked = music.likedSongs.count + music.likedCollections.count + music.likedArtists.count
             if liked > 0 { musicParts.append(L10n.text("%lld liked music item(s)", liked)) }
@@ -3625,6 +3625,9 @@ private struct BackupSubscriptionsPage: View {
             if scripts > 0 { musicParts.append(L10n.text("%lld music source(s)/extension(s), restored off", scripts)) }
             let incomplete = music.lxSources.filter { $0.origin == nil }.count + music.extensions.filter { $0.origin == nil }.count
             if incomplete > 0 { musicParts.append(L10n.text("%lld without an address to re-add", incomplete)) }
+            if let omitted = music.omittedMusicItems {
+                musicParts.append(L10n.text("%lld music item(s) skipped", omitted))
+            }
             if !musicParts.isEmpty { parts.append(L10n.text("Music in the file: %@. It merges; nothing is removed.", musicParts.joined(separator: ", "))) }
         }
         return parts.joined(separator: " ")

@@ -2567,3 +2567,6 @@
 /* 网易云分享歌单 */
 "Reading the link" = "Reading the link";
 "This link is no longer valid" = "This link is no longer valid";
+
+"%lld music item(s) skipped" = "%lld music item(s) skipped";
+"%lld music item(s) without safe catalog references were skipped. Add them again on this device." = "%lld music item(s) without safe catalog references were skipped. Add them again on this device.";

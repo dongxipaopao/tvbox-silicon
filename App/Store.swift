@@ -1197,7 +1197,10 @@ import TVCore
         // the listener turns it on in Music Settings, and the summary names what arrived dormant or
         // incomplete.
         var musicLines: [String] = []
-        if let music = backup.music {
+        if let music = backup.music?.portable() {
+            if let omitted = music.omittedMusicItems {
+                musicLines.append(L10n.text("%lld music item(s) without safe catalog references were skipped. Add them again on this device.", omitted))
+            }
             let likedAdded = favorites.adoptLikedMusic(songs: music.likedSongs, collections: music.likedCollections, artists: music.likedArtists)
             let playlistsAdded = playlists.adopt(music.playlists)
             if likedAdded > 0 { musicLines.append(L10n.text("Restored %lld liked music item(s).", likedAdded)) }
