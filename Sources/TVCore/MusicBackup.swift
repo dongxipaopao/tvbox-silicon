@@ -4,7 +4,7 @@ import Foundation
 /// Playlists (imported ones with their source), LX sources and music extensions.
 ///
 /// Secrets boundary: a third-party script can embed credentials, and an origin address can carry
-/// them in a query, so neither the script text nor any address outside a short public-host allowlist ever enters the file. A
+/// them in a query, so neither the script text nor any address outside the app's own reviewed built-in origins ever enters the file. A
 /// source or extension restores as metadata only, always off, and the restore screen names what
 /// arrived; nothing from a backup runs or downloads until the listener turns it on, and turning one
 /// on re-fetches its script from its address the way the app already does. Sources built into the
@@ -56,22 +56,13 @@ public struct MusicBackup: Codable, Equatable, Sendable {
             && playlists.isEmpty && lxSources.isEmpty && extensions.isEmpty
     }
 
-    /// The address a script may be re-fetched from. Only a plain https URL on a host that is
-    /// clearly a public code host is kept: a path, a port or a private host can carry credentials
-    /// or private information just as a query can, so anything else travels as metadata alone and
-    /// the restore says to add the source again.
-    static let publicOriginHosts: Set<String> = [
-        "raw.githubusercontent.com", "github.com", "gitee.com",
-        "cdn.jsdelivr.net", "fastly.jsdelivr.net", "testingcf.jsdelivr.net",
-    ]
+    /// A source address may travel only when it is one the app itself ships and has reviewed: the
+    /// built-in sources' origins, matched exactly. A public host does not make a path public - a
+    /// private repo path or a path token is still private - so every user-entered address restores
+    /// as metadata alone and the restore says to add the source again.
+    static let reviewedPublicOrigins: Set<String> = Set(LXBuiltInSource.all.compactMap { $0.origin?.absoluteString })
     public static func sanitizedOrigin(_ url: URL?) -> URL? {
-        guard let url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme?.lowercased() == "https",
-              let host = parts.host?.lowercased(),
-              publicOriginHosts.contains(host) || host.hasSuffix(".github.io"),
-              parts.port == nil, parts.query == nil, parts.fragment == nil,
-              parts.user == nil, parts.password == nil,
-              !parts.path.contains("@"), !parts.path.contains(":") else { return nil }
+        guard let url, reviewedPublicOrigins.contains(url.absoluteString) else { return nil }
         return url
     }
 

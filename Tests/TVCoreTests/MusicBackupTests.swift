@@ -36,21 +36,19 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
     #expect(decoded.music == music)
 }
 
-/// The secrets boundary: only a plain https address on a known public code host survives; queries,
-/// fragments, credentials, non-default ports, private hosts, non-web schemes and paths with
-/// credential-like characters all drop the address to nil, and the record still restores.
-@Test func originsAreStrippedOfAnythingThatCouldCarryCredentials() {
+/// The secrets boundary: only an exact match of a built-in source's own reviewed address survives;
+/// every user-entered third-party address - public host or not, since a path can name a private
+/// repo or carry a token - drops to nil, and the record still restores for re-adding.
+@Test func onlyTheAppsOwnReviewedOriginsSurvive() {
+    let reviewed = URL(string: "https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js")
+    #expect(MusicBackup.sanitizedOrigin(reviewed) == reviewed)
+    #expect(MusicBackup.sanitizedOrigin(URL(string: "https://raw.githubusercontent.com/pdone/lx-music-source/main/other/latest.js")) == nil)
+    #expect(MusicBackup.sanitizedOrigin(URL(string: "https://github.com/someone/private-repo/blob/main/lx.js")) == nil)
     #expect(MusicBackup.sanitizedOrigin(URL(string: "https://example.com/lx.js?token=secret")) == nil)
     #expect(MusicBackup.sanitizedOrigin(URL(string: "https://user:pass@example.com/lx.js")) == nil)
-    #expect(MusicBackup.sanitizedOrigin(URL(string: "https://example.com/lx.js#frag")) == nil)
-    #expect(MusicBackup.sanitizedOrigin(URL(string: "ftp://example.com/lx.js")) == nil)
-    #expect(MusicBackup.sanitizedOrigin(URL(string: "http://github.com/pdone/lx-music-source")) == nil)
-    #expect(MusicBackup.sanitizedOrigin(URL(string: "https://192.168.1.8:5244/lx.js")) == nil)
-    #expect(MusicBackup.sanitizedOrigin(URL(string: "https://github.com:8443/pdone/lx-music-source")) == nil)
+    #expect(MusicBackup.sanitizedOrigin(URL(string: "http://192.168.1.8:5244/lx.js")) == nil)
+    #expect(MusicBackup.sanitizedOrigin(URL(string: "https://gitee.com/someone/lx/raw/main/a.js")) == nil)
     #expect(MusicBackup.sanitizedOrigin(nil) == nil)
-    #expect(MusicBackup.sanitizedOrigin(URL(string: "https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js"))?.absoluteString
-            == "https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js")
-    #expect(MusicBackup.sanitizedOrigin(URL(string: "https://gitee.com/someone/lx/raw/main/a.js")) != nil)
 }
 
 /// A backup cannot pick the path anything restores to: a hostile id writes no file and runs nothing.
@@ -182,14 +180,14 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
     let folder = FileManager.default.temporaryDirectory.appending(path: suite)
     defer { try? FileManager.default.removeItem(at: folder) }
     let lx = LXSourceLibrary(folder: folder, defaults: defaults)
-    #expect(lx.restoreDormant(id: "plain", info: LXSourceInfo(name: "plain"), origin: URL(string: "https://github.com/pdone/lx-music-source/blob/main/a.js"), added: Date()))
+    #expect(lx.restoreDormant(id: "plain", info: LXSourceInfo(name: "plain"), origin: URL(string: "https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js"), added: Date()))
     #expect(lx.restoreDormant(id: "tokened", info: LXSourceInfo(name: "tokened"), origin: URL(string: "https://example.com/b.js?key=abc"), added: Date()))
     let extensions = MusicExtensionLibrary(folder: folder, defaults: defaults)
     #expect(extensions.restoreDormant(id: "ex", name: "e", summary: "", version: "", author: "", origin: nil, added: Date()))
     let music = MusicBackup.capture(favorites: Favorites(defaults: defaults), playlists: MusicPlaylists(defaults: defaults),
                                     lx: lx, extensions: extensions)
     #expect(music.lxSources.map(\.id) == ["plain", "tokened"])
-    #expect(music.lxSources[0].origin?.absoluteString == "https://github.com/pdone/lx-music-source/blob/main/a.js")
+    #expect(music.lxSources[0].origin?.absoluteString == "https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js")
     #expect(music.lxSources[1].origin == nil)
     #expect(music.extensions.first?.origin == nil)
     // The section is metadata + library state: no field can hold a script.
