@@ -1,0 +1,181 @@
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index 6973b8b..78b9fe1 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -45,7 +45,8 @@ struct MusicView: View {
+     /// Downloaded Songs.
+     @State private var qaDownloaded = false
+     @State private var qaDownloads = UserDefaults.standard.bool(forKey: "qaMusicDownloads")
+-    /// `-qaMusicLiked albums|playlists` opens Liked on that chip; `-qaMyPlaylists 1` opens My Playlists.
++    /// `-qaMusicLiked artists|albums|playlists` opens Liked on that chip; `-qaMyPlaylists 1` opens My Playlists.
++    @State private var qaLikedArtists = UserDefaults.standard.bool(forKey: "qaIsolatedData") && UserDefaults.standard.string(forKey: "qaMusicLiked") == "artists"
+     @State private var qaLikedAlbums = UserDefaults.standard.string(forKey: "qaMusicLiked") == "albums"
+     @State private var qaLikedPlaylists = UserDefaults.standard.string(forKey: "qaMusicLiked") == "playlists"
+     @State private var qaMyPlaylists = UserDefaults.standard.bool(forKey: "qaMyPlaylists")
+@@ -222,6 +223,9 @@ struct MusicView: View {
+         }
+         #endif
+         #if DEBUG
++        #if !os(macOS)
++        .navigationDestination(isPresented: $qaLikedArtists) { MusicLikedView(initialKind: .artists) }
++        #endif
+         .navigationDestination(isPresented: $qaLikedAlbums) {
+             #if os(macOS)
+             MusicLikedView(initialKind: .albums).musicBar()
+@@ -797,7 +801,8 @@ private struct MusicArtistHitRow: View {
+     }
+ }
+ 
+-/// A liked artist's row: picture and name; opens their page. On Apple TV, a long press unlikes.
++#if os(macOS)
++/// macOS keeps the existing compact row.
+ private struct MusicLikedArtistRow: View {
+     @Environment(Store.self) private var store
+     let artist: FavoriteArtist
+@@ -821,6 +826,53 @@ private struct MusicLikedArtistRow: View {
+     }
+ }
+ 
++#else
++/// A liked artist opens the same detail page as before, with Unlike in the card's menu.
++private struct MusicLikedArtistTile: View {
++    @Environment(Store.self) private var store
++    let artist: FavoriteArtist
++    let side: CGFloat
++
++    var body: some View {
++        #if os(tvOS)
++        RouteLink { MusicArtistView(name: artist.name) } label: {
++            VStack(spacing: 5) {
++                PosterImage(url: artist.artwork, symbol: "person.fill")
++                    .frame(width: side, height: side)
++                    .coverOverlay { EmptyView() }
++                Text(artist.name).font(.system(size: 26)).lineLimit(1)
++                    .cardCaption(drop: 0.09)
++            }.frame(width: side)
++        }
++        .cardButton()
++        .accessibilityLabel(Text(artist.name))
++        .accessibilityIdentifier("music.liked.artist." + artist.id)
++        .contextMenu { unlike }
++        #else
++        RouteLink { MusicArtistView(name: artist.name) } label: {
++            VStack(spacing: 7) {
++                MusicArtwork(url: artist.artwork, size: side, symbol: "person.fill")
++                    .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
++                Text(artist.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
++                    .frame(maxWidth: .infinity)
++            }
++            .frame(width: side)
++            .contentShape(.rect)
++        }
++        .buttonStyle(.plain)
++        .accessibilityLabel(Text(artist.name))
++        .accessibilityIdentifier("music.liked.artist." + artist.id)
++        .contextMenu { unlike }
++        #endif
++    }
++
++    private var unlike: some View {
++        Button(L10n.text("Unlike"), systemImage: "heart.slash") { store.favorites.toggle(artist: artist) }
++    }
++}
++
++#endif
++
+ /// An artist's songs (#1755): what searching the catalogs by the artist's name finds, the best known first.
+ struct MusicArtistView: View {
+     let name: String
+@@ -1230,7 +1282,14 @@ struct MusicLikedView: View {
+         } else if shown.isEmpty {
+             EmptyResults(symbol: "magnifyingglass", title: L10n.text("No Matches"))
+         }
++        #if os(macOS)
+         ForEach(shown) { artist in MusicLikedArtistRow(artist: artist) }
++        #else
++        MusicSquareCoverGrid(items: shown) { artist, side in
++            MusicLikedArtistTile(artist: artist, side: side)
++        }
++        .tvFocusSection()
++        #endif
+     }
+ 
+     @ViewBuilder private func lists(saved: [MusicCollection], shown: [MusicCollection]) -> some View {
+diff --git a/App/QALaunch.swift b/App/QALaunch.swift
+index c12d461..5e26280 100644
+--- a/App/QALaunch.swift
++++ b/App/QALaunch.swift
+@@ -192,6 +192,17 @@ enum QALaunch {
+                 store.music.presetQueue(MusicQueue(tracks: [foreign], start: 0, source: "QA"))
+             }
+         }
++        if UserDefaults.standard.bool(forKey: "qaIsolatedData"),
++           UserDefaults.standard.string(forKey: "qaMusicLiked") == "artists" {
++            let poster = UserDefaults.standard.string(forKey: "qaSubscription")
++                .flatMap(URL.init(string:))?.deletingLastPathComponent().appendingPathComponent("poster.png")
++            for i in (1...7).reversed() {
++                let name = "QA 歌手 \(i)"
++                if !store.favorites.contains(artist: name) {
++                    store.favorites.toggle(artist: FavoriteArtist(name: name, artwork: i == 7 ? nil : poster))
++                }
++            }
++        }
+         if let section { store.section = section }
+         if let page, page.hasPrefix("search:") {
+             // Let the tab settle first: switching sections suspends a search that is already running.
+diff --git a/UITests/LibraryUITests.swift b/UITests/LibraryUITests.swift
+index 21dc930..e123b55 100644
+--- a/UITests/LibraryUITests.swift
++++ b/UITests/LibraryUITests.swift
+@@ -1,5 +1,23 @@
+ import XCTest
+ 
++#if os(iOS)
++final class IOSLikedArtistGridAcceptance: XCTestCase {
++    @MainActor func testThreeArtistCardsAndOverflow() throws {
++        continueAfterFailure = false
++        let app = XCUIApplication()
++        app.launchArguments = ["-qaSection", "music", "-qaIsolatedData", "1", "-qaMusicLiked", "artists",
++                               "-qaSubscription", "http://127.0.0.1:8776/config.json", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
++        app.launch()
++        let items = (1...7).map { app.buttons["music.liked.artist.QA 歌手 \($0)"] }
++        for item in items { XCTAssertTrue(item.waitForExistence(timeout: 15)) }
++        let rows = Dictionary(grouping: items, by: { Int($0.frame.minY.rounded()) })
++        XCTAssertEqual(rows.values.map(\.count).sorted(by: >), [3, 3, 1])
++        let shot = XCTAttachment(screenshot: app.screenshot())
++        shot.name = "liked-artists-ios"; shot.lifetime = .keepAlways; add(shot)
++    }
++}
++#endif
++
+ final class LibraryUITests: XCTestCase {
+     #if os(iOS)
+     @MainActor func testHardwareKeyboardPlaybackControls() {
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index d6c4917..0081ace 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -3409,4 +3409,23 @@ final class TVNavigationUITests: XCTestCase {
+         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
+     }
+ }
++final class TVLikedArtistGridAcceptance: XCTestCase {
++    func testSixSquareArtistCardsAndOverflow() throws {
++        continueAfterFailure = false
++        let app = XCUIApplication()
++        app.launchArguments = ["-qaSection", "music", "-qaIsolatedData", "1", "-qaMusicLiked", "artists",
++                               "-qaSubscription", "http://127.0.0.1:8776/config.json", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
++        app.launch()
++        let items = (1...7).map { app.buttons["music.liked.artist.QA 歌手 \($0)"] }
++        for item in items { XCTAssertTrue(item.waitForExistence(timeout: 15)) }
++        let rows = Dictionary(grouping: items, by: { Int($0.frame.minY.rounded()) })
++        XCTAssertEqual(rows.values.map(\.count).sorted(by: >), [6, 1])
++        let remote = XCUIRemote.shared
++        for _ in 0..<8 where !items.contains(where: { $0.hasFocus }) { remote.press(.down); usleep(300_000) }
++        XCTAssertTrue(items.contains(where: { $0.hasFocus }), "The remote cannot focus any of the artist cards")
++        let shot = XCTAttachment(screenshot: app.screenshot())
++        shot.name = "liked-artists-tvos"; shot.lifetime = .keepAlways; add(shot)
++    }
++}
++
+ #endif
