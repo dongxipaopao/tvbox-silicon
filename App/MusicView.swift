@@ -1215,7 +1215,13 @@ struct MusicLikedView: View {
         } else if shown.isEmpty {
             EmptyResults(symbol: "magnifyingglass", title: L10n.text("No Matches"))
         }
-        ForEach(shown) { MusicCollectionRow(collection: $0) }
+        // The Music home's square covers (user 12-12): six a row on the TV, three on a phone.
+        MusicSquareCoverGrid(items: shown) { collection, side in
+            MusicCollectionTile(collection: collection, size: side)
+        }
+        #if os(tvOS)
+        .tvFocusSection()
+        #endif
     }
 
     private func header(_ tracks: [MusicTrack]) -> some View {

@@ -90,37 +90,16 @@ struct MusicPlaylistsView: View {
                     EmptyResults(symbol: "music.note.list", title: L10n.text("No Playlists"),
                                  message: L10n.text("Make a playlist here, or from a song's menu with Add to Playlist."))
                 }
-                ForEach(playlists) { playlist in
-                    RouteLink { MusicPlaylistView(id: playlist.id) } label: {
-                        HStack(spacing: MusicLayout.gap) {
-                            MusicArtwork(url: playlist.tracks.first?.artwork, size: MusicLayout.art, symbol: "music.note.list")
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(playlist.name).font(.headline).lineLimit(1).foregroundStyle(.primary)
-                                Text(L10n.text("%lld songs", playlist.tracks.count)).font(.subheadline).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.right").font(.subheadline.weight(.semibold)).foregroundStyle(.tertiary)
-                        }
-                        .padding(.vertical, 6)
-                        .contentShape(Rectangle())
-                    }
-                    .glassRow()
-                    // On Apple TV, a long press.
-                    .contextMenu {
-                        Button { store.music.play(MusicQueue(tracks: playlist.tracks, start: 0, source: playlist.name)) } label: {
-                            Label(L10n.text("Play"), systemImage: "play.fill")
-                        }
-                        .disabled(playlist.tracks.isEmpty)
-                        Button { name = playlist.name; renaming = playlist } label: { Label(L10n.text("Rename"), systemImage: "pencil") }
-                        Divider()
-                        Button { store.playlists.moveUp(playlist.id) } label: { Label(L10n.text("Move Up"), systemImage: "arrow.up") }
-                            .disabled(playlist.id == playlists.first?.id)
-                        Button { store.playlists.moveDown(playlist.id) } label: { Label(L10n.text("Move Down"), systemImage: "arrow.down") }
-                            .disabled(playlist.id == playlists.last?.id)
-                        Divider()
-                        Button(role: .destructive) { store.playlists.delete(playlist.id) } label: { Label(L10n.text("Delete Playlist"), systemImage: "trash") }
-                    }
+                // The Music home's square covers (user 12-12): six a row on the TV, three on a phone.
+                MusicSquareCoverGrid(items: playlists) { playlist, side in
+                    MusicPlaylistTile(playlist: playlist, side: side,
+                                      canMoveUp: playlist.id != playlists.first?.id,
+                                      canMoveDown: playlist.id != playlists.last?.id,
+                                      rename: { name = playlist.name; renaming = playlist })
                 }
+                #if os(tvOS)
+                .tvFocusSection()
+                #endif
             }
             .glassRowInsets()
             .pageContainer()
@@ -142,6 +121,65 @@ struct MusicPlaylistsView: View {
             if let renaming { store.playlists.rename(renaming.id, to: name) }
         }
     }
+}
+
+/// One of the listener's playlists as a square cover, as on the Music home (user 12-12). The menu keeps
+/// the row's operations: Play, Rename, Move Up and Down, Delete.
+private struct MusicPlaylistTile: View {
+    @Environment(Store.self) private var store
+    let playlist: MusicPlaylist
+    let side: CGFloat
+    let canMoveUp: Bool
+    let canMoveDown: Bool
+    /// Renaming is the page's alert: this hands it the playlist and its current name.
+    let rename: () -> Void
+
+    var body: some View {
+        #if os(tvOS)
+        RouteLink { MusicPlaylistView(id: playlist.id) } label: {
+            WatchNowTVCover(title: playlist.name, detail: L10n.text("%lld songs", playlist.tracks.count),
+                            poster: playlist.tracks.first?.artwork, square: true, side: side, symbol: "music.note.list")
+        }
+        .cardButton()
+        .contextMenu { menu }
+        #else
+        RouteLink { MusicPlaylistView(id: playlist.id) } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                MusicArtwork(url: playlist.tracks.first?.artwork, size: side, symbol: "music.note.list")
+                    .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(playlist.name).font(Self.titleFont).foregroundStyle(.primary).lineLimit(1)
+                    Text(L10n.text("%lld songs", playlist.tracks.count)).font(Self.subtitleFont).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .frame(width: side, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .contextMenu { menu }
+        #endif
+    }
+
+    @ViewBuilder private var menu: some View {
+        Button { store.music.play(MusicQueue(tracks: playlist.tracks, start: 0, source: playlist.name)) } label: {
+            Label(L10n.text("Play"), systemImage: "play.fill")
+        }
+        .disabled(playlist.tracks.isEmpty)
+        Button(action: rename) { Label(L10n.text("Rename"), systemImage: "pencil") }
+        Divider()
+        Button { store.playlists.moveUp(playlist.id) } label: { Label(L10n.text("Move Up"), systemImage: "arrow.up") }
+            .disabled(!canMoveUp)
+        Button { store.playlists.moveDown(playlist.id) } label: { Label(L10n.text("Move Down"), systemImage: "arrow.down") }
+            .disabled(!canMoveDown)
+        Divider()
+        Button(role: .destructive) { store.playlists.delete(playlist.id) } label: { Label(L10n.text("Delete Playlist"), systemImage: "trash") }
+    }
+
+    #if os(iOS)
+    private static let titleFont = Font.subheadline.weight(.medium), subtitleFont = Font.caption
+    #elseif os(macOS)
+    private static let titleFont = Font.system(size: 12, weight: .medium), subtitleFont = Font.system(size: 11)
+    #endif
 }
 
 /// One playlist: its songs in the order they were added, played as one list. A song leaves from its menu.

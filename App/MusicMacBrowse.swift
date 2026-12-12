@@ -794,3 +794,41 @@ private struct MusicImmersiveGrid<Tile: View>: View {
         })
     }
 }
+
+/// A fixed number of square covers a row, sharing the page width evenly: six on the TV and three on a
+/// phone (user 12-12), each cover stretching to its column so no gap is left on the right. On the Mac
+/// as many columns as 180-point covers allow. Liked albums, liked playlists and My Playlists use it.
+struct MusicSquareCoverGrid<Item: Identifiable, Tile: View>: View {
+    let items: [Item]
+    @ViewBuilder let tile: (Item, CGFloat) -> Tile
+    @State private var width: CGFloat = 0
+
+    #if os(tvOS)
+    private let spacing: CGFloat = 40, rowSpacing: CGFloat = 40
+    #else
+    private let spacing: CGFloat = 16, rowSpacing: CGFloat = 20
+    #endif
+    private var columns: Int {
+        #if os(tvOS)
+        6
+        #elseif os(macOS)
+        max(1, Int((width + spacing) / (180 + spacing)))
+        #else
+        3
+        #endif
+    }
+    private var side: CGFloat { max(40, floor((width - spacing * CGFloat(columns - 1)) / CGFloat(columns))) }
+
+    var body: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: spacing, alignment: .top), count: columns),
+                  alignment: .center, spacing: rowSpacing) {
+            ForEach(items) { tile($0, side) }
+        }
+        .frame(maxWidth: .infinity)
+        .background(GeometryReader { proxy in
+            Color.clear
+                .onAppear { width = proxy.size.width }
+                .onChange(of: proxy.size.width) { _, new in width = new }
+        })
+    }
+}
