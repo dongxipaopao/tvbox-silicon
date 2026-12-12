@@ -961,6 +961,7 @@ private struct FakeCatalog: MusicCatalogSource {
     }
     let result = try await NeteaseMusicCatalog(transport: transport).fullPlaylist(id: "42")
     #expect(result.collection.trackCount == 1693)
+    #expect(result.collection.reportedTrackCount == nil)
     #expect(result.tracks.compactMap { $0.ids[.netease] } == ids.map { String($0) })
     #expect(transport.requests.count == 10)
 }
@@ -985,6 +986,64 @@ private struct FakeCatalog: MusicCatalogSource {
     let result = try await NeteaseMusicCatalog(transport: transport).fullPlaylist(id: "42")
     #expect(result.tracks.count == 1535)
     #expect(result.collection.trackCount == 1535)
+    #expect(result.collection.reportedTrackCount == 1537)
+}
+
+@Test func neteasePlaylistKeepsAShortIDListLabeledWithTheSourceCount() async throws {
+    // A mismatch the counter cannot explain (4 ids against a reported 6) still imports, but the
+    // copy is labeled: 4 saved, the source reports 6. Nothing passes as the full list.
+    let ids = Array(1...4)
+    let transport = FakeTransport { request in
+        let url = try #require(request.url)
+        func record(_ id: Int) -> [String: Any] { ["id": id, "name": "Track \(id)"] }
+        let payload: [String: Any]
+        if url.path.contains("playlist/detail") {
+            payload = ["code": 200, "playlist": ["id": 42, "name": "Short", "trackCount": 6,
+                       "trackIds": ids.map { ["id": $0] }, "tracks": [record(1)]]]
+        } else {
+            let query = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "ids" }?.value)
+            let batch = try JSONDecoder().decode([Int].self, from: Data(query.utf8))
+            payload = ["code": 200, "songs": batch.map(record)]
+        }
+        return MusicHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: payload))
+    }
+    let result = try await NeteaseMusicCatalog(transport: transport).fullPlaylist(id: "42")
+    #expect(result.tracks.count == 4)
+    #expect(result.collection.trackCount == 4)
+    #expect(result.collection.reportedTrackCount == 6)
+}
+
+@Test func neteasePlaylistWithoutTrackIDsRejectsAPreviewUnlessItIsTheWholeList() async throws {
+    // No trackIds: the hydrated prefix is a preview. 1 of a reported 6 is refused, not saved as
+    // the list, no matter how small the playlist is.
+    let transport = FakeTransport { _ in
+        let json = #"{"code":200,"playlist":{"id":42,"name":"Preview","trackCount":6,"tracks":[{"id":1,"name":"Track 1"}]}}"#
+        return MusicHTTPResponse(status: 200, body: Data(json.utf8))
+    }
+    await #expect(throws: MusicProviderError.invalidResponse("NetEase playlist ID list incomplete")) {
+        try await NeteaseMusicCatalog(transport: transport).fullPlaylist(id: "42")
+    }
+    #expect(transport.requests.count == 1)
+}
+
+@Test func neteasePlaylistDropsSongsTheSourceNoLongerExpandsAndLabelsTheDifference() async throws {
+    // Both ids arrive but the source expands only one: the saved copy keeps what exists and shows
+    // the source's count beside it instead of failing the whole import.
+    let transport = FakeTransport { request in
+        let url = try #require(request.url)
+        let payload: [String: Any]
+        if url.path.contains("playlist/detail") {
+            payload = ["code": 200, "playlist": ["id": 42, "name": "Locked", "trackCount": 2,
+                       "trackIds": [["id": 1], ["id": 2]], "tracks": [["id": 1, "name": "Track 1"]]]]
+        } else {
+            payload = ["code": 200, "songs": []]
+        }
+        return MusicHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: payload))
+    }
+    let result = try await NeteaseMusicCatalog(transport: transport).fullPlaylist(id: "42")
+    #expect(result.tracks.compactMap { $0.ids[.netease] } == ["1"])
+    #expect(result.collection.trackCount == 1)
+    #expect(result.collection.reportedTrackCount == 2)
 }
 
 @Test func neteasePlaylistRejectsAProviderTruncatedIDListWithoutGuessing() async throws {

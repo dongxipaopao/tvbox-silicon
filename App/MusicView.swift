@@ -941,8 +941,15 @@ struct MusicCollectionView: View {
     #endif
 
     static func details(_ collection: MusicCollection) -> String {
-        [collection.subtitle, collection.trackCount.map { L10n.text("%lld songs", $0) }, collection.year, collection.platform.name]
+        [collection.subtitle, collection.trackCount.map { trackCountDetail(count: $0, reported: collection.reportedTrackCount) }, collection.year, collection.platform.name]
             .compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// The saved count, with the source's own count beside it when they differ, so a partial copy
+    /// never wears the source's number as its own.
+    static func trackCountDetail(count: Int, reported: Int?) -> String {
+        guard let reported, reported > count else { return L10n.text("%lld songs", count) }
+        return L10n.text("%lld songs saved, the source reports %lld", count, reported)
     }
 
     var body: some View {

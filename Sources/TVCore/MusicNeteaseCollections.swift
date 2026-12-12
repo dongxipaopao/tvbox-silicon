@@ -29,12 +29,26 @@ extension NeteaseMusicCatalog: MusicCollectionSource {
         }
         var collection = parsed
         let initial = (payload["tracks"]?.array ?? []).compactMap(Self.track)
-        let explicitIDs = payload["trackIds"]?.array?.compactMap { $0["id"]?.string }
-        let rawIDs = explicitIDs ?? initial.compactMap { $0.ids[.netease] }
-        // trackIds is the complete order; trackCount lags the owner's deletions by a few and must not
-        // abort the import. Only a drastically shorter list means the provider truncated it (a preview).
-        if let reported = payload["trackCount"]?.int, rawIDs.count < max(reported - 10, reported / 2) {
-            throw MusicProviderError.invalidResponse("NetEase playlist ID list incomplete")
+        let reported = payload["trackCount"]?.int
+        let rawIDs: [String]
+        if let explicitIDs = payload["trackIds"]?.array?.compactMap({ $0["id"]?.string }), !explicitIDs.isEmpty {
+            // trackIds is the playlist's own order. The trackCount counter lags the owner's edits by a
+            // few, so it never gates the import; only a list under half the reported size is a broken
+            // (preview or truncated) response. Every accepted mismatch stays visible instead of
+            // passing as the full list: reportedTrackCount keeps the source's number next to the
+            // saved one, and small lists are never rescued by a tolerance window.
+            if let reported, explicitIDs.count < reported / 2 {
+                throw MusicProviderError.invalidResponse("NetEase playlist ID list incomplete")
+            }
+            rawIDs = explicitIDs
+        } else {
+            // Without trackIds the hydrated rows are only a preview: accept them as the list only
+            // when they are the whole list, never as a guess at it.
+            let initialIDs = initial.compactMap { $0.ids[.netease] }
+            guard let reported, initialIDs.count == reported else {
+                throw MusicProviderError.invalidResponse("NetEase playlist ID list incomplete")
+            }
+            rawIDs = initialIDs
         }
         var seen = Set<String>()
         let order = rawIDs.filter { !$0.isEmpty && seen.insert($0).inserted }
@@ -50,12 +64,17 @@ extension NeteaseMusicCatalog: MusicCollectionSource {
                 if let id = track.ids[.netease] { byID[id] = track }
             }
         }
+        // IDs the source no longer expands (songs deleted or locked at the source) drop out of the
+        // saved copy instead of failing the whole import; the saved count is what was actually kept.
         let tracks = order.compactMap { byID[$0] }
-        guard tracks.count == order.count else {
-            throw MusicProviderError.invalidResponse("NetEase omitted some playlist tracks")
+        collection.trackCount = tracks.count
+        // The source's own number is kept beside the saved one whenever they disagree, so no display
+        // presents a partial copy as complete.
+        if let reported, reported != tracks.count {
+            collection.reportedTrackCount = reported
+        } else if reported == nil, order.count != tracks.count {
+            collection.reportedTrackCount = order.count
         }
-        // The endpoint's trackCount lags edits; the hydrated order is the truth both displays agree on.
-        collection.trackCount = order.count
         return (collection, tracks)
     }
 
