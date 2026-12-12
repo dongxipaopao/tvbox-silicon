@@ -368,6 +368,12 @@ enum QALaunch {
             #else
             EmptyView()
             #endif
+        } else if section == self.section, page == "backup-restore-ui", UserDefaults.standard.bool(forKey: "qaIsolatedData") {
+            #if os(tvOS)
+            QABackupRestoreLauncher()
+            #else
+            EmptyView()
+            #endif
         } else if section == self.section, store.subscription == nil, page == "cloud-accounts" {
             CloudDriveView()
         } else if section == self.section, store.subscription == nil, let page, page.hasPrefix("cloud-login:"),
@@ -532,7 +538,7 @@ enum QALaunch {
 
     static func overrides(_ section: AppSection) -> Bool {
         guard section == self.section, let page else { return false }
-        if page == "backup-ui" { return UserDefaults.standard.bool(forKey: "qaIsolatedData") }
+        if page == "backup-ui" || page == "backup-restore-ui" { return UserDefaults.standard.bool(forKey: "qaIsolatedData") }
         return ["site", "setting", "detail", "open-detail", "channels", "runtime", "subscription", "arrange-subscriptions", "logs", "feedback", "telegram", "cache", "playback", "privacy", "licenses", "app-icon", "color-theme", "profiles", "account", "points", "cloud-login", "cloud-accounts", "subtitle-style", "book-sources", "drive-sign-in", "bilibili-account", "douyin-account", "douyin-login", "douyin-handoff", "bilibili-live", "live", "web-sign-in", "plugin-sign-in", "catpaw-sign-in", "folder", "files-title", "alist-add", "up", "comments", "chapters", "live-plugins", "live-plugin", "live-plugin-sign-in", "live-plugin-qr"].contains(page.split(separator: ":").first.map(String.init) ?? "")
     }
 }

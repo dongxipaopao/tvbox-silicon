@@ -3342,7 +3342,7 @@ final class TVMusicBackupAcceptance: XCTestCase {
 
     func testOriginalBackupPageRoundTripsSyntheticMusic() throws {
         let app = XCUIApplication(), remote = XCUIRemote.shared
-        let base = ["-qaSection", "settings", "-qaPage", "backup-ui", "-qaIsolatedData", "1", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let base = ["-qaSection", "settings", "-qaIsolatedData", "1", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         func element(_ key: String) -> XCUIElement { app.descendants(matching: .any)[key] }
         func select(_ key: String, limit: Int = 8) {
             let item = element(key)
@@ -3385,7 +3385,7 @@ final class TVMusicBackupAcceptance: XCTestCase {
             if app.buttons["Done"].exists, app.buttons["Done"].hasFocus { remote.press(.select) }
             else if app.keyboards.firstMatch.exists { remote.press(.menu) }
         }
-        app.launchArguments = base + ["-qaBackupFixture", "source"]
+        app.launchArguments = base + ["-qaPage", "backup-ui", "-qaBackupFixture", "source"]
         app.launch()
         select("backup.export")
         enter("backup.export.password"); enter("backup.export.confirm")
@@ -3396,9 +3396,14 @@ final class TVMusicBackupAcceptance: XCTestCase {
         let transport = String(decoding: encrypted, as: UTF8.self)
         XCTAssertFalse(transport.contains("QA-OMIT")); XCTAssertFalse(transport.contains("QA Portable Music List"))
         app.terminate()
-        app.launchArguments = base + ["-qaBackupFixture", "destination"]
+        app.launchArguments = base + ["-qaPage", "backup-restore-ui", "-qaBackupFixture", "destination"]
         app.launch()
-        select("backup.restore")
+        let restoreLauncher = app.buttons["qa.backup.restore.open"]
+        XCTAssertTrue(restoreLauncher.waitForExistence(timeout: 30))
+        let focused = NSPredicate(format: "hasFocus == true")
+        let ready = XCTNSPredicateExpectation(predicate: focused, object: restoreLauncher)
+        XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 8), .completed, "The isolated restore launcher never received focus")
+        remote.press(.select)
         _ = try exchange(loopback("backup.restore.address"), payload: encrypted)
         enter("backup.restore.password")
         select("backup.restore.unlock")

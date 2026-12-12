@@ -538,6 +538,24 @@ private struct TVBackupExportScreen: View {
     }
 }
 
+#if DEBUG
+/// Isolated UI-test launcher. The production modal and all restore behavior below are unchanged.
+struct QABackupRestoreLauncher: View {
+    @Environment(Store.self) private var store
+    @State private var showingRestore = false
+    @FocusState private var launchFocused: Bool
+
+    var body: some View {
+        Button(L10n.text("Restore from Backup")) { showingRestore = true }
+            .accessibilityIdentifier("qa.backup.restore.open")
+            .focused($launchFocused)
+            .task { launchFocused = true }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .fullScreenCover(isPresented: $showingRestore) { TVBackupRestoreScreen().environment(store) }
+    }
+}
+#endif
+
 private struct TVBackupRestoreScreen: View {
     @Environment(Store.self) private var store
     @Environment(\.dismiss) private var dismiss
