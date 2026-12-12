@@ -1,0 +1,168 @@
+diff --git a/App/MusicPlaybackSession.swift b/App/MusicPlaybackSession.swift
+index 91e163c..cf3a276 100644
+--- a/App/MusicPlaybackSession.swift
++++ b/App/MusicPlaybackSession.swift
+@@ -23,6 +23,9 @@ typealias MusicTrack = TVCore.MusicTrack
+         case failed(String)
+     }
+ 
++    /// QA hooks only: show a queue as the current one without resolving or playing anything.
++    func presetQueue(_ preset: MusicQueue) { queue = preset }
++
+     private(set) var queue: MusicQueue?
+     var track: MusicTrack? { queue?.current }
+     private(set) var selection: MusicPlaybackSelection?
+diff --git a/App/MusicPlaylistViews.swift b/App/MusicPlaylistViews.swift
+index 8542fbe..1085a78 100644
+--- a/App/MusicPlaylistViews.swift
++++ b/App/MusicPlaylistViews.swift
+@@ -67,6 +67,10 @@ struct MusicPlaylistsView: View {
+     @State private var creating = false
+     @State private var renaming: MusicPlaylist?
+     @State private var name = ""
++    #if DEBUG
++    /// `-qaOpenPlaylist 1` opens the first playlist's page once one exists, for screenshot and UI QA.
++    @State private var qaOpenFirst = UserDefaults.standard.bool(forKey: "qaOpenPlaylist")
++    #endif
+ 
+     static var title: String { L10n.text("My Playlists") }
+ 
+@@ -113,6 +117,15 @@ struct MusicPlaylistsView: View {
+         #if os(tvOS)
+         .onPlayPauseCommand { store.music.toggle() }
+         #endif
++        #if DEBUG
++        .navigationDestination(isPresented: $qaOpenFirst) {
++            #if os(macOS)
++            MusicPlaylistView(id: store.playlists.playlists.first?.id ?? "").musicBar()
++            #else
++            MusicPlaylistView(id: store.playlists.playlists.first?.id ?? "")
++            #endif
++        }
++        #endif
+         .musicPlaylistNamePrompt(L10n.text("New Playlist"), isPresented: $creating, name: $name, confirm: L10n.text("Create")) {
+             store.playlists.create(name: name, fallback: L10n.text("Untitled Playlist"))
+         }
+diff --git a/App/QALaunch.swift b/App/QALaunch.swift
+index 659f3a3..c12d461 100644
+--- a/App/QALaunch.swift
++++ b/App/QALaunch.swift
+@@ -163,15 +163,34 @@ enum QALaunch {
+         // the QA server's poster as cover art, so the square-cover pages show real tiles offline.
+         if UserDefaults.standard.bool(forKey: "qaMusicCovers") {
+             let cover = URL(string: "http://127.0.0.1:8765/poster.png")
+-            store.favorites.like(MusicCollection(kind: .album, platform: .netease, collectionID: "qa-album",
+-                                                 title: "QA 专辑", subtitle: "QA 歌手", artwork: cover, trackCount: 10))
+-            store.favorites.like(MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-liked-playlist",
+-                                                 title: "QA 喜欢的歌单", subtitle: "QA 作者", artwork: cover, trackCount: 20))
+-            let tracks = (1...8).map { MusicTrack(platform: .netease, songID: "qa-song-\($0)", title: "QA 曲目 \($0)",
+-                                                  artists: ["QA 歌手"], duration: 200, artwork: cover) }
++            // Seven of each, so a row's column count shows in one screenshot (3/3/1 on a phone, 6/1 on the TV).
++            for i in 1...7 {
++                store.favorites.like(MusicCollection(kind: .album, platform: .netease, collectionID: "qa-album-\(i)",
++                                                     title: "QA 专辑 \(i)", subtitle: "QA 歌手", artwork: cover, trackCount: 10))
++            }
++            for i in 1...7 {
++                store.favorites.like(MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-liked-playlist-\(i)",
++                                                     title: "QA 喜欢的歌单 \(i)", subtitle: "QA 作者", artwork: cover, trackCount: 20))
++            }
++            // The imported one is long enough to scroll, for the locate-playing button.
++            let tracks = (1...30).map { MusicTrack(platform: .netease, songID: "qa-song-\($0)", title: "QA 曲目 \($0)",
++                                                   artists: ["QA 歌手"], duration: 200, artwork: cover) }
+             store.playlists.importPlaylist(MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-imported",
+-                                                           title: "QA 导入歌单", subtitle: "QA 作者", artwork: cover, trackCount: 8),
++                                                           title: "QA 导入歌单", subtitle: "QA 作者", artwork: cover, trackCount: 30),
+                                            tracks: tracks)
++            for i in 2...7 {
++                store.playlists.importPlaylist(MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-imported-\(i)",
++                                                               title: "QA 导入歌单 \(i)", subtitle: "QA 作者", artwork: cover, trackCount: 3),
++                                               tracks: Array(tracks.prefix(3)))
++            }
++            // `-qaMusicQueueAt <n>`: the seeded playlist's nth song (0-based) shows as playing, without
++            // starting playback. `-qaMusicQueueForeign 1`: a song no seeded playlist has.
++            if let at = UserDefaults.standard.string(forKey: "qaMusicQueueAt").flatMap(Int.init), at >= 0, at < tracks.count {
++                store.music.presetQueue(MusicQueue(tracks: tracks, start: at, source: "QA 导入歌单"))
++            } else if UserDefaults.standard.bool(forKey: "qaMusicQueueForeign") {
++                let foreign = MusicTrack(platform: .qq, songID: "qa-foreign", title: "QA 外来曲目", artists: ["QA 歌手"], duration: 200)
++                store.music.presetQueue(MusicQueue(tracks: [foreign], start: 0, source: "QA"))
++            }
+         }
+         if let section { store.section = section }
+         if let page, page.hasPrefix("search:") {
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index afa7aec..0d31a98 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -36,6 +36,72 @@ final class TVNavigationUITests: XCTestCase {
+         }
+     }
+ 
++    /// Square covers column counts (user 12-12): seven seeded cards per page, so the frames prove
++    /// six a row on the TV (6+1) rather than one card proving only that it is square.
++    func testMusicSquareCoverColumnsQA() throws {
++        let scenes: [(String, String, [String])] = [
++            ("liked-albums", "QA 专辑 ", ["-qaMusicLiked", "albums"]),
++            ("liked-playlists", "QA 喜欢的歌单 ", ["-qaMusicLiked", "playlists"]),
++            ("my-playlists", "QA 导入歌单", ["-qaMyPlaylists", "1"]),
++        ]
++        for (name, prefix, extra) in scenes {
++            let app = XCUIApplication()
++            app.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaIsolatedData", "1",
++                                   "-qaSubscription", "http://127.0.0.1:8776/config.json",
++                                   "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"] + extra
++            app.launch()
++            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not come up for \(name)")
++            let cards = (1...7).compactMap { i in
++                app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix + String(i))).firstMatch
++            }.filter { $0.waitForExistence(timeout: 20) }
++            XCTAssertEqual(cards.count, 7, "\(name): expected 7 cards, saw \(cards.count)")
++            // Group the cards' frames by their top edge: [6, 1] says six a row, one wrapped.
++            var rows: [Int: Int] = [:]
++            for card in cards { rows[Int(card.frame.minY.rounded()), default: 0] += 1 }
++            XCTAssertEqual(rows.values.sorted(by: >), [6, 1], "\(name): rows were \(rows.values.sorted(by: >))")
++            app.terminate()
++        }
++    }
++
++    /// The imported playlist's locate-playing button (user 12-12, 15:41): the remote scrolls the
++    /// list to the playing song and focus lands on its row; a song from elsewhere leaves it off.
++    func testMusicPlaylistLocateQA() throws {
++        let app = XCUIApplication()
++        app.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaMyPlaylists", "1", "-qaOpenPlaylist", "1",
++                               "-qaMusicQueueAt", "24", "-qaIsolatedData", "1",
++                               "-qaSubscription", "http://127.0.0.1:8776/config.json",
++                               "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
++        app.launch()
++        let locate = app.buttons["playlist.locate"]
++        XCTAssertTrue(locate.waitForExistence(timeout: 60), "The locate button did not appear")
++        XCTAssertTrue(locate.isEnabled, "A song from this list is playing: the button should be on")
++        // The playing row starts off screen: the lazy list has not rendered it.
++        let target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "QA 曲目 25")).firstMatch
++        XCTAssertFalse(target.exists, "The 25th row should not be on screen yet")
++        // Focus the button with the remote, as a person would.
++        let remote = XCUIRemote.shared
++        for _ in 0..<8 where !locate.hasFocus { remote.press(.right); sleep(1) }
++        if !locate.hasFocus { for _ in 0..<6 where !locate.hasFocus { remote.press(.down); sleep(1) } }
++        XCTAssertTrue(locate.hasFocus, "The locate button did not take focus")
++        remote.press(.select)
++        // The list scrolls there and the row renders, then focus follows onto it.
++        XCTAssertTrue(target.waitForExistence(timeout: 15), "The list did not scroll to the playing row")
++        XCTAssertTrue(target.waitForExistence(timeout: 1) && target.hasFocus, "Focus did not land on the playing row")
++        app.terminate()
++
++        // A song from somewhere else: the button stays greyed out.
++        let foreign = XCUIApplication()
++        foreign.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaMyPlaylists", "1", "-qaOpenPlaylist", "1",
++                                   "-qaMusicQueueForeign", "1", "-qaIsolatedData", "1",
++                                   "-qaSubscription", "http://127.0.0.1:8776/config.json",
++                                   "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
++        foreign.launch()
++        let off = foreign.buttons["playlist.locate"]
++        XCTAssertTrue(off.waitForExistence(timeout: 60), "The locate button did not appear")
++        XCTAssertFalse(off.isEnabled, "A foreign song is playing: the button should be off")
++        foreign.terminate()
++    }
++
+     /// Back on a video page whose details are still loading returns to the source. With nothing
+     /// focusable on the page, tvOS used to hand the press to the system, which left the app.
+     func testBackWhileDetailsLoadReturnsToTheSource() throws {
