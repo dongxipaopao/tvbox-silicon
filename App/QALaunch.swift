@@ -159,6 +159,20 @@ enum QALaunch {
                 }
             }
         }
+        // `-qaMusicCovers 1`: a synthetic liked album, a liked playlist and an imported playlist with
+        // the QA server's poster as cover art, so the square-cover pages show real tiles offline.
+        if UserDefaults.standard.bool(forKey: "qaMusicCovers") {
+            let cover = URL(string: "http://127.0.0.1:8765/poster.png")
+            store.favorites.like(MusicCollection(kind: .album, platform: .netease, collectionID: "qa-album",
+                                                 title: "QA 专辑", subtitle: "QA 歌手", artwork: cover, trackCount: 10))
+            store.favorites.like(MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-liked-playlist",
+                                                 title: "QA 喜欢的歌单", subtitle: "QA 作者", artwork: cover, trackCount: 20))
+            let tracks = (1...8).map { MusicTrack(platform: .netease, songID: "qa-song-\($0)", title: "QA 曲目 \($0)",
+                                                  artists: ["QA 歌手"], duration: 200, artwork: cover) }
+            store.playlists.importPlaylist(MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-imported",
+                                                           title: "QA 导入歌单", subtitle: "QA 作者", artwork: cover, trackCount: 8),
+                                           tracks: tracks)
+        }
         if let section { store.section = section }
         if let page, page.hasPrefix("search:") {
             // Let the tab settle first: switching sections suspends a search that is already running.

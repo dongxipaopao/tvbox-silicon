@@ -1,2 +1,0 @@
-1-change-covers-qa.diff
-2-change-covers-qa.txt

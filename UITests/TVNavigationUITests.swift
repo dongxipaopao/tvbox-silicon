@@ -12,6 +12,30 @@ final class TVNavigationUITests: XCTestCase {
         _ = semaphore.wait(timeout: .now() + 10)
     }
 
+    /// The Liked albums, Liked playlists and My Playlists pages as square covers with synthetic
+    /// seeded data (user 12-12): one screenshot each for visual QA, no real account or network.
+    func testMusicSquareCoversQA() throws {
+        func snap(_ name: String, _ app: XCUIApplication) {
+            let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
+        }
+        let scenes: [(String, [String])] = [
+            ("26a-liked-albums", ["-qaMusicLiked", "albums"]),
+            ("26b-liked-playlists", ["-qaMusicLiked", "playlists"]),
+            ("26c-my-playlists", ["-qaMyPlaylists", "1"]),
+        ]
+        for (name, extra) in scenes {
+            let app = XCUIApplication()
+            app.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaIsolatedData", "1",
+                                   "-qaSubscription", "http://127.0.0.1:8776/config.json",
+                                   "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"] + extra
+            app.launch()
+            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not come up for \(name)")
+            sleep(12)
+            snap(name, app)
+            app.terminate()
+        }
+    }
+
     /// Back on a video page whose details are still loading returns to the source. With nothing
     /// focusable on the page, tvOS used to hand the press to the system, which left the app.
     func testBackWhileDetailsLoadReturnsToTheSource() throws {

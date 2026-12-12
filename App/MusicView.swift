@@ -45,6 +45,10 @@ struct MusicView: View {
     /// Downloaded Songs.
     @State private var qaDownloaded = false
     @State private var qaDownloads = UserDefaults.standard.bool(forKey: "qaMusicDownloads")
+    /// `-qaMusicLiked albums|playlists` opens Liked on that chip; `-qaMyPlaylists 1` opens My Playlists.
+    @State private var qaLikedAlbums = UserDefaults.standard.string(forKey: "qaMusicLiked") == "albums"
+    @State private var qaLikedPlaylists = UserDefaults.standard.string(forKey: "qaMusicLiked") == "playlists"
+    @State private var qaMyPlaylists = UserDefaults.standard.bool(forKey: "qaMyPlaylists")
     #endif
 
     /// The Apple TV's keyboard opens from the magnifier fixed at the top right; elsewhere the page's own control opens it.
@@ -214,6 +218,29 @@ struct MusicView: View {
             MusicCollectionView(collection: $0).musicBar()
             #else
             MusicCollectionView(collection: $0)
+            #endif
+        }
+        #endif
+        #if DEBUG
+        .navigationDestination(isPresented: $qaLikedAlbums) {
+            #if os(macOS)
+            MusicLikedView(initialKind: .albums).musicBar()
+            #else
+            MusicLikedView(initialKind: .albums)
+            #endif
+        }
+        .navigationDestination(isPresented: $qaLikedPlaylists) {
+            #if os(macOS)
+            MusicLikedView(initialKind: .playlists).musicBar()
+            #else
+            MusicLikedView(initialKind: .playlists)
+            #endif
+        }
+        .navigationDestination(isPresented: $qaMyPlaylists) {
+            #if os(macOS)
+            MusicPlaylistsView().musicBar()
+            #else
+            MusicPlaylistsView()
             #endif
         }
         #endif
