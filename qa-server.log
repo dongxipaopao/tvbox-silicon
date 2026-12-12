@@ -1,0 +1,10 @@
+QA subscription: http://127.0.0.1:8765/config.json
+"GET /config.json HTTP/1.1" 200 -
+"GET /failure?filter=true HTTP/1.1" 503 -
+"GET /poster.png HTTP/1.1" 200 -
+"GET /config.json HTTP/1.1" 200 -
+"GET /api?filter=true HTTP/1.1" 200 -
+"GET /config.json HTTP/1.1" 200 -
+"GET /nocat?filter=true HTTP/1.1" 200 -
+"GET /config.json HTTP/1.1" 200 -
+"GET /empty?filter=true HTTP/1.1" 200 -
