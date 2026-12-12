@@ -1,0 +1,49 @@
+--- a/App/MusicPlaylistViews.swift
++++ b/App/MusicPlaylistViews.swift
+@@ -221,6 +221,15 @@
+         ScrollViewReader { proxy in
+         ScrollView {
+             LazyVStack(alignment: .leading, spacing: MusicLayout.rowSpacing) {
++                #if DEBUG
++                if UserDefaults.standard.bool(forKey: "qaOpenPlaylist") && UserDefaults.standard.bool(forKey: "qaIsolatedData") {
++                    let source = playlist?.source?.collectionID == "qa-imported" ? "qa-imported" : (playlist == nil ? "missing" : "other")
++                    let current = store.music.track?.songID
++                    let song = current == "qa-song-25" ? "qa-song-25" : current == "qa-foreign" ? "qa-foreign" : (current == nil ? "none" : "other")
++                    Text("fixture=\(source); count=\(tracks.count); current=\(song); match=\(playing.map { String($0) } ?? "none")")
++                        .accessibilityIdentifier("qa.playlist.locate.state")
++                }
++                #endif
+                 header(tracks, title: title, playing: playing) {
+                     guard let playing else { return }
+                     withAnimation { proxy.scrollTo(tracks[playing].id, anchor: .center) }
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -82,7 +82,16 @@
+         app.launch()
+         let locate = app.buttons["playlist.locate"]
+         XCTAssertTrue(locate.waitForExistence(timeout: 60), "The locate button did not appear")
+-        XCTAssertTrue(locate.isEnabled, "A song from this list is playing: the button should be on")
++        let state = app.staticTexts["qa.playlist.locate.state"]
++        XCTAssertTrue(state.waitForExistence(timeout: 10), "Missing locate fixture diagnostics")
++        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: locate)
++        let enabledResult = XCTWaiter.wait(for: [enabled], timeout: 10)
++        print("QA locate state: \(state.label); buttonEnabled=\(locate.isEnabled)")
++        XCTAssertTrue(state.label.contains("fixture=qa-imported; count=30; current=qa-song-25; match=24"), "Fixture did not reach the expected playlist and playback state: \(state.label)")
++        guard enabledResult == .completed else {
++            XCTFail("Locate is disabled; see the synthetic playlist/playback state above")
++            return
++        }
+         // The playing row starts off screen: the lazy list has not rendered it.
+         let target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "QA 曲目 25")).firstMatch
+         XCTAssertFalse(target.exists && app.frame.intersects(target.frame), "The 25th row should not be visible yet")
+@@ -108,6 +117,10 @@
+         foreign.launch()
+         let off = foreign.buttons["playlist.locate"]
+         XCTAssertTrue(off.waitForExistence(timeout: 60), "The locate button did not appear")
++        let foreignState = foreign.staticTexts["qa.playlist.locate.state"]
++        XCTAssertTrue(foreignState.waitForExistence(timeout: 10))
++        print("QA locate foreign: \(foreignState.label); buttonEnabled=\(off.isEnabled)")
++        XCTAssertTrue(foreignState.label.contains("fixture=qa-imported; count=30; current=qa-foreign; match=none"))
+         XCTAssertFalse(off.isEnabled, "A foreign song is playing: the button should be off")
+         foreign.terminate()
+     }
