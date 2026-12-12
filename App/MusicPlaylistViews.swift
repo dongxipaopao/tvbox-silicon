@@ -68,7 +68,7 @@ struct MusicPlaylistsView: View {
     @State private var renaming: MusicPlaylist?
     @State private var name = ""
     #if DEBUG
-    /// `-qaOpenPlaylist 1` opens the first playlist's page once one exists, for screenshot and UI QA.
+    /// `-qaOpenPlaylist 1` opens the long synthetic playlist, not necessarily the first local row.
     @State private var qaOpenFirst = UserDefaults.standard.bool(forKey: "qaOpenPlaylist")
     #endif
 
@@ -120,9 +120,9 @@ struct MusicPlaylistsView: View {
         #if DEBUG
         .navigationDestination(isPresented: $qaOpenFirst) {
             #if os(macOS)
-            MusicPlaylistView(id: store.playlists.playlists.first?.id ?? "").musicBar()
+            MusicPlaylistView(id: store.playlists.playlists.first { $0.source?.collectionID == "qa-imported" }?.id ?? "").musicBar()
             #else
-            MusicPlaylistView(id: store.playlists.playlists.first?.id ?? "")
+            MusicPlaylistView(id: store.playlists.playlists.first { $0.source?.collectionID == "qa-imported" }?.id ?? "")
             #endif
         }
         #endif
@@ -154,6 +154,7 @@ private struct MusicMyPlaylistTile: View {
                             poster: playlist.tracks.first?.artwork, square: true, side: side, symbol: "music.note.list")
         }
         .cardButton()
+        .accessibilityIdentifier("music.myPlaylist.cover." + (playlist.source?.collectionID ?? playlist.id))
         .contextMenu { menu }
         #else
         RouteLink { MusicPlaylistView(id: playlist.id) } label: {
@@ -169,6 +170,7 @@ private struct MusicMyPlaylistTile: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        .accessibilityIdentifier("music.myPlaylist.cover." + (playlist.source?.collectionID ?? playlist.id))
         .contextMenu { menu }
         #endif
     }
@@ -250,6 +252,9 @@ struct MusicPlaylistView: View {
                     #endif
                 }
             }
+            #if os(tvOS)
+            .focusScope(rows)
+            #endif
             .glassRowInsets()
             .pageContainer()
         }
@@ -264,6 +269,9 @@ struct MusicPlaylistView: View {
         .onPlayPauseCommand { store.music.toggle() }
         #endif
         .task(id: playlist?.source?.id) {
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "qaMusicCovers"), playlist?.source?.collectionID == "qa-imported" { return }
+            #endif
             guard playlist?.source != nil, !refreshing else { return }
             refreshing = true
             refreshFailed = false

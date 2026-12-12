@@ -51,14 +51,22 @@ final class TVNavigationUITests: XCTestCase {
                                    "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"] + extra
             app.launch()
             XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not come up for \(name)")
-            let cards = (1...7).compactMap { i in
-                app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix + String(i))).firstMatch
-            }.filter { $0.waitForExistence(timeout: 20) }
+            let cards = (1...7).map { i in
+                if name == "my-playlists" {
+                    let source = i == 1 ? "qa-imported" : "qa-imported-" + String(i)
+                    return app.buttons["music.myPlaylist.cover." + source]
+                }
+                return app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix + String(i))).firstMatch
+            }.filter { $0.waitForExistence(timeout: 10) }
             XCTAssertEqual(cards.count, 7, "\(name): expected 7 cards, saw \(cards.count)")
             // Group the cards' frames by their top edge: [6, 1] says six a row, one wrapped.
             var rows: [Int: Int] = [:]
             for card in cards { rows[Int(card.frame.minY.rounded()), default: 0] += 1 }
             XCTAssertEqual(rows.values.sorted(by: >), [6, 1], "\(name): rows were \(rows.values.sorted(by: >))")
+            let screenshot = XCTAttachment(screenshot: app.screenshot())
+            screenshot.name = "square-covers-" + name
+            screenshot.lifetime = .keepAlways
+            add(screenshot)
             app.terminate()
         }
     }
@@ -77,7 +85,7 @@ final class TVNavigationUITests: XCTestCase {
         XCTAssertTrue(locate.isEnabled, "A song from this list is playing: the button should be on")
         // The playing row starts off screen: the lazy list has not rendered it.
         let target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "QA 曲目 25")).firstMatch
-        XCTAssertFalse(target.exists, "The 25th row should not be on screen yet")
+        XCTAssertFalse(target.exists && app.frame.intersects(target.frame), "The 25th row should not be visible yet")
         // Focus the button with the remote, as a person would.
         let remote = XCUIRemote.shared
         for _ in 0..<8 where !locate.hasFocus { remote.press(.right); sleep(1) }
@@ -86,7 +94,9 @@ final class TVNavigationUITests: XCTestCase {
         remote.press(.select)
         // The list scrolls there and the row renders, then focus follows onto it.
         XCTAssertTrue(target.waitForExistence(timeout: 15), "The list did not scroll to the playing row")
-        XCTAssertTrue(target.waitForExistence(timeout: 1) && target.hasFocus, "Focus did not land on the playing row")
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in target.exists && target.hasFocus }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 5), .completed, "Focus did not land on the playing row")
+        XCTAssertTrue(app.frame.intersects(target.frame), "The playing row is focused but not visible")
         app.terminate()
 
         // A song from somewhere else: the button stays greyed out.

@@ -23,8 +23,10 @@ typealias MusicTrack = TVCore.MusicTrack
         case failed(String)
     }
 
+    #if DEBUG
     /// QA hooks only: show a queue as the current one without resolving or playing anything.
     func presetQueue(_ preset: MusicQueue) { queue = preset }
+    #endif
 
     private(set) var queue: MusicQueue?
     var track: MusicTrack? { queue?.current }
