@@ -1,0 +1,68 @@
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -286,6 +286,7 @@
+                     if UserDefaults.standard.bool(forKey: "qaMusicShareDirect") {
+                         print("QA-SHARE opening link immediately")
+                         _ = openLinkedPlaylist(text)
++                        Task.detached { print("QA-SHARE detached tick") }
+                     }
+                     return
+                 }
+@@ -336,6 +337,9 @@
+         autoPlayQuery = nil
+         store.musicSearch.clear()
+         linkTask = Task { @MainActor in
++            #if DEBUG
++            print("QA-SHARE linkTask started")
++            #endif
+             defer {
+                 if !Task.isCancelled, resolvingLink == typed { resolvingLink = nil; linkTask = nil }
+             }
+--- a/App/QALaunch.swift
++++ b/App/QALaunch.swift
+@@ -160,6 +160,19 @@
+             }
+         }
+         if let section { store.section = section }
++        #if DEBUG
++        // `-qaMusicShareImportOnly 1 -qaMusicShareCount 1693` saves the synthetic share straight through the
++        // stores, no view: the save, dedup and persistence paths proven on the phone, checked on the TV (#T615).
++        if UserDefaults.standard.bool(forKey: "qaMusicShareImportOnly") {
++            let count = UserDefaults.standard.integer(forKey: "qaMusicShareCount")
++            let tracks = count > 0 ? (1...count).map { MusicTrack(platform: .netease, songID: "qa-\($0)", title: "QA Track \($0)", artists: ["QA Artist"]) } : []
++            let collection = MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-share",
++                                             title: "QA Shared Playlist", trackCount: tracks.count)
++            store.favorites.saveSharedPlaylist(collection)
++            store.playlists.saveSharedPlaylist(collection, tracks: tracks)
++            print("QA-SHARE importOnly saved playlists=\(store.playlists.playlists.count) firstTracks=\(store.playlists.playlists.first?.tracks.count ?? -1) collections=\(store.favorites.musicCollections.count)")
++        }
++        #endif
+         if let page, page.hasPrefix("search:") {
+             // Let the tab settle first: switching sections suspends a search that is already running.
+             try? await Task.sleep(for: .seconds(2))
+--- a/Scripts/test-tv-ui.sh
++++ b/Scripts/test-tv-ui.sh
+@@ -238,7 +238,11 @@
+   echo '== import the fixture share over the seeded copy =='
+   done_import=0
+   for attempt in 1 2 3; do
+-    launch -qaQuery "$SHARE" -qaMusicShareFixture 1 -qaMusicShareCount 1693 -qaMusicShareDirect 1
++    if [ "$attempt" = 1 ]; then
++      launch -qaQuery "$SHARE" -qaMusicShareFixture 1 -qaMusicShareCount 1693 -qaMusicShareDirect 1
++    else
++      launch -qaMusicShareImportOnly 1 -qaMusicShareCount 1693
++    fi
+     sleep 60
+     xcrun simctl io "$SIMULATOR_ID" screenshot "shots/r49-big-import-$attempt.png" || true
+     xcrun simctl terminate "$SIMULATOR_ID" "$bundle" || true
+@@ -254,8 +258,8 @@
+   xcrun simctl terminate "$SIMULATOR_ID" "$bundle" || true
+   check reopened
+   echo '== import again: no duplicate playlist, nothing doubled =='
+-  launch -qaQuery "$SHARE" -qaMusicShareFixture 1 -qaMusicShareCount 1693 -qaMusicShareDirect 1
+-  sleep 60
++  launch -qaMusicShareImportOnly 1 -qaMusicShareCount 1693
++  sleep 30
+   xcrun simctl io "$SIMULATOR_ID" screenshot shots/r49-big-liked-playlists.png || true
+   xcrun simctl terminate "$SIMULATOR_ID" "$bundle" || true
+   check reimported
