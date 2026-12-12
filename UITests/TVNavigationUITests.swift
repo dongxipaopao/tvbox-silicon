@@ -3342,7 +3342,7 @@ final class TVMusicBackupAcceptance: XCTestCase {
 
     func testOriginalBackupPageRoundTripsSyntheticMusic() throws {
         let app = XCUIApplication(), remote = XCUIRemote.shared
-        let base = ["-qaSection", "settings", "-qaIsolatedData", "1", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        let base = ["-qaSection", "settings", "-qaPage", "backup-ui", "-qaIsolatedData", "1", "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         func element(_ key: String) -> XCUIElement { app.descendants(matching: .any)[key] }
         func select(_ key: String, limit: Int = 8) {
             let item = element(key)
@@ -3378,13 +3378,6 @@ final class TVMusicBackupAcceptance: XCTestCase {
             XCTAssertEqual(reply.status, 200)
             return try XCTUnwrap(reply.data)
         }
-        func openBackupSettings() {
-            let settings = app.buttons["Add Subscription"].firstMatch
-            XCTAssertTrue(settings.waitForExistence(timeout: 60), "Settings did not load")
-            if app.buttons["OK"].firstMatch.exists { remote.press(.select); sleep(2) }
-            remote.press(.right); sleep(1)
-            select("Back Up or Restore", limit: 20)
-        }
         let password = "SyntheticQA2026"
         func enter(_ key: String) {
             select(key)
@@ -3394,7 +3387,6 @@ final class TVMusicBackupAcceptance: XCTestCase {
         }
         app.launchArguments = base + ["-qaBackupFixture", "source"]
         app.launch()
-        openBackupSettings()
         select("backup.export")
         enter("backup.export.password"); enter("backup.export.confirm")
         select("backup.export.start")
@@ -3406,7 +3398,6 @@ final class TVMusicBackupAcceptance: XCTestCase {
         app.terminate()
         app.launchArguments = base + ["-qaBackupFixture", "destination"]
         app.launch()
-        openBackupSettings()
         select("backup.restore")
         _ = try exchange(loopback("backup.restore.address"), payload: encrypted)
         enter("backup.restore.password")
