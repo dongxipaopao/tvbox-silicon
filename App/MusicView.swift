@@ -21,6 +21,9 @@ struct MusicView: View {
     @State private var autoPlayQuery: String?
     /// A successful share opens Liked with its Playlists filter selected.
     @State private var showsLikedPlaylists = false
+    #if DEBUG
+    @State private var qaR49OpenPlaylist = UserDefaults.standard.bool(forKey: "qaIsolatedData") && UserDefaults.standard.bool(forKey: "qaR49OpenPlaylist")
+    #endif
     /// The link text being resolved, and the text that failed, so one paste resolves once.
     @State private var resolvingLink: String?
     @State private var failedLink: String?
@@ -200,6 +203,13 @@ struct MusicView: View {
         }
         #endif
         #if DEBUG
+        .navigationDestination(isPresented: $qaR49OpenPlaylist) {
+            if let list = store.playlists.playlists.first(where: { $0.source?.collectionID == "9000000049" }) {
+                MusicPlaylistView(id: list.id)
+            } else {
+                ProgressView()
+            }
+        }
         .navigationDestination(isPresented: $qaDownloads) {
             #if os(macOS)
             MusicDownloadsView().musicBar()
@@ -339,7 +349,9 @@ struct MusicView: View {
             do {
                 let imported: (collection: MusicCollection, tracks: [MusicTrack])
                 #if DEBUG
-                if UserDefaults.standard.bool(forKey: "qaMusicShareFixture") {
+                if UserDefaults.standard.bool(forKey: "qaR49Playlist") && UserDefaults.standard.bool(forKey: "qaIsolatedData") {
+                    imported = QALaunch.r49PlaylistFixture()
+                } else if UserDefaults.standard.bool(forKey: "qaMusicShareFixture") {
                     imported = (MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-share", title: "QA Shared Playlist"), [])
                 } else {
                     imported = try await MusicSharedLink.neteasePlaylistWithTracks(in: typed)
@@ -736,6 +748,9 @@ private struct MusicCollectionRow: View {
             .contentShape(Rectangle())
         }
         .glassRow()
+        #if DEBUG
+        .accessibilityIdentifier(collection.collectionID == "9000000049" ? "qa.r49.liked" : "")
+        #endif
         // On Apple TV, a long press.
         .contextMenu {
             MusicCollectionLikeButton(collection: collection)

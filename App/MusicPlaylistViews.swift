@@ -105,6 +105,9 @@ struct MusicPlaylistsView: View {
                         .contentShape(Rectangle())
                     }
                     .glassRow()
+                    #if DEBUG
+                    .accessibilityIdentifier(playlist.source?.collectionID == "9000000049" ? "qa.r49.local" : "")
+                    #endif
                     // On Apple TV, a long press.
                     .contextMenu {
                         Button { store.music.play(MusicQueue(tracks: playlist.tracks, start: 0, source: playlist.name)) } label: {
@@ -230,6 +233,10 @@ struct MusicPlaylistView: View {
         .onDisappear { locateTarget = nil }
         #endif
         .task(id: playlist?.source?.id) {
+            #if DEBUG
+            if UserDefaults.standard.bool(forKey: "qaR49Playlist") && UserDefaults.standard.bool(forKey: "qaIsolatedData") &&
+               playlist?.source?.collectionID == "9000000049" { return }
+            #endif
             guard playlist?.source != nil, !refreshing else { return }
             refreshing = true
             refreshFailed = false

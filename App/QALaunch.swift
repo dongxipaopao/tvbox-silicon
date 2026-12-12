@@ -45,6 +45,14 @@ enum QALaunch {
     }
     #endif
 
+    static func r49PlaylistFixture() -> (collection: MusicCollection, tracks: [MusicTrack]) {
+        let tracks = (1...1535).map { MusicTrack(platform: .netease, songID: "r49-\($0)", title: "QA Song \($0)", artists: ["QA Artist"], duration: 200) }
+        var list = MusicCollection(kind: .playlist, platform: .netease, collectionID: "9000000049", title: "QA R49 Source Playlist", trackCount: tracks.count)
+        list.reportedTrackCount = 1537
+        list.partialTrackFetch = true
+        return (list, tracks)
+    }
+
     @MainActor static func start(_ store: Store) async {
         #if os(iOS)
         // Temporary screenshot sessions only; a regular launch restores normal auto-lock.
@@ -157,6 +165,31 @@ enum QALaunch {
                     store.playbackHistory.record(PlaybackHistoryContext(origin: config.origin, site: site, video: video, episode: episode),
                                                  position: 30 + Double(index * 11 % 80), duration: 120)
                 }
+            }
+        }
+        if UserDefaults.standard.bool(forKey: "qaIsolatedData"),
+           UserDefaults.standard.bool(forKey: "qaR49Playlist") {
+            let fixture = Self.r49PlaylistFixture()
+            let reopen = UserDefaults.standard.bool(forKey: "qaR49Reopen")
+            if !reopen {
+                var oldSource = fixture.collection
+                oldSource.trackCount = 1537
+                oldSource.reportedTrackCount = nil
+                oldSource.partialTrackFetch = nil
+                let old = store.playlists.importPlaylist(oldSource, tracks: Array(fixture.tracks.prefix(500)))
+                if !UserDefaults.standard.bool(forKey: "qaR49LocateOnly") {
+                    store.favorites.like(oldSource)
+                    let locals = ["r49-local-a", "r49-local-b"].map { MusicTrack(platform: .qq, songID: $0, title: $0, artists: []) }
+                    _ = store.playlists.add(locals, to: old.id)
+                    store.playlists.remove(fixture.tracks[0], from: old.id)
+                    store.playlists.rename(old.id, to: "QA R49 Saved Playlist")
+                }
+            }
+            if UserDefaults.standard.bool(forKey: "qaR49Foreign") {
+                let song = MusicTrack(platform: .qq, songID: "r49-foreign", title: "QA Foreign Song", artists: ["QA Artist"])
+                store.music.presetR49Queue(MusicQueue(tracks: [song]))
+            } else {
+                store.music.presetR49Queue(MusicQueue(tracks: fixture.tracks, start: 24))
             }
         }
         if let section { store.section = section }

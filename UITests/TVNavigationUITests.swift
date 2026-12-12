@@ -3309,4 +3309,56 @@ final class TVNavigationUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 }
+final class R49PlaylistTVAcceptance: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    private func launch(foreign: Bool = false) {
+        let app = XCUIApplication()
+        app.launchArguments = ["-qaSection", "music", "-qaIsolatedData", "1", "-qaR49Playlist", "1", "-qaR49LocateOnly", "1", "-qaR49OpenPlaylist", "1",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + (foreign ? ["-qaR49Foreign", "1"] : [])
+        app.launch()
+    }
+
+    func testLocateAndBrowseWithRemote() {
+        launch()
+        let app = XCUIApplication()
+        let locate = app.buttons["playlist.locate"]
+        XCTAssertTrue(locate.waitForExistence(timeout: 40))
+        let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: locate)
+        XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 15), .completed)
+        let song = app.buttons.matching(NSPredicate(format: "label == %@", "QA Song 25, QA Artist")).firstMatch
+        XCTAssertFalse(song.exists && app.frame.intersects(song.frame))
+        let remote = XCUIRemote.shared
+        for _ in 0..<8 where !locate.hasFocus { remote.press(.right); sleep(1) }
+        for _ in 0..<6 where !locate.hasFocus { remote.press(.down); sleep(1) }
+        XCTAssertTrue(locate.hasFocus)
+        remote.press(.select)
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard song.exists else { return false }
+            let frame = song.frame
+            let clipped = frame.intersection(app.frame)
+            return frame.height > 0 && !clipped.isNull && clipped.height >= frame.height * 0.75
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 15), .completed)
+        let focused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in song.exists && song.hasFocus }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 5), .completed)
+        remote.press(.down)
+        let next = app.buttons.matching(NSPredicate(format: "label == %@", "QA Song 26, QA Artist")).firstMatch
+        let nextFocus = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in next.exists && next.hasFocus }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [nextFocus], timeout: 5), .completed)
+        sleep(1)
+        XCTAssertTrue(next.hasFocus)
+    }
+
+    func testOffListTrackDisablesLocate() {
+        launch(foreign: true)
+        let app = XCUIApplication()
+        let locate = app.buttons["playlist.locate"]
+        XCTAssertTrue(locate.waitForExistence(timeout: 40))
+        let foreign = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "QA Foreign Song")).firstMatch
+        XCTAssertTrue(foreign.waitForExistence(timeout: 15))
+        XCTAssertFalse(locate.isEnabled)
+    }
+}
+
 #endif

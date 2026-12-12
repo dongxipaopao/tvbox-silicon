@@ -23,6 +23,10 @@ typealias MusicTrack = TVCore.MusicTrack
         case failed(String)
     }
 
+    #if DEBUG
+    // Inject only a queue, never a stream or a synthetic enabled button.
+    func presetR49Queue(_ fixture: MusicQueue) { queue = fixture }
+    #endif
     private(set) var queue: MusicQueue?
     var track: MusicTrack? { queue?.current }
     private(set) var selection: MusicPlaybackSelection?

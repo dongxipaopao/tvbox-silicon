@@ -1,5 +1,62 @@
 import XCTest
 
+#if os(iOS)
+final class R49PlaylistIOSAcceptance: XCTestCase {
+    override func setUp() { continueAfterFailure = false }
+
+    @MainActor func testImportCountsAndLocateTap() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-qaSection", "music", "-qaR49Playlist", "1", "-qaIsolatedData", "1",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US",
+                               "-qaQuery", "https://music.163.com/playlist?id=9000000049"]
+        app.launch()
+        let liked = app.buttons["qa.r49.liked"]
+        XCTAssertTrue(liked.waitForExistence(timeout: 40), "The share must save to Liked Playlists")
+        XCTAssertTrue(liked.label.contains("1535 songs fetched") || liked.label.contains("1,535 songs fetched"), liked.label)
+        app.terminate()
+        app.launchArguments = ["-qaSection", "music", "-qaR49Playlist", "1", "-qaIsolatedData", "1", "-qaR49Reopen", "1",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let myPlaylists = app.buttons["music.playlists"]
+        XCTAssertTrue(myPlaylists.waitForExistence(timeout: 30))
+        myPlaylists.tap()
+        let rows = app.buttons.matching(identifier: "qa.r49.local")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 15))
+        XCTAssertEqual(rows.count, 1)
+        let card = rows.firstMatch
+        XCTAssertTrue(card.label.contains("1536 songs saved") || card.label.contains("1,536 songs saved"), card.label)
+        card.tap()
+        let locate = app.buttons["playlist.locate"]
+        XCTAssertTrue(locate.waitForExistence(timeout: 15))
+        XCTAssertTrue(locate.isEnabled)
+        let target = app.buttons.matching(NSPredicate(format: "label == %@", "QA Song 25, QA Artist")).firstMatch
+        XCTAssertFalse(target.exists && app.frame.intersects(target.frame))
+        locate.tap()
+        let visible = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
+            guard target.exists else { return false }
+            let frame = target.frame
+            let clipped = frame.intersection(app.frame)
+            return frame.height > 0 && !clipped.isNull && clipped.height >= frame.height * 0.75
+        }, object: nil)
+        XCTAssertEqual(XCTWaiter.wait(for: [visible], timeout: 15), .completed, "The tap did not bring song 25 into view")
+    }
+
+    @MainActor func testLocateOffListIsDisabled() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-qaSection", "music", "-qaR49Playlist", "1", "-qaIsolatedData", "1", "-qaR49LocateOnly", "1", "-qaR49Foreign", "1",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let playlists = app.buttons["music.playlists"]
+        XCTAssertTrue(playlists.waitForExistence(timeout: 30)); playlists.tap()
+        let row = app.buttons["qa.r49.local"]
+        XCTAssertTrue(row.waitForExistence(timeout: 10)); row.tap()
+        let locate = app.buttons["playlist.locate"]
+        XCTAssertTrue(locate.waitForExistence(timeout: 10))
+        XCTAssertFalse(locate.isEnabled)
+    }
+}
+#endif
+
 final class LibraryUITests: XCTestCase {
     #if os(iOS)
     @MainActor func testHardwareKeyboardPlaybackControls() {
