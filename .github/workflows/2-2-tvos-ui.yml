@@ -6,6 +6,8 @@ on:
         description: "Optional -only-testing filter, e.g. TVUITests/TVNavigationUITests/testSourcesOpenOnContentAndMagnifierOpensSearch (blank = the four parity tests)"
         required: false
         default: ""
+permissions:
+  contents: write
 jobs:
   ui:
     runs-on: xcode-27
