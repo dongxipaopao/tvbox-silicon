@@ -586,11 +586,23 @@ struct MusicTrackRow: View {
     var removeFromHistory: (() -> Void)?
     /// On a playlist's page: takes this song out of the playlist, from the row's menu.
     var removeFromPlaylist: (() -> Void)?
+    #if os(tvOS)
+    var trackFocus: FocusState<String?>.Binding? = nil
+    #endif
     let action: () -> Void
 
     var body: some View {
+        #if os(tvOS)
+        if let trackFocus { trackButton.focused(trackFocus, equals: track.id) }
+        else { trackButton }
+        #else
+        trackButton
+        #endif
+    }
+
+    private var trackButton: some View {
         let current = store.music.track?.id == track.id
-        Button(action: action) {
+        return Button(action: action) {
             HStack(spacing: MusicLayout.gap) {
                 if let number {
                     Text("\(number)").font(.subheadline).monospacedDigit().foregroundStyle(.secondary)
