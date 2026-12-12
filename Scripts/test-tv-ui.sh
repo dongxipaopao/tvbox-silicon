@@ -209,17 +209,24 @@ PY
   }
   echo '== seed a 500-song copy of the fixture playlist =='
   python3 - "$SIMULATOR_ID" "$bundle" <<'PY'
-import json, subprocess, sys
+import json, os, plistlib, subprocess, sys
 udid, bundle = sys.argv[1], sys.argv[2]
 tracks = [{'id': 'netease:qa-%d' % i, 'title': 'QA Track %d' % i, 'artists': ['QA Artist'], 'tags': [],
            'ids': ['netease', 'qa-%d' % i], 'evidence': []} for i in range(1, 501)]
 playlist = {'id': 'qa-seeded-copy', 'name': 'Seeded copy', 'created': 791251200.0, 'tracks': tracks,
             'source': {'kind': 'playlist', 'platform': 'netease', 'collectionID': 'qa-share', 'title': 'Seeded copy', 'trackCount': 500},
             'removedFromSource': []}
-hexed = json.dumps([playlist]).encode('utf-8').hex()
-out = subprocess.run(['xcrun', 'simctl', 'spawn', udid, 'defaults', 'write', bundle, 'musicPlaylists', '-data', hexed], capture_output=True, text=True)
-print('SEED wrote 500 songs rc=%d %s' % (out.returncode, out.stderr.strip()))
-sys.exit(out.returncode)
+data = json.dumps([playlist]).encode('utf-8')
+container = subprocess.run(['xcrun', 'simctl', 'get_app_container', udid, bundle, 'data'], capture_output=True, text=True, check=True).stdout.strip()
+path = os.path.join(container, 'Library', 'Preferences', bundle + '.plist')
+os.makedirs(os.path.dirname(path), exist_ok=True)
+prefs = {}
+if os.path.exists(path):
+    with open(path, 'rb') as f: prefs = plistlib.load(f)
+prefs['musicPlaylists'] = data
+with open(path, 'wb') as f: plistlib.dump(prefs, f)
+subprocess.run(['xcrun', 'simctl', 'spawn', udid, 'killall', 'cfprefsd'], capture_output=True)
+print('SEED wrote 500 songs into %s' % path)
 PY
   echo '== launch 1: the seeded copy is what the app shows =='
   launch
