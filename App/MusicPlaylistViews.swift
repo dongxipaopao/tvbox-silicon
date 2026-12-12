@@ -92,7 +92,7 @@ struct MusicPlaylistsView: View {
                 }
                 // The Music home's square covers (user 12-12): six a row on the TV, three on a phone.
                 MusicSquareCoverGrid(items: playlists) { playlist, side in
-                    MusicPlaylistTile(playlist: playlist, side: side,
+                    MusicMyPlaylistTile(playlist: playlist, side: side,
                                       canMoveUp: playlist.id != playlists.first?.id,
                                       canMoveDown: playlist.id != playlists.last?.id,
                                       rename: { name = playlist.name; renaming = playlist })
@@ -125,7 +125,7 @@ struct MusicPlaylistsView: View {
 
 /// One of the listener's playlists as a square cover, as on the Music home (user 12-12). The menu keeps
 /// the row's operations: Play, Rename, Move Up and Down, Delete.
-private struct MusicPlaylistTile: View {
+private struct MusicMyPlaylistTile: View {
     @Environment(Store.self) private var store
     let playlist: MusicPlaylist
     let side: CGFloat
