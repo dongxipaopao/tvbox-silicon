@@ -965,6 +965,28 @@ private struct FakeCatalog: MusicCatalogSource {
     #expect(transport.requests.count == 10)
 }
 
+@Test func neteasePlaylistToleratesTrackCountDriftFromOwnerDeletions() async throws {
+    // The owner's count lags deletions (1537 vs 1535 ids): the ID list is the order, the counter is not.
+    let ids = Array(1...1535)
+    let transport = FakeTransport { request in
+        let url = try #require(request.url)
+        func record(_ id: Int) -> [String: Any] { ["id": id, "name": "Track \(id)"] }
+        let payload: [String: Any]
+        if url.path.contains("playlist/detail") {
+            payload = ["code": 200, "playlist": ["id": 42, "name": "Drifted", "trackCount": 1537,
+                       "trackIds": ids.map { ["id": $0] }, "tracks": [record(7)]]]
+        } else {
+            let query = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "ids" }?.value)
+            let batch = try JSONDecoder().decode([Int].self, from: Data(query.utf8))
+            payload = ["code": 200, "songs": batch.map(record)]
+        }
+        return MusicHTTPResponse(status: 200, body: try JSONSerialization.data(withJSONObject: payload))
+    }
+    let result = try await NeteaseMusicCatalog(transport: transport).fullPlaylist(id: "42")
+    #expect(result.tracks.count == 1535)
+    #expect(result.collection.trackCount == 1535)
+}
+
 @Test func neteasePlaylistRejectsAProviderTruncatedIDListWithoutGuessing() async throws {
     let transport = FakeTransport { _ in
         let json = #"{"code":200,"playlist":{"id":42,"name":"Missing","trackCount":1693,"trackIds":[{"id":1}],"tracks":[{"id":1,"name":"Track"}]}}"#

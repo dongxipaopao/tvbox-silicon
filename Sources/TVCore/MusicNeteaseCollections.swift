@@ -24,13 +24,16 @@ extension NeteaseMusicCatalog: MusicCollectionSource {
     /// Hydrate the remaining metadata in bounded serial batches, never a preview-sized prefix.
     func fullPlaylist(id: String) async throws -> (collection: MusicCollection, tracks: [MusicTrack]) {
         let json = try await neteaseJSON(MusicHTTP.url("https://music.163.com/api/v6/playlist/detail", [("id", id), ("n", "1")]))
-        guard let payload = json["playlist"], let collection = Self.playlist(payload) else {
+        guard let payload = json["playlist"], let parsed = Self.playlist(payload) else {
             throw MusicProviderError.invalidResponse("NetEase playlist missing")
         }
+        var collection = parsed
         let initial = (payload["tracks"]?.array ?? []).compactMap(Self.track)
         let explicitIDs = payload["trackIds"]?.array?.compactMap { $0["id"]?.string }
         let rawIDs = explicitIDs ?? initial.compactMap { $0.ids[.netease] }
-        if let reported = payload["trackCount"]?.int, rawIDs.count != reported {
+        // trackIds is the complete order; trackCount lags the owner's deletions by a few and must not
+        // abort the import. Only a drastically shorter list means the provider truncated it (a preview).
+        if let reported = payload["trackCount"]?.int, rawIDs.count < max(reported - 10, reported / 2) {
             throw MusicProviderError.invalidResponse("NetEase playlist ID list incomplete")
         }
         var seen = Set<String>()
@@ -51,6 +54,8 @@ extension NeteaseMusicCatalog: MusicCollectionSource {
         guard tracks.count == order.count else {
             throw MusicProviderError.invalidResponse("NetEase omitted some playlist tracks")
         }
+        // The endpoint's trackCount lags edits; the hydrated order is the truth both displays agree on.
+        collection.trackCount = order.count
         return (collection, tracks)
     }
 
