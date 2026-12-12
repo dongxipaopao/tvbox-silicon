@@ -3409,4 +3409,23 @@ final class TVNavigationUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 }
+final class TVLikedArtistGridAcceptance: XCTestCase {
+    func testSixSquareArtistCardsAndOverflow() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-qaSection", "music", "-qaIsolatedData", "1", "-qaMusicLiked", "artists",
+                               "-qaSubscription", "http://127.0.0.1:8776/config.json", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let items = (1...7).map { app.buttons["music.liked.artist.QA 歌手 \($0)"] }
+        for item in items { XCTAssertTrue(item.waitForExistence(timeout: 15)) }
+        let rows = Dictionary(grouping: items, by: { Int($0.frame.minY.rounded()) })
+        XCTAssertEqual(rows.values.map(\.count).sorted(by: >), [6, 1])
+        let remote = XCUIRemote.shared
+        for _ in 0..<8 where !items.contains(where: { $0.hasFocus }) { remote.press(.down); usleep(300_000) }
+        XCTAssertTrue(items.contains(where: { $0.hasFocus }), "The remote cannot focus any of the artist cards")
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "liked-artists-tvos"; shot.lifetime = .keepAlways; add(shot)
+    }
+}
+
 #endif

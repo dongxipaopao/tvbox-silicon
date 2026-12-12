@@ -1,5 +1,23 @@
 import XCTest
 
+#if os(iOS)
+final class IOSLikedArtistGridAcceptance: XCTestCase {
+    @MainActor func testThreeArtistCardsAndOverflow() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-qaSection", "music", "-qaIsolatedData", "1", "-qaMusicLiked", "artists",
+                               "-qaSubscription", "http://127.0.0.1:8776/config.json", "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+        app.launch()
+        let items = (1...7).map { app.buttons["music.liked.artist.QA 歌手 \($0)"] }
+        for item in items { XCTAssertTrue(item.waitForExistence(timeout: 15)) }
+        let rows = Dictionary(grouping: items, by: { Int($0.frame.minY.rounded()) })
+        XCTAssertEqual(rows.values.map(\.count).sorted(by: >), [3, 3, 1])
+        let shot = XCTAttachment(screenshot: app.screenshot())
+        shot.name = "liked-artists-ios"; shot.lifetime = .keepAlways; add(shot)
+    }
+}
+#endif
+
 final class LibraryUITests: XCTestCase {
     #if os(iOS)
     @MainActor func testHardwareKeyboardPlaybackControls() {
