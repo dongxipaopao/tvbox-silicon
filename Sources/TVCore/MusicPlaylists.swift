@@ -133,6 +133,17 @@ public struct MusicPlaylist: Identifiable, Codable, Hashable, Sendable {
         return new.count
     }
 
+    /// Playlists from a backup join My Playlists (#backup-music): one already here, by id or by the
+    /// source it was imported from, keeps its local copy untouched; the rest join at the old end in
+    /// the backup's order. Returns how many joined.
+    @discardableResult public func adopt(_ incoming: [MusicPlaylist]) -> Int {
+        let merged = MusicBackup.mergedPlaylists(current: playlists, backup: incoming)
+        guard merged.added > 0 else { return 0 }
+        playlists = merged.list
+        save()
+        return merged.added
+    }
+
     /// A blank name keeps the old one.
     public func rename(_ id: String, to name: String) {
         let typed = name.trimmingCharacters(in: .whitespacesAndNewlines)

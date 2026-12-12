@@ -2536,6 +2536,15 @@
 "Sign-ins (%@) in the file replace the saved ones." = "Sign-ins (%@) in the file replace the saved ones.";
 "Nothing new: every subscription in the file is already here." = "Nothing new: every subscription in the file is already here.";
 "Restored %lld subscription(s)." = "Restored %lld subscription(s).";
+"Restored %lld music source(s)/extension(s), off: their scripts are not in the backup and download again when you turn one on in Music Settings." = "Restored %lld music source(s)/extension(s), off: their scripts are not in the backup and download again when you turn one on in Music Settings.";
+"%lld music source(s)/extension(s) have no address to fetch from; add them again in Music Settings." = "%lld music source(s)/extension(s) have no address to fetch from; add them again in Music Settings.";
+"%lld without an address to re-add" = "%lld without an address to re-add";
+"%lld liked music item(s)" = "%lld liked music item(s)";
+"%lld playlist(s)" = "%lld playlist(s)";
+"%lld music source(s)/extension(s), restored off" = "%lld music source(s)/extension(s), restored off";
+"Music in the file: %@. It merges; nothing is removed." = "Music in the file: %@. It merges; nothing is removed.";
+"Restored %lld liked music item(s)." = "Restored %lld liked music item(s).";
+"Restored %lld playlist(s)." = "Restored %lld playlist(s).";
 "Restore" = "Restore";
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe.";
 "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page.";

@@ -2553,6 +2553,15 @@
 "Sign-ins (%@) in the file replace the saved ones." = "文件中的登录信息（%@）将覆盖本机已保存的。";
 "Nothing new: every subscription in the file is already here." = "没有新内容：文件里的订阅都已存在。";
 "Restored %lld subscription(s)." = "已恢复 %lld 个订阅。";
+"Restored %lld music source(s)/extension(s), off: their scripts are not in the backup and download again when you turn one on in Music Settings." = "已恢复 %lld 个音源/音乐扩展，均为停用：脚本不随备份迁移，在音乐设置中启用时会从其来源重新下载。";
+"%lld music source(s)/extension(s) have no address to fetch from; add them again in Music Settings." = "%lld 个音源/音乐扩展没有来源地址，请在音乐设置中重新添加。";
+"%lld without an address to re-add" = "%lld 个无来源地址需重新添加";
+"%lld liked music item(s)" = "%lld 个喜欢的音乐内容";
+"%lld playlist(s)" = "%lld 个歌单";
+"%lld music source(s)/extension(s), restored off" = "%lld 个音源/音乐扩展（恢复后默认停用）";
+"Music in the file: %@. It merges; nothing is removed." = "备份中的音乐内容：%@。合并恢复，不删除现有内容。";
+"Restored %lld liked music item(s)." = "已恢复 %lld 个喜欢的音乐内容。";
+"Restored %lld playlist(s)." = "已恢复 %lld 个歌单。";
 "Restore" = "恢复";
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "用同一 Wi-Fi 下的手机或电脑扫码，在页面上点下载备份。文件含登录信息，请妥善保管。";
 "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "用同一 Wi-Fi 下的手机或电脑扫码，在页面上选择备份文件。";

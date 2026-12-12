@@ -1163,6 +1163,11 @@ import TVCore
         if bilibili.signedIn { backup.bilibili = bilibili }
         let douyin = DouyinAccount.load()
         if douyin.signedIn { backup.douyin = douyin }
+        // Music (#backup-music): liked songs/albums/playlists/artists, My Playlists, and the LX
+        // sources' and extensions' scripts as text, so a restore never downloads them.
+        let music = MusicBackup.capture(favorites: favorites, playlists: playlists,
+                                        lx: LXSourceLibrary.shared, extensions: MusicExtensionLibrary.shared)
+        if !music.isEmpty { backup.music = music }
         return backup
     }
 
@@ -1188,8 +1193,37 @@ import TVCore
         if let douyin = backup.douyin, douyin.signedIn { try? douyin.save() }
         if subscriptions.contains(where: { $0.enabled && documents[$0.address] == nil }) { Task { await restoreSubscription() } }
         else if changed { rebuildSubscription(resetting: false) }
-        return added == 0 ? L10n.text("Nothing new: every subscription in the file is already here.")
+        // Music (#backup-music). Scripts restore dormant and off: nothing from a backup runs until
+        // the listener turns it on in Music Settings, and the summary names what arrived dormant or
+        // incomplete.
+        var musicLines: [String] = []
+        if let music = backup.music {
+            let likedAdded = favorites.adoptLikedMusic(songs: music.likedSongs, collections: music.likedCollections, artists: music.likedArtists)
+            let playlistsAdded = playlists.adopt(music.playlists)
+            if likedAdded > 0 { musicLines.append(L10n.text("Restored %lld liked music item(s).", likedAdded)) }
+            if playlistsAdded > 0 { musicLines.append(L10n.text("Restored %lld playlist(s).", playlistsAdded)) }
+            // Scripts never travel in a backup: sources and extensions restore as dormant metadata,
+            // off, never started. Enabling one re-fetches its script from its address; one without an
+            // address is named here so it can be added again.
+            var dormant = 0, incomplete = 0
+            for item in music.lxSources {
+                if LXSourceLibrary.shared.restoreDormant(id: item.id, info: item.info, origin: item.origin, added: item.added) {
+                    dormant += 1
+                    if item.origin == nil { incomplete += 1 }
+                }
+            }
+            for item in music.extensions {
+                if MusicExtensionLibrary.shared.restoreDormant(id: item.id, name: item.name, summary: item.summary, version: item.version, author: item.author, origin: item.origin, added: item.added) {
+                    dormant += 1
+                    if item.origin == nil { incomplete += 1 }
+                }
+            }
+            if dormant > 0 { musicLines.append(L10n.text("Restored %lld music source(s)/extension(s), off: their scripts are not in the backup and download again when you turn one on in Music Settings.", dormant)) }
+            if incomplete > 0 { musicLines.append(L10n.text("%lld music source(s)/extension(s) have no address to fetch from; add them again in Music Settings.", incomplete)) }
+        }
+        let subscriptionLine = added == 0 ? L10n.text("Nothing new: every subscription in the file is already here.")
             : L10n.text("Restored %lld subscription(s).", added)
+        return ([subscriptionLine] + musicLines).joined(separator: "\n")
     }
     /// Favorites, Continue Watching, subscriptions and the viewer's pins, hides and order follow them to their other
     /// devices. Continue Watching changes every few seconds while a video plays, so it waits longer between writes.

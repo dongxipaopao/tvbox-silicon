@@ -342,6 +342,33 @@ public final class LXSourceLibrary: @unchecked Sendable {
 
     private func file(_ id: String) -> URL { folder.appending(path: id + ".js") }
 
+    /// The stored script text, when the file is still on disk (a cleared one is fetched again on use).
+    public func scriptText(for id: String) -> String? {
+        (try? Data(contentsOf: file(id))).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    /// A backup's source, restored dormant: its record, always off, never started. Scripts do not
+    /// travel in backups (they can embed credentials), so a third-party source is its metadata
+    /// alone: when the listener turns it on, the script is fetched again from its address, as the
+    /// app already does for a cleared copy. A source built into the app (bundled or built-in id)
+    /// gets the app's own script. Returns false when the source is already here, by id or address.
+    @discardableResult
+    public func restoreDormant(id: String, info: LXSourceInfo, origin: URL?, added: Date) -> Bool {
+        guard !sources.contains(where: { $0.id == id || (origin != nil && $0.origin == origin) }) else { return false }
+        var declared: [String: [String]] = [:]
+        if id == Self.bundledID, let script = Self.bundledScript {
+            // Its catalogs are declared when the listener turns it on and the script starts.
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? Data(script.utf8).write(to: file(id), options: .atomic)
+        } else if let built = LXBuiltInSource.all.first(where: { $0.id == id }), let script = built.script {
+            declared = built.sources
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try? Data(script.utf8).write(to: file(id), options: .atomic)
+        }
+        update { $0.append(LXSource(id: id, info: info, sources: declared, origin: origin, enabled: false, added: added)) }
+        return true
+    }
+
     private func update(_ change: (inout [LXSource]) -> Void) {
         lock.withLock {
             var list = cached ?? defaults.data(forKey: Self.defaultsKey).flatMap { try? JSONDecoder().decode([LXSource].self, from: $0) } ?? []

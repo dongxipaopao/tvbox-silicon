@@ -29,6 +29,9 @@ public struct SubscriptionBackup: Codable, Sendable {
     public var alistServers: [AListServer]?
     public var bilibili: BilibiliAccount?
     public var douyin: DouyinAccount?
+    /// Liked music, My Playlists, LX sources and music extensions (#backup-music). Absent in files
+    /// written before music joined the backup, which still restore as before.
+    public var music: MusicBackup?
 
     public init() {}
 

@@ -300,6 +300,24 @@ public final class MusicExtensionLibrary: @unchecked Sendable {
 
     private func file(_ id: String) -> URL { folder.appending(path: id + ".js") }
 
+    /// The stored script text, when the file is still on disk (a cleared one is fetched again on use).
+    public func scriptText(for id: String) -> String? {
+        (try? Data(contentsOf: file(id))).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    /// A backup's extension, restored dormant: its record, always off, never started. Scripts do
+    /// not travel in backups (they can embed credentials), so the extension is its metadata alone:
+    /// when the listener turns it on, the script is fetched again from its address, as the app
+    /// already does for a cleared copy. Returns false when it is already here, by id or address.
+    @discardableResult
+    public func restoreDormant(id: String, name: String, summary: String, version: String, author: String,
+                               origin: URL?, added: Date) -> Bool {
+        guard !extensions.contains(where: { $0.id == id || (origin != nil && $0.origin == origin) }) else { return false }
+        update { $0.append(MusicExtension(id: id, name: name, summary: summary, version: version, author: author,
+                                          origin: origin, enabled: false, added: added)) }
+        return true
+    }
+
     /// The extension `script` was already added as: the same text, or a script fetched from the same address.
     func existing(script: String, origin: URL?) -> MusicExtension? {
         let text = Data(script.utf8)

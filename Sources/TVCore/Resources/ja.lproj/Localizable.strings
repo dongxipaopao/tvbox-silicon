@@ -2624,6 +2624,15 @@
 "Sign-ins (%@) in the file replace the saved ones." = "ファイル内のログイン情報（%@）が保存済みのものを置き換えます。";
 "Nothing new: every subscription in the file is already here." = "新しい項目はありません：ファイル内のサブスクリプションはすべて既にあります。";
 "Restored %lld subscription(s)." = "サブスクリプションを %lld 件復元しました。";
+"Restored %lld music source(s)/extension(s), off: their scripts are not in the backup and download again when you turn one on in Music Settings." = "音源/音楽拡張を %lld 件復元しました（オフ）。スクリプトはバックアップに含まれず、ミュージック設定で有効にすると再ダウンロードされます。";
+"%lld music source(s)/extension(s) have no address to fetch from; add them again in Music Settings." = "%lld 件の音源/拡張には取得元アドレスがありません。ミュージック設定で追加し直してください。";
+"%lld without an address to re-add" = "%lld 件は取得元なし（要再追加）";
+"%lld liked music item(s)" = "お気に入り音楽 %lld 件";
+"%lld playlist(s)" = "プレイリスト %lld 件";
+"%lld music source(s)/extension(s), restored off" = "音源/音楽拡張 %lld 件（復元後はオフ）";
+"Music in the file: %@. It merges; nothing is removed." = "ファイル内の音楽：%@。マージされ、既存は削除されません。";
+"Restored %lld liked music item(s)." = "お気に入りの音楽アイテムを %lld 件復元しました。";
+"Restored %lld playlist(s)." = "プレイリストを %lld 件復元しました。";
 "Restore" = "復元";
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "同じ Wi-Fi 上のスマホやパソコンでコードを読み取り、ページの Download Backup をタップしてください。ログイン情報を含むので、大切に保管してください。";
 "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "同じ Wi-Fi 上のスマホやパソコンでコードを読み取り、ページでバックアップファイルを選んでください。";
