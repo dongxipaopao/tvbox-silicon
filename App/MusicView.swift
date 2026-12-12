@@ -282,9 +282,11 @@ struct MusicView: View {
                 if UserDefaults.standard.bool(forKey: "qaMusicShareFixture") {
                     // Seed the draft but leave Submit to the remote. Pushing from launch bypasses normal tvOS focus setup.
                     query = text
+                    print("QA-SHARE launch fixture direct=\(UserDefaults.standard.bool(forKey: "qaMusicShareDirect"))")
                     if UserDefaults.standard.bool(forKey: "qaMusicShareDirect") {
                         try? await Task.sleep(for: .seconds(3))
-                        guard !Task.isCancelled else { return }
+                        guard !Task.isCancelled else { print("QA-SHARE launch task cancelled"); return }
+                        print("QA-SHARE launch task alive, opening link")
                         _ = openLinkedPlaylist(text)
                     }
                     return
@@ -324,6 +326,9 @@ struct MusicView: View {
     /// Other text uses ordinary search; pasting a handwritten list does not import it.
     private func openLinkedPlaylist(_ text: String, retry: Bool = false) -> Bool {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        #if DEBUG
+        print("QA-SHARE open mentions=\(MusicSharedLink.mentionsNetEasePlaylist(typed))")
+        #endif
         guard MusicSharedLink.mentionsNetEasePlaylist(typed) else { return false }
         if resolvingLink == typed || (!retry && failedLink == typed) { return true }
         failedLink = nil
@@ -348,20 +353,32 @@ struct MusicView: View {
                     } : []
                     imported = (MusicCollection(kind: .playlist, platform: .netease, collectionID: "qa-share",
                                                 title: "QA Shared Playlist", trackCount: tracks.count), tracks)
+                    print("QA-SHARE fixture built tracks=\(tracks.count)")
                 } else {
                     imported = try await MusicSharedLink.neteasePlaylistWithTracks(in: typed)
                 }
                 #else
                 imported = try await MusicSharedLink.neteasePlaylistWithTracks(in: typed)
                 #endif
-                guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
+                guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else {
+                    #if DEBUG
+                    print("QA-SHARE guard failed cancelled=\(Task.isCancelled)")
+                    #endif
+                    return
+                }
                 store.favorites.saveSharedPlaylist(imported.collection)
                 store.playlists.saveSharedPlaylist(imported.collection, tracks: imported.tracks)
+                #if DEBUG
+                print("QA-SHARE saved playlists=\(store.playlists.playlists.count) firstTracks=\(store.playlists.playlists.first?.tracks.count ?? -1) collections=\(store.favorites.musicCollections.count)")
+                #endif
                 resolvingLink = nil; linkTask = nil
                 query = ""
                 searching = false
                 showsLikedPlaylists = true
             } catch {
+                #if DEBUG
+                print("QA-SHARE import error \(error.localizedDescription)")
+                #endif
                 guard !Task.isCancelled, query.trimmingCharacters(in: .whitespacesAndNewlines) == typed else { return }
                 failedLink = typed
                 linkMessage = error.localizedDescription

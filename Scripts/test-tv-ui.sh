@@ -242,6 +242,8 @@ PY
     xcrun simctl terminate "$SIMULATOR_ID" "$bundle" || true
     if check imported; then done_import=1; break; fi
   done
+  echo '== app log from the import attempts =='
+  xcrun simctl spawn "$SIMULATOR_ID" log show --last 5m --style compact --predicate 'process == "TVUI"' 2>/dev/null | grep -E "QA-SHARE" | tail -40 || true
   [[ "$done_import" == 1 ]]
   echo '== reopen: the saved stores survive a fresh start =='
   launch
