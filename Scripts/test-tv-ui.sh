@@ -250,6 +250,12 @@ PY
   done
   echo '== app console from the launches =='
   grep -h "QA-SHARE" "$OUT"/console-*.log 2>/dev/null | tail -40 || true
+  echo '== full console tails =='
+  for f in "$OUT"/console-*.log; do echo "-- $f"; tail -12 "$f" || true; done
+  echo '== crash reports =='
+  ls -lt ~/Library/Logs/DiagnosticReports 2>/dev/null | head -6 || true
+  latest=$(ls -t ~/Library/Logs/DiagnosticReports/*.ips 2>/dev/null | head -1 || true)
+  if [ -n "$latest" ]; then echo "== newest crash: $latest =="; head -c 2500 "$latest" || true; echo; fi
   [[ "$done_import" == 1 ]]
   echo '== reopen: the saved stores survive a fresh start =='
   launch
