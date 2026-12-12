@@ -1,0 +1,120 @@
+diff --git a/App/MusicPlaylistViews.swift b/App/MusicPlaylistViews.swift
+index c648233..71e9466 100644
+--- a/App/MusicPlaylistViews.swift
++++ b/App/MusicPlaylistViews.swift
+@@ -68,6 +68,10 @@ struct MusicPlaylistsView: View {
+     @State private var renaming: MusicPlaylist?
+     @State private var name = ""
+ 
++    #if DEBUG && os(tvOS)
++    @State private var qaOpenPlaylist = UserDefaults.standard.bool(forKey: "qaIsolatedData") && UserDefaults.standard.bool(forKey: "qaR49OpenPlaylist")
++    #endif
++
+     static var title: String { L10n.text("My Playlists") }
+ 
+     var body: some View {
+@@ -137,6 +141,11 @@ struct MusicPlaylistsView: View {
+         #if os(tvOS)
+         .onPlayPauseCommand { store.music.toggle() }
+         #endif
++        #if DEBUG && os(tvOS)
++        .navigationDestination(isPresented: $qaOpenPlaylist) {
++            MusicPlaylistView(id: store.playlists.playlists.first { $0.source?.collectionID == "9000000049" }?.id ?? "")
++        }
++        #endif
+         .musicPlaylistNamePrompt(L10n.text("New Playlist"), isPresented: $creating, name: $name, confirm: L10n.text("Create")) {
+             store.playlists.create(name: name, fallback: L10n.text("Untitled Playlist"))
+         }
+diff --git a/App/MusicView.swift b/App/MusicView.swift
+index 0e9e5b9..5f2cbb8 100644
+--- a/App/MusicView.swift
++++ b/App/MusicView.swift
+@@ -22,7 +22,7 @@ struct MusicView: View {
+     /// A successful share opens Liked with its Playlists filter selected.
+     @State private var showsLikedPlaylists = false
+     #if DEBUG
+-    @State private var qaR49OpenPlaylist = UserDefaults.standard.bool(forKey: "qaIsolatedData") && UserDefaults.standard.bool(forKey: "qaR49OpenPlaylist")
++    @State private var qaR49OpenMyPlaylists = UserDefaults.standard.bool(forKey: "qaIsolatedData") && UserDefaults.standard.bool(forKey: "qaR49OpenMyPlaylists")
+     #endif
+     /// The link text being resolved, and the text that failed, so one paste resolves once.
+     @State private var resolvingLink: String?
+@@ -203,13 +203,7 @@ struct MusicView: View {
+         }
+         #endif
+         #if DEBUG
+-        .navigationDestination(isPresented: $qaR49OpenPlaylist) {
+-            if let list = store.playlists.playlists.first(where: { $0.source?.collectionID == "9000000049" }) {
+-                MusicPlaylistView(id: list.id)
+-            } else {
+-                ProgressView()
+-            }
+-        }
++        .navigationDestination(isPresented: $qaR49OpenMyPlaylists) { MusicPlaylistsView() }
+         .navigationDestination(isPresented: $qaDownloads) {
+             #if os(macOS)
+             MusicDownloadsView().musicBar()
+diff --git a/App/QALaunch.swift b/App/QALaunch.swift
+index b94b5b2..1560806 100644
+--- a/App/QALaunch.swift
++++ b/App/QALaunch.swift
+@@ -45,8 +45,8 @@ enum QALaunch {
+     }
+     #endif
+ 
+-    static func r49PlaylistFixture() -> (collection: MusicCollection, tracks: [MusicTrack]) {
+-        let tracks = (1...1535).map { MusicTrack(platform: .netease, songID: "r49-\($0)", title: "QA Song \($0)", artists: ["QA Artist"], duration: 200) }
++    static func r49PlaylistFixture(limit: Int = 1535) -> (collection: MusicCollection, tracks: [MusicTrack]) {
++        let tracks = (1...limit).map { MusicTrack(platform: .netease, songID: "r49-\($0)", title: "QA Song \($0)", artists: ["QA Artist"], duration: 200) }
+         var list = MusicCollection(kind: .playlist, platform: .netease, collectionID: "9000000049", title: "QA R49 Source Playlist", trackCount: tracks.count)
+         list.reportedTrackCount = 1537
+         list.partialTrackFetch = true
+@@ -169,15 +169,16 @@ enum QALaunch {
+         }
+         if UserDefaults.standard.bool(forKey: "qaIsolatedData"),
+            UserDefaults.standard.bool(forKey: "qaR49Playlist") {
+-            let fixture = Self.r49PlaylistFixture()
++            let locateOnly = UserDefaults.standard.bool(forKey: "qaR49LocateOnly")
++            let fixture = Self.r49PlaylistFixture(limit: locateOnly ? 30 : 1535)
+             let reopen = UserDefaults.standard.bool(forKey: "qaR49Reopen")
+             if !reopen {
+                 var oldSource = fixture.collection
+-                oldSource.trackCount = 1537
++                oldSource.trackCount = locateOnly ? 30 : 1537
+                 oldSource.reportedTrackCount = nil
+                 oldSource.partialTrackFetch = nil
+                 let old = store.playlists.importPlaylist(oldSource, tracks: Array(fixture.tracks.prefix(500)))
+-                if !UserDefaults.standard.bool(forKey: "qaR49LocateOnly") {
++                if !locateOnly {
+                     store.favorites.like(oldSource)
+                     let locals = ["r49-local-a", "r49-local-b"].map { MusicTrack(platform: .qq, songID: $0, title: $0, artists: []) }
+                     _ = store.playlists.add(locals, to: old.id)
+diff --git a/UITests/TVNavigationUITests.swift b/UITests/TVNavigationUITests.swift
+index 4cd2356..117a884 100644
+--- a/UITests/TVNavigationUITests.swift
++++ b/UITests/TVNavigationUITests.swift
+@@ -3314,7 +3314,8 @@ final class R49PlaylistTVAcceptance: XCTestCase {
+ 
+     private func launch(foreign: Bool = false) {
+         let app = XCUIApplication()
+-        app.launchArguments = ["-qaSection", "music", "-qaIsolatedData", "1", "-qaR49Playlist", "1", "-qaR49LocateOnly", "1", "-qaR49OpenPlaylist", "1",
++        app.launchArguments = ["-qaSection", "music", "-qaIsolatedData", "1", "-qaR49Playlist", "1", "-qaR49LocateOnly", "1", "-qaR49OpenPlaylist", "1", "-qaR49OpenMyPlaylists", "1",
++                               "-qaSubscription", "http://127.0.0.1:8776/config.json",
+                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + (foreign ? ["-qaR49Foreign", "1"] : [])
+         app.launch()
+     }
+@@ -3324,6 +3325,7 @@ final class R49PlaylistTVAcceptance: XCTestCase {
+         let app = XCUIApplication()
+         let locate = app.buttons["playlist.locate"]
+         XCTAssertTrue(locate.waitForExistence(timeout: 40))
++        XCTAssertTrue(app.staticTexts["30 songs"].waitForExistence(timeout: 15), "Expected the 30-song imported fixture")
+         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: locate)
+         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 15), .completed)
+         let song = app.buttons.matching(NSPredicate(format: "label == %@", "QA Song 25, QA Artist")).firstMatch
+@@ -3355,6 +3357,7 @@ final class R49PlaylistTVAcceptance: XCTestCase {
+         let app = XCUIApplication()
+         let locate = app.buttons["playlist.locate"]
+         XCTAssertTrue(locate.waitForExistence(timeout: 40))
++        XCTAssertTrue(app.staticTexts["30 songs"].waitForExistence(timeout: 15), "Expected the 30-song imported fixture")
+         let foreign = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "QA Foreign Song")).firstMatch
+         XCTAssertTrue(foreign.waitForExistence(timeout: 15))
+         XCTAssertFalse(locate.isEnabled)
