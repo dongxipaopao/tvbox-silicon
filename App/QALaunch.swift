@@ -45,8 +45,8 @@ enum QALaunch {
     }
     #endif
 
-    static func r49PlaylistFixture() -> (collection: MusicCollection, tracks: [MusicTrack]) {
-        let tracks = (1...1535).map { MusicTrack(platform: .netease, songID: "r49-\($0)", title: "QA Song \($0)", artists: ["QA Artist"], duration: 200) }
+    static func r49PlaylistFixture(limit: Int = 1535) -> (collection: MusicCollection, tracks: [MusicTrack]) {
+        let tracks = (1...limit).map { MusicTrack(platform: .netease, songID: "r49-\($0)", title: "QA Song \($0)", artists: ["QA Artist"], duration: 200) }
         var list = MusicCollection(kind: .playlist, platform: .netease, collectionID: "9000000049", title: "QA R49 Source Playlist", trackCount: tracks.count)
         list.reportedTrackCount = 1537
         list.partialTrackFetch = true
@@ -169,15 +169,16 @@ enum QALaunch {
         }
         if UserDefaults.standard.bool(forKey: "qaIsolatedData"),
            UserDefaults.standard.bool(forKey: "qaR49Playlist") {
-            let fixture = Self.r49PlaylistFixture()
+            let locateOnly = UserDefaults.standard.bool(forKey: "qaR49LocateOnly")
+            let fixture = Self.r49PlaylistFixture(limit: locateOnly ? 30 : 1535)
             let reopen = UserDefaults.standard.bool(forKey: "qaR49Reopen")
             if !reopen {
                 var oldSource = fixture.collection
-                oldSource.trackCount = 1537
+                oldSource.trackCount = locateOnly ? 30 : 1537
                 oldSource.reportedTrackCount = nil
                 oldSource.partialTrackFetch = nil
                 let old = store.playlists.importPlaylist(oldSource, tracks: Array(fixture.tracks.prefix(500)))
-                if !UserDefaults.standard.bool(forKey: "qaR49LocateOnly") {
+                if !locateOnly {
                     store.favorites.like(oldSource)
                     let locals = ["r49-local-a", "r49-local-b"].map { MusicTrack(platform: .qq, songID: $0, title: $0, artists: []) }
                     _ = store.playlists.add(locals, to: old.id)

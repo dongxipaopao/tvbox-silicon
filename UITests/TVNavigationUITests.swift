@@ -3314,7 +3314,8 @@ final class R49PlaylistTVAcceptance: XCTestCase {
 
     private func launch(foreign: Bool = false) {
         let app = XCUIApplication()
-        app.launchArguments = ["-qaSection", "music", "-qaIsolatedData", "1", "-qaR49Playlist", "1", "-qaR49LocateOnly", "1", "-qaR49OpenPlaylist", "1",
+        app.launchArguments = ["-qaSection", "music", "-qaIsolatedData", "1", "-qaR49Playlist", "1", "-qaR49LocateOnly", "1", "-qaR49OpenPlaylist", "1", "-qaR49OpenMyPlaylists", "1",
+                               "-qaSubscription", "http://127.0.0.1:8776/config.json",
                                "-AppleLanguages", "(en)", "-AppleLocale", "en_US"] + (foreign ? ["-qaR49Foreign", "1"] : [])
         app.launch()
     }
@@ -3324,6 +3325,7 @@ final class R49PlaylistTVAcceptance: XCTestCase {
         let app = XCUIApplication()
         let locate = app.buttons["playlist.locate"]
         XCTAssertTrue(locate.waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts["30 songs"].waitForExistence(timeout: 15), "Expected the 30-song imported fixture")
         let enabled = XCTNSPredicateExpectation(predicate: NSPredicate(format: "enabled == true"), object: locate)
         XCTAssertEqual(XCTWaiter.wait(for: [enabled], timeout: 15), .completed)
         let song = app.buttons.matching(NSPredicate(format: "label == %@", "QA Song 25, QA Artist")).firstMatch
@@ -3355,6 +3357,7 @@ final class R49PlaylistTVAcceptance: XCTestCase {
         let app = XCUIApplication()
         let locate = app.buttons["playlist.locate"]
         XCTAssertTrue(locate.waitForExistence(timeout: 40))
+        XCTAssertTrue(app.staticTexts["30 songs"].waitForExistence(timeout: 15), "Expected the 30-song imported fixture")
         let foreign = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "QA Foreign Song")).firstMatch
         XCTAssertTrue(foreign.waitForExistence(timeout: 15))
         XCTAssertFalse(locate.isEnabled)

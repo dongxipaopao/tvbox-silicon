@@ -68,6 +68,10 @@ struct MusicPlaylistsView: View {
     @State private var renaming: MusicPlaylist?
     @State private var name = ""
 
+    #if DEBUG && os(tvOS)
+    @State private var qaOpenPlaylist = UserDefaults.standard.bool(forKey: "qaIsolatedData") && UserDefaults.standard.bool(forKey: "qaR49OpenPlaylist")
+    #endif
+
     static var title: String { L10n.text("My Playlists") }
 
     var body: some View {
@@ -136,6 +140,11 @@ struct MusicPlaylistsView: View {
         .musicPlayerInset()
         #if os(tvOS)
         .onPlayPauseCommand { store.music.toggle() }
+        #endif
+        #if DEBUG && os(tvOS)
+        .navigationDestination(isPresented: $qaOpenPlaylist) {
+            MusicPlaylistView(id: store.playlists.playlists.first { $0.source?.collectionID == "9000000049" }?.id ?? "")
+        }
         #endif
         .musicPlaylistNamePrompt(L10n.text("New Playlist"), isPresented: $creating, name: $name, confirm: L10n.text("Create")) {
             store.playlists.create(name: name, fallback: L10n.text("Untitled Playlist"))
