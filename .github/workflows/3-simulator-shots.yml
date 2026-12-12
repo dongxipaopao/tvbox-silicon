@@ -107,6 +107,8 @@ jobs:
         if: failure()
         run: grep -E 'error:' sim-build.log | sort -u | head -300 || true
       - name: Boot simulator and take screenshots
+        env:
+          QA_SHARE: ${{ secrets.QA_NETEASE_SHARE }}
         run: |
           set -x
           mkdir -p shots build/LibraryUI
@@ -138,6 +140,113 @@ jobs:
             shot t615-ios-music-share 15 -qaSection music -qaMusicShareFixture 1 -qaQuery 'Share playlist: QA https://163cn.tv/Example8 (@NetEase)' -AppleLanguages '(en)'
             test -s shots/t615-ios-music-share.png
             exit $?
+          fi
+          if [ "${{ inputs.scenes }}" = "music-share-live" ]; then
+            # R49 candidate check on this SHA's app code: the owner's real NetEase share is fetched live
+            # (no fixture) and saved to both stores. A 500-track copy of the same playlist is seeded first
+            # (the old cap his build hit), so the run proves completion without a duplicate playlist,
+            # persistence across a relaunch and dedup on a repeated import. The share text stays in the
+            # QA_NETEASE_SHARE secret; only counts reach the log, and this scene is excluded from the
+            # public evidence branch (artifacts only).
+            set +x
+            SHARE="${QA_SHARE:-}"
+            if [ -z "$SHARE" ]; then echo 'QA_NETEASE_SHARE secret is not set; cannot run the live check.'; exit 1; fi
+            B=com.dongxipaopao.xiplayer.ios
+            launch_app() {
+              xcrun simctl terminate "$UDID" "$B" 2>/dev/null || true
+              xcrun simctl launch "$UDID" "$B" -qaIsolatedData 1 -qaSection music -AppleLanguages '(en)' "$@" >/dev/null 2>&1 || true
+            }
+            check() {
+              sleep 2
+              python3 - "$(xcrun simctl get_app_container "$UDID" "$B" data)/Library/Preferences/$B.plist" "$1" <<'PY'
+          import json, plistlib, sys
+          path, label = sys.argv[1], sys.argv[2]
+          expected = int(open('expected-count.txt').read().strip())
+          try:
+              with open(path, 'rb') as f: prefs = plistlib.load(f)
+          except Exception as e:
+              print('CHECK %s MISMATCH plist unreadable: %s' % (label, e)); sys.exit(1)
+          def load(key):
+              raw = prefs.get(key)
+              if raw is None: return []
+              if isinstance(raw, bytes): raw = raw.decode('utf-8', 'replace')
+              try: return json.loads(raw)
+              except Exception: return []
+          playlists = load('musicPlaylists')
+          collections = load('favoriteMusicCollections')
+          liked = 0
+          doc = prefs.get('favorites')
+          if doc:
+              try:
+                  d = json.loads(doc.decode('utf-8', 'replace') if isinstance(doc, bytes) else doc)
+                  liked = sum(1 for it in d.get('items', []) if isinstance(it, dict) and 'music' in it)
+              except Exception: liked = -1
+          tracks = [len(pl.get('tracks', [])) for pl in playlists]
+          imported = sum(1 for pl in playlists if pl.get('source'))
+          if label == 'seed':
+              ok = len(playlists) == 1 and tracks == [500] and imported == 1 and len(collections) == 0 and liked == 0
+          else:
+              ok = len(playlists) == 1 and tracks == [expected] and imported == 1 and len(collections) == 1 and liked == 0
+          print('CHECK %s %s playlists=%d tracks=%s imported=%d likedCollections=%d likedSongs=%d want=%d' % (
+              label, 'ok' if ok else 'MISMATCH', len(playlists), ','.join(map(str, tracks)) or '-', imported, len(collections), liked, expected))
+          sys.exit(0 if ok else 1)
+          PY
+            }
+            echo '== seed a 500-track copy of the shared playlist =='
+            python3 - "$UDID" "$B" <<'PY'
+          import json, os, re, subprocess, sys, urllib.request
+          udid, bundle = sys.argv[1], sys.argv[2]
+          share = os.environ['QA_SHARE']
+          m = re.search(r'https?://\S+', share)
+          if not m: print('SEED no link in the share text'); sys.exit(1)
+          req = urllib.request.Request(m.group(0), headers={'Referer': 'https://music.163.com/'})
+          final = urllib.request.urlopen(req, timeout=30).geturl()
+          pid = re.search(r'[?&]id=(\d+)', final)
+          if not pid: print('SEED link is not a playlist'); sys.exit(1)
+          pid = pid.group(1)
+          req = urllib.request.Request('https://music.163.com/api/v6/playlist/detail?id=%s&n=1' % pid, headers={'Referer': 'https://music.163.com/'})
+          detail = json.loads(urllib.request.urlopen(req, timeout=60).read().decode('utf-8'))
+          ids = [str(t['id']) for t in detail['playlist']['trackIds']]
+          if len(ids) < 500: print('SEED playlist lists only %d tracks' % len(ids)); sys.exit(1)
+          open('expected-count.txt', 'w').write(str(len(ids)))
+          tracks = [{'id': 'netease:' + t, 'title': 'Seeded %s' % t, 'artists': ['QA'], 'tags': [], 'ids': ['netease', t], 'evidence': []} for t in ids[:500]]
+          playlist = {'id': 'qa-seeded-copy', 'name': 'Seeded copy', 'created': 791251200.0, 'tracks': tracks,
+            'source': {'kind': 'playlist', 'platform': 'netease', 'collectionID': pid, 'title': 'Seeded copy', 'trackCount': 500},
+            'removedFromSource': []}
+          hexed = json.dumps([playlist]).encode('utf-8').hex()
+          out = subprocess.run(['xcrun', 'simctl', 'spawn', udid, 'defaults', 'write', bundle, 'musicPlaylists', '-data', hexed], capture_output=True, text=True)
+          print('SEED wrote 500 of %d tracks; playlist id ends %s rc=%d %s' % (len(ids), pid[-4:], out.returncode, out.stderr.strip()))
+          sys.exit(out.returncode)
+          PY
+            echo '== launch 1: the seeded copy is what the app shows =='
+            launch_app
+            sleep 12
+            xcrun simctl terminate "$UDID" "$B" || true
+            check seed
+            echo '== import the live share over the seeded copy =='
+            done_import=0
+            for attempt in 1 2 3; do
+              launch_app -qaQuery "$SHARE"
+              sleep 150
+              xcrun simctl io "$UDID" screenshot "shots/r49-live-import-$attempt.png" || true
+              xcrun simctl terminate "$UDID" "$B" || true
+              if check imported; then done_import=1; break; fi
+            done
+            [ "$done_import" = 1 ]
+            echo '== reopen: the saved stores survive a fresh start =='
+            launch_app
+            sleep 12
+            xcrun simctl io "$UDID" screenshot shots/r49-live-reopen.png || true
+            xcrun simctl terminate "$UDID" "$B" || true
+            check reopened
+            echo '== import again: no duplicate playlist, nothing doubled =='
+            launch_app -qaQuery "$SHARE"
+            sleep 150
+            xcrun simctl io "$UDID" screenshot shots/r49-live-liked-playlists.png || true
+            xcrun simctl terminate "$UDID" "$B" || true
+            check reimported
+            echo 'R49-LIVE-PASS ios'
+            exit 0
           fi
           if [ "${{ inputs.scenes }}" = "targeted" ]; then
             shot 20a-settings-zh 12 -qaSection settings -AppleLanguages "(zh-Hans)"
@@ -224,7 +333,7 @@ jobs:
           xcrun simctl terminate "$UDID" $B || true
           ls -l shots
       - name: Publish simulator shots to a branch
-        if: ${{ always() && inputs.scenes != 'music-share' }}
+        if: ${{ always() && inputs.scenes != 'music-share' && inputs.scenes != 'music-share-live' }}
         run: |
           rm -rf /tmp/pub && mkdir /tmp/pub
           cp shots/*.png shots/applog-python-timing.txt /tmp/pub/ || true
