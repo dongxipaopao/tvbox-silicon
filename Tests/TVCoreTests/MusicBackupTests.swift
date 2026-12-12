@@ -165,7 +165,7 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
     let lx = LXSourceLibrary(folder: folder, defaults: defaults)
     let plainID = UUID().uuidString, privateID = UUID().uuidString, extensionID = UUID().uuidString
     #expect(lx.restoreDormant(id: plainID, info: LXSourceInfo(name: "plain"), origin: URL(string: "https://raw.githubusercontent.com/pdone/lx-music-source/main/fish/latest.js"), added: Date()))
-    #expect(lx.restoreDormant(id: privateID, info: LXSourceInfo(name: "tokened"), origin: URL(string: "https://example.com/b.js?key=abc"), added: Date()))
+    #expect(lx.restoreDormant(id: privateID, info: LXSourceInfo(name: "Synthetic", description: "SYNTHETIC_PRIVATE_SCRIPT_MARKER"), origin: URL(string: "https://example.com/b.js?key=abc"), added: Date()))
     let extensions = MusicExtensionLibrary(folder: folder, defaults: defaults)
     #expect(extensions.restoreDormant(id: extensionID, name: "e", summary: "", version: "", author: "", origin: nil, added: Date()))
     let music = MusicBackup.capture(favorites: Favorites(defaults: defaults), playlists: MusicPlaylists(defaults: defaults),
@@ -176,7 +176,10 @@ private func collection(_ id: String, kind: MusicCollection.Kind = .playlist) ->
     #expect(music.extensions.first?.origin == nil)
     // The section is metadata + library state: no field can hold a script.
     let text = String(decoding: try JSONEncoder().encode(music), as: UTF8.self)
-    #expect(!text.contains("script") && !text.contains("token") && !text.contains("key=abc"))
+    #expect(!text.contains(#""script""#))
+    #expect(!text.contains("SYNTHETIC_PRIVATE_SCRIPT_MARKER"))
+    #expect(!text.contains("key=abc"))
+    #expect(!text.contains("example.com"))
 }
 
 /// Music saved and decoded through either backup path carries only portable catalog references.
