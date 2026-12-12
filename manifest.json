@@ -1,0 +1,35 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "0BF6601D-D6A1-46EA-94A9-0E598DCE5B84",
+        "deviceName" : "Apple TV 4K QA",
+        "exportedFileName" : "77255374-37D1-44AF-879B-9D23B30D7964.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "26c-my-playlists_0_66C7D7BA-FF1A-4EF6-A6F4-40C11F97899E.png",
+        "timestamp" : 1797062250.534
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "0BF6601D-D6A1-46EA-94A9-0E598DCE5B84",
+        "deviceName" : "Apple TV 4K QA",
+        "exportedFileName" : "4308FA31-5763-4694-B0E5-DD3BB5F5D612.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "26b-liked-playlists_0_8D0CC5E6-BAA4-4DD7-A7F0-B2E7E7E4C441.png",
+        "timestamp" : 1797062223.431
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "0BF6601D-D6A1-46EA-94A9-0E598DCE5B84",
+        "deviceName" : "Apple TV 4K QA",
+        "exportedFileName" : "F7B2000B-13CA-4F9C-97DC-9D3CD692B28F.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "26a-liked-albums_0_8432697F-38CB-4D7E-B99E-FB42249181D3.png",
+        "timestamp" : 1797062202.598
+      }
+    ],
+    "testIdentifier" : "TVNavigationUITests/testMusicSquareCoversQA()",
+    "testIdentifierURL" : "test://com.apple.xcode/TVUI/TVUITests/TVNavigationUITests/testMusicSquareCoversQA"
+  }
+]
