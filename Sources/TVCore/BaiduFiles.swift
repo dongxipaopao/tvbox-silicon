@@ -390,8 +390,7 @@ extension BaiduFiles {
     private func shareVideos(root html: String, shareID: String, shareUK: String, sekey: String, restrictRedirects: Bool = false) async throws -> [SharedVideo] {
         if restrictRedirects {
             return try await Self.walkShareFolders(videos: Self.videos(in: html), folders: Self.folders(in: html)) { folder in
-                let items = try await self.listShareItems(folder: folder, shareID: shareID, shareUK: shareUK, sekey: sekey, restrictRedirects: true)
-                return (Self.videos(fromItems: items), Self.folders(fromItems: items))
+                try await self.readSharedFolder(folder, shareID: shareID, shareUK: shareUK, sekey: sekey)
             }
         }
         // Keep the existing ordering and limits for bare-share playback and explicit transfers.
@@ -408,6 +407,12 @@ extension BaiduFiles {
             folders = next; depth += 1
         }
         return Array(found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.prefix(200))
+    }
+
+    /// Parse the provider JSON inside the drive actor; only typed, Sendable rows leave it.
+    private func readSharedFolder(_ folder: String, shareID: String, shareUK: String, sekey: String) async throws -> ([SharedVideo], [String]) {
+        let items = try await listShareItems(folder: folder, shareID: shareID, shareUK: shareUK, sekey: sekey, restrictRedirects: true)
+        return (Self.videos(fromItems: items), Self.folders(fromItems: items))
     }
 
     /// Bound unusually broad trees; cancellation and authorization failures are not bypassed.

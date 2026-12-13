@@ -144,10 +144,12 @@ actor QuarkFiles {
         if let http = response as? HTTPURLResponse { jar.update(http) }
         let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        let message = (answer["message"] as? String) ?? (service == .uc ? answer["msg"] as? String : nil) ?? ""
+        let primaryMessage = answer["message"] as? String
+        let secondaryMessage = service == .uc ? answer["msg"] as? String : nil
+        let message = primaryMessage ?? secondaryMessage ?? ""
         if service == .uc {
             if let issue = UCPlaybackIssue.restriction(message) { throw issue }
-            if let issue = UCPlaybackIssue.restriction(answer["msg"] as? String ?? "") { throw issue }
+            if let issue = UCPlaybackIssue.restriction(secondaryMessage ?? "") { throw issue }
             if answer.isEmpty, (200..<300).contains(status) { throw UCPlaybackIssue.nonMedia }
         }
         if (answer["code"] as? Int) == 0, (200..<300).contains(status) { return answer }
