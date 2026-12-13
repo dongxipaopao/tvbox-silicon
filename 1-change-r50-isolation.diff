@@ -1,0 +1,46 @@
+diff --git a/Sources/TVCore/BaiduFiles.swift b/Sources/TVCore/BaiduFiles.swift
+index b32b3e3..49b0ed9 100644
+--- a/Sources/TVCore/BaiduFiles.swift
++++ b/Sources/TVCore/BaiduFiles.swift
+@@ -390,8 +390,7 @@ extension BaiduFiles {
+     private func shareVideos(root html: String, shareID: String, shareUK: String, sekey: String, restrictRedirects: Bool = false) async throws -> [SharedVideo] {
+         if restrictRedirects {
+             return try await Self.walkShareFolders(videos: Self.videos(in: html), folders: Self.folders(in: html)) { folder in
+-                let items = try await self.listShareItems(folder: folder, shareID: shareID, shareUK: shareUK, sekey: sekey, restrictRedirects: true)
+-                return (Self.videos(fromItems: items), Self.folders(fromItems: items))
++                try await self.readSharedFolder(folder, shareID: shareID, shareUK: shareUK, sekey: sekey)
+             }
+         }
+         // Keep the existing ordering and limits for bare-share playback and explicit transfers.
+@@ -410,6 +409,12 @@ extension BaiduFiles {
+         return Array(found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.prefix(200))
+     }
+ 
++    /// Parse the provider JSON inside the drive actor; only typed, Sendable rows leave it.
++    private func readSharedFolder(_ folder: String, shareID: String, shareUK: String, sekey: String) async throws -> ([SharedVideo], [String]) {
++        let items = try await listShareItems(folder: folder, shareID: shareID, shareUK: shareUK, sekey: sekey, restrictRedirects: true)
++        return (Self.videos(fromItems: items), Self.folders(fromItems: items))
++    }
++
+     /// Bound unusually broad trees; cancellation and authorization failures are not bypassed.
+     static func walkShareFolders(videos: [SharedVideo], folders: [String],
+                                  read: @Sendable (String) async throws -> ([SharedVideo], [String])) async throws -> [SharedVideo] {
+diff --git a/Sources/TVCore/QuarkFiles.swift b/Sources/TVCore/QuarkFiles.swift
+index 721d17e..69a7108 100644
+--- a/Sources/TVCore/QuarkFiles.swift
++++ b/Sources/TVCore/QuarkFiles.swift
+@@ -144,10 +144,12 @@ actor QuarkFiles {
+         if let http = response as? HTTPURLResponse { jar.update(http) }
+         let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
+         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+-        let message = (answer["message"] as? String) ?? (service == .uc ? answer["msg"] as? String : nil) ?? ""
++        let primaryMessage = answer["message"] as? String
++        let secondaryMessage = service == .uc ? answer["msg"] as? String : nil
++        let message = primaryMessage ?? secondaryMessage ?? ""
+         if service == .uc {
+             if let issue = UCPlaybackIssue.restriction(message) { throw issue }
+-            if let issue = UCPlaybackIssue.restriction(answer["msg"] as? String ?? "") { throw issue }
++            if let issue = UCPlaybackIssue.restriction(secondaryMessage ?? "") { throw issue }
+             if answer.isEmpty, (200..<300).contains(status) { throw UCPlaybackIssue.nonMedia }
+         }
+         if (answer["code"] as? Int) == 0, (200..<300).contains(status) { return answer }
