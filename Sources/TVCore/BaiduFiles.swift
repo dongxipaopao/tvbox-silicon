@@ -209,24 +209,28 @@ actor BaiduFiles {
 
 
 extension BaiduFiles {
-    struct SharedVideo {
+    struct SharedVideo: Sendable {
         let fsID: String
         let name: String
         var path = ""
         var size: Int64 = 0
     }
 
-    /// Opens a share link and plays its first video from the share itself, with nothing saved to the signed-in
-    /// account's drive: the share page's own player asks `/share/streaming` for an HLS playlist, signed with the
-    /// `sign` and `timestamp` the verified page carries. The account's cookies ride along as the page's own do.
-    func shareStream(from link: BaiduShareLink) async throws -> URL {
-        let page = try await loadSharePage(link)
+    private struct VerifiedShare: Sendable {
+        let html: String
+        let id: String
+        let owner: String
+        let listingKey: String
+    }
+
+    private func verifiedShare(_ link: BaiduShareLink, restrictRedirects: Bool = false) async throws -> VerifiedShare {
+        let page = try await loadSharePage(link, restrictRedirects: restrictRedirects)
         var html = page.html
         var sekey = ""
         if !Self.hasFileList(html) {
-            let randsk = try await verify(link, surl: page.surl)
+            let randsk = try await verify(link, surl: page.surl, restrictRedirects: restrictRedirects)
             sekey = randsk.removingPercentEncoding ?? randsk
-            html = try await loadSharePage(link).html
+            html = try await loadSharePage(link, restrictRedirects: restrictRedirects).html
         } else if let saved = jar["BDCLND"] {
             sekey = saved.removingPercentEncoding ?? saved
         }
@@ -234,8 +238,21 @@ extension BaiduFiles {
               let uk = Self.shareValue("share_uk", in: page.html) ?? Self.shareValue("share_uk", in: html) else {
             throw TVError.unsupported(L10n.text("Baidu Netdisk didn't return the share's file list. The link may have expired."))
         }
-        let videos = try await shareVideos(root: html, shareID: sid, shareUK: uk, sekey: sekey)
-        guard let video = videos.first(where: { !$0.path.isEmpty }) else {
+        return VerifiedShare(html: html, id: sid, owner: uk, listingKey: sekey)
+    }
+
+    /// Read-only listing using the same authorized share path as playback. No stream or transfer.
+    func videos(in link: BaiduShareLink) async throws -> [SharedVideo] {
+        let share = try await verifiedShare(link, restrictRedirects: true)
+        return try await shareVideos(root: share.html, shareID: share.id, shareUK: share.owner, sekey: share.listingKey, restrictRedirects: true)
+    }
+
+    /// A bare share retains first-video playback; an expanded row resolves only its listed file.
+    func shareStream(from link: BaiduShareLink) async throws -> URL {
+        let share = try await verifiedShare(link, restrictRedirects: link.fileID != nil)
+        let (html, sid, uk, sekey) = (share.html, share.id, share.owner, share.listingKey)
+        let videos = try await shareVideos(root: html, shareID: sid, shareUK: uk, sekey: sekey, restrictRedirects: link.fileID != nil)
+        guard let video = Self.selectedShareVideo(videos, fileID: link.fileID) else {
             Diagnostics.shared.record(.warning, "files", "baidu share: no playable video found in the share (listed \(videos.count))")
             throw TVError.unsupported(L10n.text("This Baidu share has no video Yingxia can play."))
         }
@@ -332,12 +349,12 @@ extension BaiduFiles {
 
     /// The share page, loaded through the account's cookies. Baidu redirects `/s/<code>?pwd=…` to
     /// `/share/init`; the final URL and the page may carry the ids and the embedded file list.
-    private func loadSharePage(_ link: BaiduShareLink) async throws -> (html: String, surl: String) {
+    private func loadSharePage(_ link: BaiduShareLink, restrictRedirects: Bool = false) async throws -> (html: String, surl: String) {
         var components = URLComponents()
         components.scheme = "https"; components.host = "pan.baidu.com"; components.path = "/s/" + link.code
         components.queryItems = [URLQueryItem(name: "pwd", value: link.password)]
         guard let page = components.url else { throw TVError.invalidURL }
-        let (data, response) = try await send(page, referer: page.absoluteString)
+        let (data, response) = try await send(page, referer: page.absoluteString, restrictRedirects: restrictRedirects)
         let html = String(data: data, encoding: .utf8) ?? ""
         // The redirect's `surl` is the page's to say, but it only goes back into Baidu's own addresses when it looks
         // like one; anything else keeps the code's own.
@@ -347,7 +364,7 @@ extension BaiduFiles {
 
     /// POST the extraction code. Baidu returns `randsk` and sets BDCLND; the drive's own pages then
     /// read the share's files. errno 105 means a captcha is needed, which can't be solved in the app.
-    private func verify(_ link: BaiduShareLink, surl: String) async throws -> String {
+    private func verify(_ link: BaiduShareLink, surl: String, restrictRedirects: Bool = false) async throws -> String {
         let stamp = Int64(Date().timeIntervalSince1970 * 1000)
         guard let url = URL(string: "https://pan.baidu.com/share/verify?" + Self.query([("t", "\(stamp)"), ("bioc", "1"), ("surl", surl)])) else {
             throw TVError.invalidURL
@@ -355,7 +372,7 @@ extension BaiduFiles {
         let body = form([("pwd", link.password), ("vcode", ""), ("vcode_str", "")])
         let referer = "https://pan.baidu.com/share/init?" + Self.query([("surl", surl), ("pwd", link.password)])
         let (data, _) = try await send(url, method: "POST", body: body, referer: referer,
-                                       extraHeaders: ["X-Requested-With": "XMLHttpRequest"])
+                                       extraHeaders: ["X-Requested-With": "XMLHttpRequest"], restrictRedirects: restrictRedirects)
         let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         let code = Self.number(answer["errno"]) ?? -1
         if code == 0, let randsk = answer["randsk"] as? String, !randsk.isEmpty { return randsk }
@@ -365,9 +382,19 @@ extension BaiduFiles {
         throw TVError.unsupported(L10n.text("Baidu Netdisk didn't accept this share's extraction code."))
     }
 
-    /// Every playable video in a share: the root list plus its folders, searched up to three levels deep and in
-    /// natural name order, because shares often wrap episodes in a "show / season" folder tree (T565).
-    private func shareVideos(root html: String, shareID: String, shareUK: String, sekey: String) async throws -> [SharedVideo] {
+    static func selectedShareVideo(_ videos: [SharedVideo], fileID: String?) -> SharedVideo? {
+        videos.first { !$0.path.isEmpty && (fileID == nil || $0.fsID == fileID) }
+    }
+
+    /// List only the root and three levels below it using the existing share page.
+    private func shareVideos(root html: String, shareID: String, shareUK: String, sekey: String, restrictRedirects: Bool = false) async throws -> [SharedVideo] {
+        if restrictRedirects {
+            return try await Self.walkShareFolders(videos: Self.videos(in: html), folders: Self.folders(in: html)) { folder in
+                let items = try await self.listShareItems(folder: folder, shareID: shareID, shareUK: shareUK, sekey: sekey, restrictRedirects: true)
+                return (Self.videos(fromItems: items), Self.folders(fromItems: items))
+            }
+        }
+        // Keep the existing ordering and limits for bare-share playback and explicit transfers.
         var found = Self.videos(in: html)
         var folders = Self.folders(in: html)
         var depth = 0
@@ -381,6 +408,34 @@ extension BaiduFiles {
             folders = next; depth += 1
         }
         return Array(found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.prefix(200))
+    }
+
+    /// Bound unusually broad trees; cancellation and authorization failures are not bypassed.
+    static func walkShareFolders(videos: [SharedVideo], folders: [String],
+                                 read: @Sendable (String) async throws -> ([SharedVideo], [String])) async throws -> [SharedVideo] {
+        var seenVideos = Set<String>()
+        var found: [SharedVideo] = []
+        func add(_ videos: [SharedVideo]) {
+            for video in videos where !video.path.isEmpty && seenVideos.insert(video.fsID).inserted { found.append(video) }
+        }
+        add(videos)
+        var visited = Set<String>()
+        var level = folders
+        for _ in 1...3 {
+            var next: [String] = []
+            for folder in level where visited.count < 48 && visited.insert(folder).inserted {
+                try Task.checkCancellation()
+                let (files, children) = try await read(folder)
+                add(files)
+                next += children
+            }
+            if next.isEmpty || visited.count >= 48 { break }
+            level = next
+        }
+        return Array(found.sorted {
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.fsID < $1.fsID : order == .orderedAscending
+        }.prefix(200))
     }
 
     /// The signed-in account's numeric id, which the Android client's request signature mixes in.
@@ -427,7 +482,7 @@ extension BaiduFiles {
     }
 
     /// List a folder of the share. The parameters mirror the ones the drive's own share page sends.
-    private func listShareItems(folder: String, shareID: String, shareUK: String, sekey: String) async throws -> [[String: Any]] {
+    private func listShareItems(folder: String, shareID: String, shareUK: String, sekey: String, restrictRedirects: Bool = false) async throws -> [[String: Any]] {
         var items: [[String: Any]] = []
         for page in 1...20 {
             let query: [(String, String)] = [("is_from_web", "true"), ("sekey", sekey), ("uk", shareUK),
@@ -435,7 +490,7 @@ extension BaiduFiles {
                                              ("showempty", "0"), ("view_mode", "1"), ("web", "1"),
                                              ("dir", folder), ("page", "\(page)"), ("num", "1000")]
             guard let url = URL(string: "https://pan.baidu.com/share/list?" + Self.query(query)) else { throw TVError.invalidURL }
-            let (data, _) = try await send(url, extraHeaders: ["X-Requested-With": "XMLHttpRequest"])
+            let (data, _) = try await send(url, extraHeaders: ["X-Requested-With": "XMLHttpRequest"], restrictRedirects: restrictRedirects)
             let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
             let code = Self.number(answer["errno"]) ?? -1
             guard code == 0 else {
@@ -561,7 +616,7 @@ extension BaiduFiles {
     /// rather than by URLSession: a share page's 302 sets the permission cookies (BAIDUID/BDCLND) the next hop needs,
     /// so the jar is updated between hops and the next request is rebuilt with it.
     private func send(_ url: URL, method: String = "GET", body: String? = nil,
-                      referer: String? = nil, extraHeaders: [String: String] = [:]) async throws -> (Data, HTTPURLResponse) {
+                      referer: String? = nil, extraHeaders: [String: String] = [:], restrictRedirects: Bool = false) async throws -> (Data, HTTPURLResponse) {
         let saved = account().trimmingCharacters(in: .whitespacesAndNewlines)
         guard saved.contains("BDUSS") else { throw CloudFilesError.signInRequired(name) }
         if saved != signedIn { signedIn = saved; jar = CookieJar(saved) }
@@ -587,6 +642,9 @@ extension BaiduFiles {
             guard (300..<400).contains(http.statusCode),
                   let location = http.value(forHTTPHeaderField: "Location"),
                   let next = URL(string: location, relativeTo: http.url ?? request.url) else { return (data, http) }
+            if restrictRedirects && (next.scheme?.lowercased() != "https" || next.host()?.lowercased() != "pan.baidu.com" || !(next.port == nil || next.port == 443)) {
+                throw TVError.http(http.statusCode)
+            }
             guard visited.insert(next.absoluteString).inserted else { return (data, http) }
             let nextMethod = http.statusCode == 302 || http.statusCode == 303 ? "GET" : method
             request = build(next, nextMethod, nextMethod == "GET" ? nil : body, jar.header)
@@ -597,9 +655,10 @@ extension BaiduFiles {
 
 /// A Baidu share link (`pan.baidu.com/s/<code>`, with a `?pwd=` extraction code) as posted by a
 /// Telegram channel. Baidu's verify API takes the code without its first character (`surl`).
-struct BaiduShareLink {
+struct BaiduShareLink: Sendable {
     let code: String
     let password: String
+    let fileID: String?
     var surl: String { code.count > 1 ? String(code.dropFirst()) : code }
 
     init?(url: URL) {
@@ -607,7 +666,14 @@ struct BaiduShareLink {
         guard host == "pan.baidu.com" || host == "yun.baidu.com" || host.hasSuffix(".pan.baidu.com") else { return nil }
         let parts = url.pathComponents.filter { $0 != "/" }
         guard parts.count >= 2, parts[0] == "s", Self.isToken(parts[1]) else { return nil }
-        let password = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "pwd" }?.value ?? ""
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        let password = query.first { $0.name == "pwd" }?.value ?? ""
+        let file = query.filter { $0.name == "xiplayer_file" }
+        guard file.count <= 1 else { return nil }
+        if let item = file.first {
+            guard let id = item.value, let value = Int64(id), value > 0, String(value) == id else { return nil }
+            fileID = id
+        } else { fileID = nil }
         // A channel's post is anyone's text: only codes shaped like Baidu's go into its addresses.
         guard password.isEmpty || (password.count <= 16 && Self.isToken(password)) else { return nil }
         code = parts[1]

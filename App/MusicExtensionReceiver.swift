@@ -447,6 +447,18 @@ func backupRestorePrompt(_ backup: SubscriptionBackup, store: Store) -> String {
     if signIns.bilibili { kinds.append("Bilibili") }
     if signIns.douyin { kinds.append(L10n.text("Douyin")) }
     if !kinds.isEmpty { parts.append(L10n.text("Sign-ins (%@) in the file replace the saved ones.", kinds.joined(separator: ", "))) }
+    if let music = backup.music?.portable(), !music.isEmpty {
+        var details: [String] = []
+        let liked = music.likedSongs.count + music.likedCollections.count + music.likedArtists.count
+        if liked > 0 { details.append(L10n.text("%lld liked music item(s)", liked)) }
+        if !music.playlists.isEmpty { details.append(L10n.text("%lld playlist(s)", music.playlists.count)) }
+        let sources = music.lxSources.count + music.extensions.count
+        if sources > 0 { details.append(L10n.text("%lld music source(s)/extension(s), restored off", sources)) }
+        let incomplete = music.lxSources.filter { $0.origin == nil }.count + music.extensions.filter { $0.origin == nil }.count
+        if incomplete > 0 { details.append(L10n.text("%lld without an address to re-add", incomplete)) }
+        if let omitted = music.omittedMusicItems { details.append(L10n.text("%lld music item(s) skipped", omitted)) }
+        parts.append(L10n.text("Music in the file: %@. It merges; nothing is removed.", details.joined(separator: ", ")))
+    }
     return parts.joined(separator: " ")
 }
 

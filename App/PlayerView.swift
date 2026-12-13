@@ -222,6 +222,14 @@ struct PlaybackView: View {
             #endif
         }
         #if os(iOS)
+        .playerEpisodesSheet(isPresented: $showsEpisodes, channel: channel)
+        #elseif os(tvOS)
+        .sheet(isPresented: $showsEpisodes) {
+            TVPlayerEpisodesPanel(channel: channel).environment(store)
+        }
+        .onChange(of: channel.id) { _, _ in showsEpisodes = false }
+        #endif
+        #if os(iOS)
         // Registers the external-display accessory while the player is on screen (iOS 27): the system only
         // offers the display to apps that ask for it, and takes it back when the player closes.
         .background(ExternalDisplaySceneRegistrar().allowsHitTesting(false))
@@ -555,6 +563,7 @@ struct PlaybackView: View {
             TVPlaybackFailureView(channelName: channel.name, details: error, symbol: session.errorSymbol, backdrop: waitContent,
                                   retry: { store.alternateHooks?.resetFailed?(); startCatalogPlayback(session, channel: channel, store: store) },
                                   search: channel.historyContext.map { context in { store.searchVideos(context.videoName); dismiss() } },
+                                  openLines: episodeChoices != nil ? { showsEpisodes = true } : nil,
                                   next: store.step(back: false, from: channel, session: session), goBack: { dismiss() })
             #elseif os(iOS)
             if playerLayout == .inline {
@@ -575,6 +584,11 @@ struct PlaybackView: View {
                             Label(L10n.text("Try Again"), systemImage: "arrow.clockwise")
                         }
                         .controlButton(prominent: true).tint(Brand.accent).appControlSize(.small).padding(.top, 2)
+                    }
+                    if PlayerEpisodesSheet.offered(for: channel, in: store) {
+                        Button { showsEpisodes = true } label: { Label(L10n.text("Lines"), systemImage: PlayerEpisodesSheet.symbol) }
+                            .controlButton().appControlSize(.small)
+                            .accessibilityIdentifier("player.failure.lines")
                     }
                 }
                 .foregroundStyle(.white).padding(.horizontal, 24).padding(.top, 36)
@@ -611,6 +625,10 @@ struct PlaybackView: View {
                             if let next = store.step(back: false, from: channel, session: session) {
                                 Button { next.go() } label: { Label(next.title(back: false), systemImage: "forward.end.fill") }
                                     .controlButton().disabled(next.busy)
+                            }
+                            if PlayerEpisodesSheet.offered(for: channel, in: store) {
+                                Button { showsEpisodes = true } label: { Label(L10n.text("Lines"), systemImage: PlayerEpisodesSheet.symbol) }
+                                    .controlButton().accessibilityIdentifier("player.failure.lines")
                             }
                             Button { exit() } label: { Label(L10n.text("Close"), systemImage: "xmark") }.controlButton()
                         }
@@ -740,6 +758,7 @@ private struct TVPlaybackFailureView: View {
     /// A catalog title's way on: search every source for it (the centre button, in place of Try Again). Nil for live
     /// TV and files, which keep Try Again.
     var search: (() -> Void)? = nil
+    var openLines: (() -> Void)? = nil
     /// The player's next episode or channel, as on iOS (#3687).
     var next: PlayerStep? = nil
     let goBack: () -> Void
@@ -780,6 +799,10 @@ private struct TVPlaybackFailureView: View {
                             Button(action: retry) { Label(L10n.text("Try Again"), systemImage: "arrow.clockwise") }.focused($retryFocused)
                         }
                         if let next { Button { next.go() } label: { Label(next.title(back: false), systemImage: "forward.end.fill") } }
+                        if let openLines {
+                            Button(action: openLines) { Label(L10n.text("Lines"), systemImage: "rectangle.stack") }
+                                .accessibilityIdentifier("player.failure.lines")
+                        }
                         Button(action: goBack) { Label(L10n.text("Go back"), systemImage: "chevron.backward") }
                         Button { showsDetails.toggle() } label: { Label(L10n.text(showsDetails ? "Hide details" : "Show details"), systemImage: "info.circle") }
                     }

@@ -120,7 +120,8 @@ public enum TelegramSource {
         if let address = params["play"] { return try await play(address, host: mirror, http: http) }
         if let ids = params["ids"], let id = Int(ids) {
             let fields = try details(try await post(channel: channel, id: id, host: mirror, http: http), channel: channel, host: mirror)
-            return ["list": .array([.object(await expandYun139Shares(expandQuarkShares(fields)))])]
+            let knownShares = await expandYun139Shares(expandQuarkShares(fields))
+            return ["list": .array([.object(try await expandBaiduShares(knownShares))])]
         }
         let page = max(1, Int(params["pg"] ?? "") ?? 1)
         let query = params["wd"]?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -260,15 +261,52 @@ public enum TelegramSource {
         return out
     }
 
+    /// Only a successful authorized listing supplies selectable videos. On refusal keep the original
+    /// share entry so the existing playback action can show its normal login or share error.
+    static func expandBaiduShares(_ fields: [String: JSONValue],
+                                  listVideos: @Sendable (BaiduShareLink) async throws -> [BaiduFiles.SharedVideo] = { try await BaiduFiles.shared.videos(in: $0) }) async throws -> [String: JSONValue] {
+        guard let list = fields["vod_play_url"]?.string else { return fields }
+        var result: [String] = []
+        var expanded = false
+        for entry in list.split(separator: "#") {
+            try Task.checkCancellation()
+            let pieces = entry.split(separator: "$", maxSplits: 1, omittingEmptySubsequences: false)
+            guard pieces.count == 2, let url = URL(string: String(pieces[1])),
+                  let share = BaiduShareLink(url: url), share.fileID == nil,
+                  var address = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+                result.append(String(entry)); continue
+            }
+            let originalQuery = address.queryItems ?? []
+            let items: [BaiduFiles.SharedVideo]
+            do { items = try await listVideos(share) }
+            catch is CancellationError { throw CancellationError() }
+            catch { result.append(String(entry)); continue }
+            let listed = items.compactMap { video -> String? in
+                guard !video.path.isEmpty, let number = Int64(video.fsID), number > 0, String(number) == video.fsID else { return nil }
+                address.queryItems = originalQuery + [URLQueryItem(name: "xiplayer_file", value: video.fsID)]
+                guard let target = address.url else { return nil }
+                let name = items.count == 1 && !pieces[0].isEmpty ? String(pieces[0]) : lineName((video.name as NSString).deletingPathExtension)
+                return name + "$" + target.absoluteString
+            }
+            if listed.isEmpty { result.append(String(entry)) }
+            else { expanded = true; result += listed }
+        }
+        guard expanded else { return fields }
+        var out = fields
+        out["vod_play_url"] = .string(result.joined(separator: "#"))
+        return out
+    }
+
     /// A Quark share link in a post's episodes becomes one episode per video in the share, so each plays on its own.
-    static func expandQuarkShares(_ fields: [String: JSONValue]) async -> [String: JSONValue] {
+    static func expandQuarkShares(_ fields: [String: JSONValue],
+                                  listVideos: @Sendable (QuarkShare.Address) async throws -> [QuarkShare.ShareFile] = { try await QuarkShare.videos(of: $0) }) async -> [String: JSONValue] {
         guard let list = fields["vod_play_url"]?.string, (list.contains("pan.quark.cn") || list.contains("uc.cn")) else { return fields }
         var result: [String] = []
         var expanded = false
         for entry in list.split(separator: "#", omittingEmptySubsequences: true) {
             let pieces = entry.components(separatedBy: "$")
             guard pieces.count == 2, let share = QuarkShare.address(pieces[1]), share.fid == nil,
-                  let videos = try? await QuarkShare.videos(of: share), !videos.isEmpty else { result.append(String(entry)); continue }
+                  let videos = try? await listVideos(share), !videos.isEmpty else { result.append(String(entry)); continue }
             expanded = true
             for video in videos {
                 // A share with a single video keeps the post's own line name ("夸克"), not the file name (T556).

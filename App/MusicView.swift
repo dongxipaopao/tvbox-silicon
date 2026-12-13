@@ -45,6 +45,11 @@ struct MusicView: View {
     /// Downloaded Songs.
     @State private var qaDownloaded = false
     @State private var qaDownloads = UserDefaults.standard.bool(forKey: "qaMusicDownloads")
+    /// `-qaMusicLiked artists|albums|playlists` opens Liked on that chip; `-qaMyPlaylists 1` opens My Playlists.
+    @State private var qaLikedArtists = UserDefaults.standard.bool(forKey: "qaIsolatedData") && UserDefaults.standard.string(forKey: "qaMusicLiked") == "artists"
+    @State private var qaLikedAlbums = UserDefaults.standard.string(forKey: "qaMusicLiked") == "albums"
+    @State private var qaLikedPlaylists = UserDefaults.standard.string(forKey: "qaMusicLiked") == "playlists"
+    @State private var qaMyPlaylists = UserDefaults.standard.bool(forKey: "qaMyPlaylists")
     #endif
 
     /// The Apple TV's keyboard opens from the magnifier fixed at the top right; elsewhere the page's own control opens it.
@@ -214,6 +219,32 @@ struct MusicView: View {
             MusicCollectionView(collection: $0).musicBar()
             #else
             MusicCollectionView(collection: $0)
+            #endif
+        }
+        #endif
+        #if DEBUG
+        #if !os(macOS)
+        .navigationDestination(isPresented: $qaLikedArtists) { MusicLikedView(initialKind: .artists) }
+        #endif
+        .navigationDestination(isPresented: $qaLikedAlbums) {
+            #if os(macOS)
+            MusicLikedView(initialKind: .albums).musicBar()
+            #else
+            MusicLikedView(initialKind: .albums)
+            #endif
+        }
+        .navigationDestination(isPresented: $qaLikedPlaylists) {
+            #if os(macOS)
+            MusicLikedView(initialKind: .playlists).musicBar()
+            #else
+            MusicLikedView(initialKind: .playlists)
+            #endif
+        }
+        .navigationDestination(isPresented: $qaMyPlaylists) {
+            #if os(macOS)
+            MusicPlaylistsView().musicBar()
+            #else
+            MusicPlaylistsView()
             #endif
         }
         #endif
@@ -782,7 +813,8 @@ private struct MusicArtistHitRow: View {
     }
 }
 
-/// A liked artist's row: picture and name; opens their page. On Apple TV, a long press unlikes.
+#if os(macOS)
+/// macOS keeps the existing compact row.
 private struct MusicLikedArtistRow: View {
     @Environment(Store.self) private var store
     let artist: FavoriteArtist
@@ -805,6 +837,53 @@ private struct MusicLikedArtistRow: View {
         }
     }
 }
+
+#else
+/// A liked artist opens the same detail page as before, with Unlike in the card's menu.
+private struct MusicLikedArtistTile: View {
+    @Environment(Store.self) private var store
+    let artist: FavoriteArtist
+    let side: CGFloat
+
+    var body: some View {
+        #if os(tvOS)
+        RouteLink { MusicArtistView(name: artist.name) } label: {
+            VStack(spacing: 5) {
+                PosterImage(url: artist.artwork, symbol: "person.fill")
+                    .frame(width: side, height: side)
+                    .coverOverlay { EmptyView() }
+                Text(artist.name).font(.system(size: 26)).lineLimit(1)
+                    .cardCaption(drop: 0.09)
+            }.frame(width: side)
+        }
+        .cardButton()
+        .accessibilityLabel(Text(artist.name))
+        .accessibilityIdentifier("music.liked.artist." + artist.id)
+        .contextMenu { unlike }
+        #else
+        RouteLink { MusicArtistView(name: artist.name) } label: {
+            VStack(spacing: 7) {
+                MusicArtwork(url: artist.artwork, size: side, symbol: "person.fill")
+                    .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+                Text(artist.name).font(.subheadline.weight(.semibold)).foregroundStyle(.primary).lineLimit(1)
+                    .frame(maxWidth: .infinity)
+            }
+            .frame(width: side)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(artist.name))
+        .accessibilityIdentifier("music.liked.artist." + artist.id)
+        .contextMenu { unlike }
+        #endif
+    }
+
+    private var unlike: some View {
+        Button(L10n.text("Unlike"), systemImage: "heart.slash") { store.favorites.toggle(artist: artist) }
+    }
+}
+
+#endif
 
 /// An artist's songs (#1755): what searching the catalogs by the artist's name finds, the best known first.
 struct MusicArtistView: View {
@@ -1224,7 +1303,18 @@ struct MusicLikedView: View {
         } else if shown.isEmpty {
             EmptyResults(symbol: "magnifyingglass", title: L10n.text("No Matches"))
         }
+        #if os(macOS)
         ForEach(shown) { artist in MusicLikedArtistRow(artist: artist) }
+        #else
+        MusicSquareCoverGrid(items: shown) { artist, side in
+            MusicLikedArtistTile(artist: artist, side: side)
+        }
+        .tvFocusSection()
+        #if os(tvOS)
+        // Leave room for the first row's focused covers to scale without covering the count.
+        .padding(.top, 16)
+        #endif
+        #endif
     }
 
     @ViewBuilder private func lists(saved: [MusicCollection], shown: [MusicCollection]) -> some View {
@@ -1236,7 +1326,13 @@ struct MusicLikedView: View {
         } else if shown.isEmpty {
             EmptyResults(symbol: "magnifyingglass", title: L10n.text("No Matches"))
         }
-        ForEach(shown) { MusicCollectionRow(collection: $0) }
+        // The Music home's square covers (user 12-12): six a row on the TV, three on a phone.
+        MusicSquareCoverGrid(items: shown) { collection, side in
+            MusicCollectionTile(collection: collection, size: side)
+        }
+        #if os(tvOS)
+        .tvFocusSection()
+        #endif
     }
 
     private func header(_ tracks: [MusicTrack]) -> some View {

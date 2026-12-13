@@ -73,7 +73,7 @@ actor QuarkFiles {
         if CloudFile.playsOriginal(name) {
             do {
                 let source = try await original(id, name: name)
-                return CloudStreams.register(source) { [self] in try? await original(id, name: name) }
+                return CloudStreams.register(source) { [self] in try await original(id, name: name) }
             } catch TVError.unsupported(let reason) where CloudFile.kind(of: name) == .video {
                 Diagnostics.shared.record(.info, "files", "\(service) original refused, using the transcoded copy: \(reason)")
             }
@@ -82,37 +82,45 @@ actor QuarkFiles {
         let copy = try await transcoded(id, name: name)
         Diagnostics.shared.record(.info, "files", "\(service) transcoded copy \(copy.source.length) bytes playlist=\(copy.playlist)")
         // Most transcoded copies are HLS (`format: m3u8`): a playlist of segments, not the bytes of one file.
-        if copy.playlist { return CloudStreams.markCopy(CloudStreams.registerPlaylist(copy.source.url, headers: copy.source.headers)) }
-        return CloudStreams.markCopy(CloudStreams.register(copy.source) { [self] in try? await transcoded(id, name: name).source })
+        if copy.playlist { return CloudStreams.markCopy(CloudStreams.registerPlaylist(copy.source.url, headers: copy.source.headers, ucPlayback: service == .uc)) }
+        return CloudStreams.markCopy(CloudStreams.register(copy.source) { [self] in try await transcoded(id, name: name).source })
     }
 
     func original(_ id: String, name: String) async throws -> CloudStreams.Source {
         let answer = try await call("/file/download?\(query)", body: ["fids": [id]])
-        guard let item = (answer["data"] as? [[String: Any]])?.first, let address = item["download_url"] as? String,
-              let url = URL(string: address), let size = (item["size"] as? NSNumber)?.intValue, size > 0 else {
+        let items = answer["data"] as? [[String: Any]] ?? []
+        let selected = service == .uc ? try UCPlaybackIssue.selectedItem(items, id: id) : items.first
+        guard let item = selected, let address = item["download_url"] as? String,
+              let url = URL(string: address), service != .uc || (["http", "https"].contains(url.scheme ?? "") && url.host() != nil), let size = (item["size"] as? NSNumber)?.intValue, size > 0 else {
             throw TVError.unsupported(L10n.text("%@ didn't return a link for this file. Try again.", name))
         }
-        return CloudStreams.Source(url: url, headers: cdnHeaders, length: size, name: name)
+        return CloudStreams.Source(url: url, headers: cdnHeaders, length: size, name: name, ucPlayback: service == .uc)
     }
 
     /// The best transcoded copy this account may play: free accounts get the lower resolutions.
     private func transcoded(_ id: String, name: String) async throws -> (source: CloudStreams.Source, playlist: Bool) {
         let answer = try await call("/file/v2/play?\(query)", body: ["fid": id, "resolutions": "normal,low,high,super,2k,4k", "supports": "fmp4,m3u8"])
-        let videos = ((answer["data"] as? [String: Any])?["video_list"] as? [[String: Any]]) ?? []
+        let data = answer["data"] as? [String: Any]
+        if service == .uc, let returned = data?["fid"] as? String, returned != id { throw UCPlaybackIssue.wrongFile }
+        let videos = (data?["video_list"] as? [[String: Any]]) ?? []
         let ranks = ["4k", "2k", "super", "high", "normal", "low"]
         let playable = videos.compactMap { video -> (rank: Int, url: URL, size: Int, playlist: Bool)? in
             guard video["accessable"] as? Bool != false, let info = video["video_info"] as? [String: Any],
                   let address = info["url"] as? String, let url = URL(string: address),
+                  service != .uc || (["http", "https"].contains(url.scheme ?? "") && url.host() != nil),
                   let size = (info["size"] as? NSNumber)?.intValue, size > 0 else { return nil }
             let format = ((info["format"] ?? info["file_format"]) as? String)?.lowercased()
             return (ranks.firstIndex(of: video["resolution"] as? String ?? "") ?? ranks.count, url, size,
                     format == "m3u8" || url.pathExtension.lowercased() == "m3u8")
         }
         guard let best = playable.min(by: { $0.rank < $1.rank }) else {
+            if service == .uc, !videos.isEmpty, videos.allSatisfy({ $0["accessable"] as? Bool == false }) {
+                throw UCPlaybackIssue.accessDenied
+            }
             throw TVError.unsupported(L10n.text("%@ hasn't prepared a version of this video that Apple devices can play.", self.name))
         }
         return (CloudStreams.Source(url: best.url, headers: cdnHeaders, length: best.size,
-                                    name: (name as NSString).deletingPathExtension + (best.playlist ? ".m3u8" : ".mp4")), best.playlist)
+                                    name: (name as NSString).deletingPathExtension + (best.playlist ? ".m3u8" : ".mp4"), ucPlayback: service == .uc), best.playlist)
     }
 
     var cdnHeaders: [String: String] { ["Cookie": jar.header, "User-Agent": Self.userAgent, "Referer": referer] }
@@ -136,8 +144,13 @@ actor QuarkFiles {
         if let http = response as? HTTPURLResponse { jar.update(http) }
         let answer = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let message = (answer["message"] as? String) ?? (service == .uc ? answer["msg"] as? String : nil) ?? ""
+        if service == .uc {
+            if let issue = UCPlaybackIssue.restriction(message) { throw issue }
+            if let issue = UCPlaybackIssue.restriction(answer["msg"] as? String ?? "") { throw issue }
+            if answer.isEmpty, (200..<300).contains(status) { throw UCPlaybackIssue.nonMedia }
+        }
         if (answer["code"] as? Int) == 0, (200..<300).contains(status) { return answer }
-        let message = answer["message"] as? String ?? ""
         Diagnostics.shared.record(.warning, "files", "\(service) \(path.prefix(while: { $0 != "?" })) status=\(status) code=\(answer["code"] ?? "-") \(message)")
         if status == 401 || (answer["code"] as? Int) == 31001 || message.lowercased().contains("login") {
             throw CloudFilesError.signInRequired(name)

@@ -2517,6 +2517,15 @@
 "Sign-ins (%@) in the file replace the saved ones." = "檔案中的登入資訊（%@）將覆蓋本機已儲存的。";
 "Nothing new: every subscription in the file is already here." = "沒有新內容：檔案裡的訂閱都已存在。";
 "Restored %lld subscription(s)." = "已還原 %lld 個訂閱。";
+"Restored %lld music source(s)/extension(s), off: their scripts are not in the backup and download again when you turn one on in Music Settings." = "已恢復 %lld 個音源/音樂擴充功能，均為停用：指令碼不隨備份遷移，在音樂設定中啟用時會從其來源重新下載。";
+"%lld music source(s)/extension(s) have no address to fetch from; add them again in Music Settings." = "%lld 個音源/音樂擴充功能沒有來源地址，請在音樂設定中重新加入。";
+"%lld without an address to re-add" = "%lld 個無來源地址需重新加入";
+"%lld liked music item(s)" = "%lld 個喜歡的音樂內容";
+"%lld playlist(s)" = "%lld 個歌單";
+"%lld music source(s)/extension(s), restored off" = "%lld 個音源/音樂擴充功能（恢復後預設停用）";
+"Music in the file: %@. It merges; nothing is removed." = "備份中的音樂內容：%@。合併恢復，不刪除現有內容。";
+"Restored %lld liked music item(s)." = "已恢復 %lld 個喜歡的音樂內容。";
+"Restored %lld playlist(s)." = "已恢復 %lld 個歌單。";
 "Restore" = "還原";
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "用同一 Wi-Fi 下的手機或電腦掃碼，在頁面上點「下載備份」。檔案含登入資訊，請妥善保管。";
 "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "用同一 Wi-Fi 下的手機或電腦掃碼，在頁面上選擇備份檔案。";
@@ -2539,3 +2548,15 @@
 /* 网易云分享歌单 */
 "Reading the link" = "正在讀取連結";
 "This link is no longer valid" = "連結失效";
+
+"%lld music item(s) skipped" = "略過 %lld 個音樂項目";
+"%lld music item(s) without safe catalog references were skipped. Add them again on this device." = "略過了 %lld 個沒有可備份曲庫識別碼的音樂項目，請在此裝置上重新加入。";
+
+/* UC playback and shared wait */
+"UC says this video requires membership. Try another line." = "UC 提示此影片需要會員權限，請嘗試其他線路。";
+"UC says this video is not available to this account. Try another line." = "UC 提示目前帳號無權播放此影片，請嘗試其他線路。";
+"UC did not return playable media for this file. Try another line." = "UC 沒有傳回可播放的媒體，請嘗試其他線路。";
+"UC returned a different file than the one selected. Try another line." = "UC 傳回的檔案與所選影片不符，請嘗試其他線路。";
+"Open this UC share's episode list and select the exact video, or try another line." = "請從 UC 分享的集數列表選擇要播放的影片，或嘗試其他線路。";
+"Still loading this line…" = "這條線路仍在載入…";
+"Couldn't load video from %@ (%@). Try another line." = "無法載入來自 %@ 的影片（%@），請嘗試其他線路。";

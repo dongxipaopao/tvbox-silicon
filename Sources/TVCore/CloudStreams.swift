@@ -21,20 +21,21 @@ public enum CloudStreams {
         /// Domain suffixes the Cookie header may travel to, and only over HTTPS: a redirect anywhere else drops it,
         /// so a drive's signed address can't hand the account's cookies to a foreign host (T578). Nil keeps every header.
         public let cookieHosts: [String]?
+        let ucPlayback: Bool
         public init(url: URL, headers: [String: String], length: Int, name: String,
-                    freshHeaders: (@Sendable (URL) -> [String: String])? = nil, cookieHosts: [String]? = nil) {
+                    freshHeaders: (@Sendable (URL) -> [String: String])? = nil, cookieHosts: [String]? = nil, ucPlayback: Bool = false) {
             self.url = url; self.headers = headers; self.length = length; self.name = name; self.freshHeaders = freshHeaders
-            self.cookieHosts = cookieHosts
+            self.cookieHosts = cookieHosts; self.ucPlayback = ucPlayback
         }
     }
 
     /// A playable address for `source`. `refresh` resolves the file again when its CDN link expires. `parallel` caps
     /// the connections it reads ahead on; a proxy that downloads each request with its own threads wants one.
-    public static func register(_ source: Source, parallel: Int? = nil, refresh: @escaping @Sendable () async -> Source?) -> URL {
+    public static func register(_ source: Source, parallel: Int? = nil, refresh: @escaping @Sendable () async throws -> Source?) -> URL {
         register(source, session: CloudByteStream.session, parallel: parallel ?? CloudByteStream.parallel, refresh: refresh)
     }
     static func register(_ source: Source, session: URLSession, parallel: Int = CloudByteStream.parallel,
-                         refresh: @escaping @Sendable () async -> Source?) -> URL {
+                         refresh: @escaping @Sendable () async throws -> Source?) -> URL {
         CloudStreamStore.shared.add(CloudByteStream(source: source, session: session, parallel: parallel, refresh: refresh))
     }
 
@@ -49,8 +50,8 @@ public enum CloudStreams {
 
     /// A drive's own HLS copy (Quark's and UC's transcoded videos), which AVPlayer reads itself. Its playlist and
     /// segments want the account's headers: without the cookies the CDN refuses every request (HTTP 412).
-    public static func registerPlaylist(_ url: URL, headers: [String: String]) -> URL {
-        CloudPlaylists.shared.add(url, headers: headers)
+    public static func registerPlaylist(_ url: URL, headers: [String: String], ucPlayback: Bool = false) -> URL {
+        CloudPlaylists.shared.add(url, headers: headers, ucPlayback: ucPlayback)
         return url
     }
 
@@ -92,6 +93,57 @@ public enum CloudStreams {
     public static func needsRemux(_ url: URL) async -> Bool {
         guard let stream = CloudStreamStore.shared.stream(url), let head = await stream.head() else { return false }
         return Remux.handles(head)
+    }
+
+    /// Reuse the existing first-byte read. Propagate conclusive UC failures before the decoder opens.
+    public static func checkUCPlayback(_ url: URL) async throws {
+        do {
+            if let stream = CloudStreamStore.shared.stream(url), stream.checksUCPlayback {
+                try await withTaskCancellationHandler { try await stream.checkUCStart() } onCancel: { stop(url) }
+            } else if let headers = CloudPlaylists.shared.ucHeaders(url) {
+                try await checkUCPlaylist(url, headers: headers)
+            }
+        } catch { stop(url); throw error }
+    }
+
+    // Only the initial playlist; segments remain AVFoundation's responsibility. Never read an entire response here.
+    private static func checkUCPlaylist(_ url: URL, headers: [String: String]) async throws {
+        let hosts = ["uc.cn"]
+        var request = URLRequest(url: url, timeoutInterval: 5)
+        headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
+        request = redirectRequest(request, cookieHosts: hosts)
+        let (events, sink) = AsyncStream.makeStream(of: CloudFetch.Event.self)
+        let task = CloudByteStream.session.dataTask(with: request)
+        task.delegate = CloudFetch(sink, cookieHosts: hosts)
+        var status = 0, mime: String?, prefix = Data()
+        let limit = UCPlaybackIssue.prefixLimit
+        try await withTaskCancellationHandler {
+            task.resume()
+            defer { task.cancel() }
+            loop: for await event in events {
+                switch event {
+                case .response(let response):
+                    status = (response as? HTTPURLResponse)?.statusCode ?? 0; mime = response.mimeType
+                case .data(let data):
+                    prefix.append(data.prefix(limit - prefix.count))
+                    if prefix.count == limit { break loop }
+                case .done: break loop
+                }
+            }
+            try Task.checkCancellation()
+            if let issue = UCPlaybackIssue.mediaResponse(status: status, mime: mime, prefix: prefix, atStart: true) {
+                throw issue
+            }
+        } onCancel: { task.cancel() }
+    }
+
+    public static func checksUCPlayback(_ url: URL) -> Bool {
+        CloudStreamStore.shared.stream(url)?.checksUCPlayback == true || CloudPlaylists.shared.ucHeaders(url) != nil
+    }
+
+    /// The range reader keeps a conclusive failure even if AVFoundation wraps it in a generic error.
+    public static func ucPlaybackIssue(for url: URL) -> UCPlaybackIssue? {
+        CloudStreamStore.shared.stream(url)?.ucFailure.withLock { $0 }
     }
 
     /// The file's bytes for `Remux`, exactly as stored.
@@ -279,8 +331,10 @@ actor CloudByteStream {
 
     nonisolated let counter = CloudCounter()
     nonisolated let host: String?
+    nonisolated let checksUCPlayback: Bool
+    nonisolated let ucFailure = OSAllocatedUnfairLock<UCPlaybackIssue?>(initialState: nil)
     private var source: CloudStreams.Source
-    private let refresh: @Sendable () async -> CloudStreams.Source?
+    private let refresh: @Sendable () async throws -> CloudStreams.Source?
     /// When the address was last resolved again, and whether that gave a new one.
     private var lastRefresh: (date: Date, renewed: Bool)?
     /// When the drive last sent bytes on any connection, for `restart`'s report.
@@ -362,13 +416,14 @@ actor CloudByteStream {
     private var pieceConnections = 0
 
     init(source: CloudStreams.Source, session: URLSession = CloudByteStream.session, parallel: Int = CloudByteStream.parallel,
-         rewritesSampleEntries: Bool = true, refresh: @escaping @Sendable () async -> CloudStreams.Source?) {
+         rewritesSampleEntries: Bool = true, refresh: @escaping @Sendable () async throws -> CloudStreams.Source?) {
         self.source = source; self.session = session; self.refresh = refresh; host = source.url.host()
         connections = max(1, parallel)
         mostConnections = connections
         ceiling = connections > 1 ? max(connections, CloudDevice.maxConnections) : 1
         self.rewritesSampleEntries = rewritesSampleEntries
         sourceLength = source.length
+        checksUCPlayback = source.ucPlayback
         burstable = parallel >= CloudByteStream.parallel
         burst = burstable ? Date() : nil
     }
@@ -381,6 +436,7 @@ actor CloudByteStream {
     private var chunks: Int { (source.length + Self.chunkSize - 1) / Self.chunkSize }
 
     func contentType() async throws -> String {
+        try requireUCPlayback()
         if let type { return type }
         // Its first bytes say what it is: no need to wait for the rest of the chunk.
         let head = try await arrived(0, past: 4095)
@@ -397,6 +453,11 @@ actor CloudByteStream {
         }
         Diagnostics.shared.record(.info, "cloud.stream", "open host=\(host ?? "-") length=\(source.length) type=\(value)")
         return value
+    }
+
+    func checkUCStart() async throws {
+        try requireUCPlayback()
+        _ = try await arrived(0, past: min(source.length, UCPlaybackIssue.prefixLimit) - 1)
     }
 
     func head() async -> Data? {
@@ -423,6 +484,7 @@ actor CloudByteStream {
 
     /// Up to `count` bytes at `offset`, never past the chunk that holds it.
     func read(at offset: Int, count: Int) async throws -> Data {
+        try requireUCPlayback()
         guard offset >= 0, offset < source.length, count > 0 else { throw TVError.unsupported("Invalid range") }
         let index = offset / Self.chunkSize
         let ahead = readAheadChunks
@@ -482,6 +544,7 @@ actor CloudByteStream {
         defer { waiting[index, default: 1] -= 1; if waiting[index] == 0 { waiting[index] = nil } }
         let task = inflight[index] ?? start(index)
         while true {
+            try requireUCPlayback()
             if let data = cache[index] {
                 recent.removeAll { $0 == index }; recent.append(index)
                 return data
@@ -645,6 +708,20 @@ actor CloudByteStream {
         return bytes
     }
 
+    private func requireUCPlayback() throws {
+        if checksUCPlayback, let issue = ucFailure.withLock({ $0 }) { throw issue }
+    }
+
+    private func rejectUC(_ issue: UCPlaybackIssue) throws -> Never {
+        let terminal = ucFailure.withLock { value in
+            if let value { return value }
+            value = issue
+            return issue
+        }
+        for index in Array(arrivals.keys) { wake(index) }
+        throw terminal
+    }
+
     private func start(_ index: Int) -> Task<Data, Error> {
         let task = Task { try await self.download(index) }
         inflight[index] = task
@@ -670,6 +747,7 @@ actor CloudByteStream {
         defer { for piece in pieces { piece.task.cancel() } }
         while true {
             try Task.checkCancellation()
+            try requireUCPlayback()
             attempt += 1
             let current = source, from = first + received()
             let stop = pieces.first.map { $0.range.lowerBound - 1 } ?? last
@@ -683,31 +761,66 @@ actor CloudByteStream {
                 let task = session.dataTask(with: request)
                 task.delegate = CloudFetch(sink, cookieHosts: current.cookieHosts)
                 var status = 0, end: Int?, body = Data(), failure: Error?, flowing = false
+                var mime: String?, uncategorized = Data()
+                var checkingUC = checksUCPlayback
+                func accept(_ data: Data) {
+                    partial[index]?.bytes.append(data)
+                    counter.add(data.count)
+                    lastArrival = Date()
+                    wake(index)
+                }
                 try await withTaskCancellationHandler {
                     task.resume()
                     for await event in events {
                         switch event {
                         case .response(let response):
                             status = (response as? HTTPURLResponse)?.statusCode ?? 0
+                            mime = response.mimeType
                             let range = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Range")?.firstMatch(of: /^bytes (\d+)-(\d+)\/(\d+)$/)
                             end = range.flatMap { Int($0.2) }
                             flowing = status == 206 && range.flatMap { Int($0.1) } == from && (end ?? .max) <= stop
                             if flowing { served = true; firstBytes = firstBytes ?? Date() }
                         case .data(let data):
-                            guard flowing else { if body.count < 4096 { body.append(data) }; continue }
+                            if checkingUC {
+                                let take = min(data.count, UCPlaybackIssue.prefixLimit - uncategorized.count)
+                                uncategorized.append(data.prefix(take))
+                                // For later ranges only the response MIME is evidence; random media bytes aren't a document start.
+                                if uncategorized.count >= UCPlaybackIssue.prefixLimit {
+                                    if let issue = UCPlaybackIssue.mediaResponse(status: status, mime: mime, prefix: uncategorized, atStart: from == 0) {
+                                        task.cancel()
+                                        try rejectUC(issue)
+                                    }
+                                    checkingUC = false
+                                    if flowing, partial[index]?.download == id {
+                                        accept(uncategorized)
+                                        if take < data.count { accept(Data(data.dropFirst(take))) }
+                                    } else { body = uncategorized }
+                                    uncategorized = Data()
+                                }
+                                continue
+                            }
+                            guard flowing else { body.append(data.prefix(max(0, 4096 - body.count))); continue }
                             guard partial[index]?.download == id else { task.cancel(); continue }
-                            partial[index]?.bytes.append(data)
-                            counter.add(data.count)
-                            lastArrival = Date()
-                            wake(index)
-                        case .done(let error): failure = error
+                            accept(data)
+                        case .done(let error):
+                            failure = error
+                            if checkingUC, !Task.isCancelled, error == nil {
+                                if let issue = UCPlaybackIssue.mediaResponse(status: status, mime: mime, prefix: uncategorized, atStart: from == 0) {
+                                    try rejectUC(issue)
+                                }
+                            }
+                            if checkingUC {
+                                if flowing, partial[index]?.download == id, !uncategorized.isEmpty { accept(uncategorized) }
+                                else { body = uncategorized }
+                            }
                         }
                     }
                     try Task.checkCancellation()
                 } onCancel: { task.cancel() }
+                try requireUCPlayback()
                 if let failure { throw failure }
                 // The signed address expired, or the drive wants a fresh session: resolve once more.
-                if [401, 403, 404, 410].contains(status), attempt <= 2, await renew() { continue }
+                if [401, 403, 404, 410].contains(status), attempt <= 2, try await renew() { continue }
                 // 115 answers 403 to connections past a few at once on a link it is serving (issue #312). Failing the
                 // read made FFmpeg lose its place in the file: read on fewer connections and ask again.
                 if [403, 429, 503].contains(status), served, refusals < 6 {
@@ -766,7 +879,7 @@ actor CloudByteStream {
             } catch let error as URLError where error.code != .cancelled && attempt < 3 {
                 // A loopback proxy (a CatPawOpen bundle's) refuses once iOS took back the suspended app's sockets, and
                 // listens again on a new port: ask where (#485).
-                if error.code == .cannotConnectToHost, ["127.0.0.1", "localhost"].contains(current.url.host() ?? ""), await renew() { continue }
+                if error.code == .cannotConnectToHost, ["127.0.0.1", "localhost"].contains(current.url.host() ?? ""), try await renew() { continue }
                 Diagnostics.shared.record(.debug, "cloud.stream", "chunk=\(index) retry \(error.code.rawValue) kept=\(received())")
                 try await Task.sleep(for: .milliseconds(400 * attempt))
             }
@@ -827,11 +940,15 @@ actor CloudByteStream {
         Diagnostics.shared.record(.debug, "cloud.stream", "behind playback (\(Int(Double(received) / elapsed)) B/s of \(Int(bytesPerSecond)) needed): connections=\(connections)")
     }
 
-    private func renew() async -> Bool {
+    private func renew() async throws -> Bool {
         // Chunks refused together share one refresh, and its outcome: one that failed isn't retried at once.
         if let lastRefresh, Date().timeIntervalSince(lastRefresh.date) < 10 { return lastRefresh.renewed }
         lastRefresh = (Date(), false)
-        guard let next = await refresh(), next.length == source.length else {
+        let refreshed: CloudStreams.Source?
+        do { refreshed = try await refresh() }
+        catch let issue as UCPlaybackIssue where checksUCPlayback { try rejectUC(issue) }
+        catch { refreshed = nil }
+        guard let next = refreshed, next.length == source.length else {
             Diagnostics.shared.record(.error, "cloud.stream", "refresh failed")
             return false
         }
@@ -971,15 +1088,16 @@ private final class CloudResourceLoader: NSObject, AVAssetResourceLoaderDelegate
 final class CloudPlaylists: @unchecked Sendable {
     static let shared = CloudPlaylists()
     private let lock = NSLock()
-    private var entries: [(url: URL, headers: [String: String])] = []
+    private var entries: [(url: URL, headers: [String: String], ucPlayback: Bool)] = []
 
-    func add(_ url: URL, headers: [String: String]) {
+    func add(_ url: URL, headers: [String: String], ucPlayback: Bool) {
         lock.withLock {
             entries.removeAll { $0.url == url }
-            entries.append((url, headers))
+            entries.append((url, headers, ucPlayback))
             if entries.count > 8 { entries.removeFirst(entries.count - 8) }
         }
     }
     func headers(_ url: URL) -> [String: String]? { lock.withLock { entries.last { $0.url == url }?.headers } }
+    func ucHeaders(_ url: URL) -> [String: String]? { lock.withLock { entries.last { $0.url == url && $0.ucPlayback }?.headers } }
     func remove(_ url: URL) { lock.withLock { entries.removeAll { $0.url == url } } }
 }

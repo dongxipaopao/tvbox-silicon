@@ -12,6 +12,40 @@ final class TVNavigationUITests: XCTestCase {
         _ = semaphore.wait(timeout: .now() + 10)
     }
 
+    /// A long source synopsis grows in the same detail page; the remote keeps its toggle.
+    func testCatalogSynopsisExpandsAndCollapsesInline() throws {
+        let app = XCUIApplication()
+        app.launchArguments = ["-qaSection", "sites", "-qaPage", "open-detail:qa-standard:1", "-qaIsolatedData", "1",
+                               "-qaSubscription", "http://127.0.0.1:8776/config.json",
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
+        app.launch()
+        let open = app.buttons["qa.open-detail"]
+        XCTAssertTrue(open.waitForExistence(timeout: 60))
+        let remote = XCUIRemote.shared
+        let toggle = app.buttons["detail.expand"]
+        for _ in 0..<4 where !toggle.exists {
+            remote.press(.right)
+            remote.press(.select)
+            _ = toggle.waitForExistence(timeout: 12)
+        }
+        XCTAssertTrue(toggle.exists)
+        let synopsis = app.staticTexts["detail.synopsis"]
+        XCTAssertTrue(synopsis.exists)
+        let collapsedHeight = synopsis.frame.height
+        for _ in 0..<4 where !toggle.hasFocus { remote.press(.right); usleep(300_000) }
+        XCTAssertTrue(toggle.hasFocus)
+        remote.press(.select)
+        let expanded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Show Less"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 8), .completed)
+        XCTAssertTrue(app.buttons["detail.play"].exists)
+        XCTAssertGreaterThan(synopsis.frame.height, collapsedHeight)
+        XCTAssertTrue(toggle.hasFocus)
+        remote.press(.select)
+        let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Expand"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 8), .completed)
+        XCTAssertEqual(synopsis.frame.height, collapsedHeight, accuracy: 2)
+    }
+
     /// Back on a video page whose details are still loading returns to the source. With nothing
     /// focusable on the page, tvOS used to hand the press to the system, which left the app.
     func testBackWhileDetailsLoadReturnsToTheSource() throws {

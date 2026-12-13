@@ -2689,10 +2689,9 @@ struct VideoDetailView: View {
     /// Play takes over focus from the loading placeholder; otherwise nothing is focused once details load.
     @FocusState private var playFocused: Bool
     #if os(tvOS)
-    /// Apple TV's page: scrolled past the hero (the backdrop frosts), the hero's other buttons, the full synopsis.
+    /// Apple TV's page: scrolled past the hero (the backdrop frosts), and focus on its action buttons.
     @State private var tvScrolled = false
     @FocusState private var tvHeroFocus: TVHeroItem?
-    @State private var showsTVSynopsis = false
     #endif
     #if os(macOS)
     /// Scrolled past the hero, so the toolbar shows the title the hero showed.
@@ -5026,7 +5025,6 @@ extension VideoDetailView {
             .onChange(of: playFocused || tvHeroFocus != nil) { _, inHero in
                 if inHero { withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo("hero", anchor: .top) } }
             }
-            .fullScreenCover(isPresented: $showsTVSynopsis) { tvSynopsisScreen }
             #if DEBUG
             // `-qaTVScroll episodes`: the page scrolled down to its episodes once they are in, for screenshots of the rows
             // under the hero without a remote.
@@ -5073,14 +5071,19 @@ extension VideoDetailView {
                 .frame(width: TVDetailMetrics.actionsWidth)
                 .focusSection()
                 if !text.isEmpty {
-                    // The text is not focusable (a focused plate drew a white bubble under it, Dong T552); a small "Expand"
-                    // button after it takes the focus and opens the whole text, as on the Discover page (T498).
-                    HStack(alignment: .lastTextBaseline, spacing: 14) {
-                        Text(text).font(.system(size: 26)).lineSpacing(4).lineLimit(3).multilineTextAlignment(.leading)
+                    // Keep the same focusable control when expanded. Move its alignment to the first line
+                    // so a long synopsis doesn't drag the focused button down past the text the user is reading.
+                    HStack(alignment: synopsisExpanded ? .firstTextBaseline : .lastTextBaseline, spacing: 14) {
+                        Text(text).font(.system(size: 26)).lineSpacing(4)
+                            .lineLimit(synopsisExpanded ? nil : 3).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: 940, alignment: .leading)
                             .accessibilityIdentifier("detail.synopsis")
-                        Button { showsTVSynopsis = true } label: {
-                            HStack(spacing: 6) { Text(L10n.text("Expand")); Image(systemName: "arrow.down") }
+                        Button { synopsisExpanded.toggle() } label: {
+                            HStack(spacing: 6) {
+                                Text(L10n.text(synopsisExpanded ? "Show Less" : "Expand"))
+                                Image(systemName: synopsisExpanded ? "arrow.up" : "arrow.down")
+                            }
                                 .font(.system(size: 26, weight: .semibold))
                         }
                         .buttonStyle(TVExpandStyle())
@@ -5108,24 +5111,6 @@ extension VideoDetailView {
             Text(caption).font(.system(size: 22, weight: .medium)).lineLimit(1).opacity(0.6)
         }
         .frame(width: TVDetailMetrics.plateWidth)
-    }
-
-    /// The whole synopsis over the frosted picture: the hero shows four lines of it.
-    private var tvSynopsisScreen: some View {
-        ZStack(alignment: .bottomLeading) {
-            TVCoverBackdrop(url: tmdb.details?.backdrop ?? video.poster, headers: tmdb.details?.backdrop == nil ? video.posterHeaders : [:],
-                            frosted: true)
-            VStack(alignment: .leading, spacing: 24) {
-                Text(tmdb.details?.name ?? currentVideo().name).font(.system(size: 52, weight: .bold)).lineLimit(2)
-                if !heroFacts.isEmpty { Text(heroFacts).font(.system(size: 26)).opacity(0.6) }
-                Text(detail.map(synopsisText) ?? "").font(.system(size: 30)).lineSpacing(6).lineLimit(16)
-            }
-            .frame(maxWidth: 1300, alignment: .leading)
-            .padding(TVDetailMetrics.gutter)
-            // Something must hold focus for Menu to close the page.
-            .focusable()
-        }
-        .ignoresSafeArea().foregroundStyle(.white).preferredColorScheme(.dark)
     }
 
     /// Play, or Continue the part watched last, as wide as the actions under it.

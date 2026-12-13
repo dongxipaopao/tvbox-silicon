@@ -11,12 +11,12 @@ public enum QuarkShare {
     static let ucHosts: Set<String> = ["drive.uc.cn", "fast.uc.cn"]
 
     /// What a share address names: its id and the pass code when the link carries one.
-    struct Address: Equatable {
+    struct Address: Equatable, Sendable {
         let id: String
         let passcode: String
         /// The single file picked from the share, when the address names one.
         var fid: String?
-        /// A UC Drive share (`drive.uc.cn/s/…`), saved and played through the UC account.
+        /// A UC Drive share, read through the signed-in UC account.
         var uc = false
     }
 
@@ -27,7 +27,11 @@ public enum QuarkShare {
         let parts = components.path.split(separator: "/").map(String.init)
         guard parts.count >= 2, parts[0] == "s", !parts[1].isEmpty, parts[1].allSatisfy({ $0.isLetter || $0.isNumber }) else { return nil }
         let items = components.queryItems ?? []
-        return Address(id: parts[1], passcode: items.first { $0.name == "pwd" }?.value ?? "", fid: items.first { $0.name == "fid" }?.value, uc: linkHost != host)
+        let selections = items.filter { $0.name == "fid" }
+        // A malformed selection must not turn into a different episode or a generic web line.
+        let fid = linkHost != host && selections.count > 1 ? "" : selections.first.flatMap { $0.value }
+        let malformedUCSelection = linkHost != host && !selections.isEmpty && fid == nil
+        return Address(id: parts[1], passcode: items.first { $0.name == "pwd" }?.value ?? "", fid: malformedUCSelection ? "" : fid, uc: linkHost != host)
     }
 
     /// The address of one video inside a share: the share's own address plus the file.
@@ -40,7 +44,7 @@ public enum QuarkShare {
         return components.url?.absoluteString ?? ""
     }
 
-    struct ShareFile: Equatable {
+    struct ShareFile: Equatable, Sendable {
         let fid: String
         let token: String
         let name: String
@@ -48,45 +52,58 @@ public enum QuarkShare {
         let size: Int64
     }
 
-    /// Every video in a share (one level of folders deep), in natural name order, capped so a huge share stays a list.
+    /// Root at depth zero, plus three nested folder levels for both Quark and UC.
     static func videos(of share: Address, drive: QuarkFiles? = nil, limit: Int = 200) async throws -> [ShareFile] {
         let drive = drive ?? (share.uc ? QuarkFiles.uc : QuarkFiles.quarkGuest)
         let stoken = try await drive.shareToken(share)
-        var found: [ShareFile] = []
-        var folders: [String] = ["0"]
-        var depth = 0
-        while !folders.isEmpty, depth < 3, found.count < limit {
-            var next: [String] = []
-            for folder in folders {
-                for file in try await drive.shareList(share, stoken: stoken, folder: folder) {
-                    if file.isFolder { next.append(file.fid) } else if CloudFile.kind(of: file.name) == .video { found.append(file) }
-                }
-            }
-            folders = next; depth += 1
+        let found = try await walkVideoFolders { folder in
+            try await drive.shareList(share, stoken: stoken, folder: folder)
         }
-        return Array(found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }.prefix(limit))
+        return Array(found.sorted {
+            let order = $0.name.localizedStandardCompare($1.name)
+            return order == .orderedSame ? $0.fid < $1.fid : order == .orderedAscending
+        }.prefix(max(0, limit)))
     }
 
-    /// Saves one video of a share into the transfer folder and gives the local address that plays it.
+    static func walkVideoFolders(wantedID: String? = nil, stopAfterFirst: Bool = false,
+                                 read: @Sendable (String) async throws -> [ShareFile]) async throws -> [ShareFile] {
+        var found: [ShareFile] = []
+        var folders = ["0"]
+        var visited = Set<String>()
+        var seenFiles = Set<String>()
+        for depth in 0...3 {
+            var next: [String] = []
+            for folder in folders where visited.count < 49 && visited.insert(folder).inserted {
+                try Task.checkCancellation()
+                for file in try await read(folder) where !file.fid.isEmpty {
+                    if file.isFolder {
+                        if depth < 3 { next.append(file.fid) }
+                    } else if CloudFile.kind(of: file.name) == .video,
+                              (wantedID == nil || file.fid == wantedID), seenFiles.insert(file.fid).inserted {
+                        if stopAfterFirst { return [file] }
+                        found.append(file)
+                    }
+                }
+            }
+            if next.isEmpty || visited.count >= 49 { break }
+            folders = next
+        }
+        return found
+    }
+
+    /// Resolves a share video to a playback address; UC always requires a selected file ID.
     static func play(_ text: String, drive: QuarkFiles? = nil) async throws -> URL {
         guard let share = address(text) else { throw TVError.invalidURL }
         let drive = drive ?? (share.uc ? QuarkFiles.uc : QuarkFiles.quark)
+        if share.uc, share.fid?.isEmpty != false { throw UCPlaybackIssue.chooseFile }
         let stoken = try await drive.shareToken(share)
-        var target: ShareFile?
-        var folders: [String] = ["0"]
-        var depth = 0
-        while target == nil, !folders.isEmpty, depth < 3 {
-            var next: [String] = []
-            for folder in folders {
-                for file in try await drive.shareList(share, stoken: stoken, folder: folder) {
-                    if file.isFolder { next.append(file.fid) }
-                    else if let wanted = share.fid { if file.fid == wanted { target = file } }
-                    else if target == nil, CloudFile.kind(of: file.name) == .video { target = file }
-                }
-            }
-            folders = next; depth += 1
+        let target = try await walkVideoFolders(wantedID: share.fid, stopAfterFirst: true) { folder in
+            try await drive.shareList(share, stoken: stoken, folder: folder)
         }
-        guard let file = target else { throw TVError.unsupported(L10n.text("This Quark share has no playable video.")) }
+        guard let file = target.first else {
+            if share.uc { throw UCPlaybackIssue.chooseFile }
+            throw TVError.unsupported(L10n.text("This Quark share has no playable video."))
+        }
         // A UC share plays straight from the share, with nothing saved to the viewer's drive.
         if share.uc { return try await drive.playShared(file, share: share, stoken: stoken) }
         // A Quark share plays from the share's own preview link, with no sign-in and nothing saved to a drive.
@@ -120,18 +137,9 @@ public enum QuarkShare {
                 guard "\(error)".contains("41020") || error.localizedDescription.contains("token") else { throw error }
                 Diagnostics.shared.record(.info, "files", "quark share: save refused the token, refreshing the share token and retrying once")
                 let fresh = try await account.shareToken(share)
-                var again: ShareFile?
-                var folders: [String] = ["0"]
-                var depth = 0
-                while again == nil, !folders.isEmpty, depth < 3 {
-                    var next: [String] = []
-                    for folder in folders {
-                        for item in try await account.shareList(share, stoken: fresh, folder: folder) {
-                            if item.isFolder { next.append(item.fid) } else if item.fid == file.fid { again = item }
-                        }
-                    }
-                    folders = next; depth += 1
-                }
+                let again = try await walkVideoFolders(wantedID: file.fid, stopAfterFirst: true) { folder in
+                    try await account.shareList(share, stoken: fresh, folder: folder)
+                }.first
                 guard let retry = again else { throw error }
                 let saved = try await account.save(retry, share: share, stoken: fresh)
                 return try await account.stream(saved, name: retry.name)
@@ -225,23 +233,28 @@ extension QuarkFiles {
     /// viewer's drive. The link plays as the file itself.
     func playShared(_ file: QuarkShare.ShareFile, share: QuarkShare.Address, stoken: String) async throws -> URL {
         let answer = try await call("/file/download?\(query)", body: ["fids": [file.fid], "fids_token": [file.token], "pwd_id": share.id, "stoken": stoken])
-        guard let item = (answer["data"] as? [[String: Any]])?.first, let address = item["download_url"] as? String,
-              let url = URL(string: address) else {
+        let items = answer["data"] as? [[String: Any]] ?? []
+        let selected = service == .uc ? try UCPlaybackIssue.selectedItem(items, id: file.fid) : items.first
+        guard let item = selected, let address = item["download_url"] as? String,
+              let url = URL(string: address), service != .uc || (["http", "https"].contains(url.scheme ?? "") && url.host() != nil) else {
             throw TVError.unsupported(L10n.text("UC didn't return a link for this shared video."))
         }
         let size = (item["size"] as? NSNumber)?.intValue ?? Int(file.size)
         guard size > 0, CloudFile.playsOriginal(file.name) else { throw CloudFilesError.unsupportedFormat((file.name as NSString).pathExtension) }
-        let source = CloudStreams.Source(url: url, headers: cdnHeaders, length: size, name: file.name)
-        return CloudStreams.register(source) { [self] in await sharedSource(file, share: share, stoken: stoken, size: size) }
+        let source = CloudStreams.Source(url: url, headers: cdnHeaders, length: size, name: file.name, ucPlayback: service == .uc)
+        return CloudStreams.register(source) { [self] in try await sharedSource(file, share: share, stoken: stoken, size: size) }
     }
 
     /// The share file's link asked for again, for the stream's refreshes. The refresh closure is concurrent, so the
     /// JSON answer must stay inside the actor and only the Sendable source crosses it (T532).
-    private func sharedSource(_ file: QuarkShare.ShareFile, share: QuarkShare.Address, stoken: String, size: Int) async -> CloudStreams.Source? {
-        guard let answer = try? await call("/file/download?\(query)", body: ["fids": [file.fid], "fids_token": [file.token], "pwd_id": share.id, "stoken": stoken]),
-              let item = (answer["data"] as? [[String: Any]])?.first, let address = item["download_url"] as? String,
-              let fresh = URL(string: address) else { return nil }
-        return CloudStreams.Source(url: fresh, headers: cdnHeaders, length: size, name: file.name)
+    private func sharedSource(_ file: QuarkShare.ShareFile, share: QuarkShare.Address, stoken: String, size: Int) async throws -> CloudStreams.Source? {
+        let answer = try await call("/file/download?\(query)", body: ["fids": [file.fid], "fids_token": [file.token], "pwd_id": share.id, "stoken": stoken])
+        let items = answer["data"] as? [[String: Any]] ?? []
+        let selected = service == .uc ? try UCPlaybackIssue.selectedItem(items, id: file.fid) : items.first
+        guard let item = selected, let address = item["download_url"] as? String, let fresh = URL(string: address),
+              service != .uc || (["http", "https"].contains(fresh.scheme ?? "") && fresh.host() != nil),
+              service != .uc || ((item["size"] as? NSNumber)?.intValue ?? size) == size else { return nil }
+        return CloudStreams.Source(url: fresh, headers: cdnHeaders, length: size, name: file.name, ucPlayback: service == .uc)
     }
 
     /// The transfer folder's id, made when the drive has none yet.

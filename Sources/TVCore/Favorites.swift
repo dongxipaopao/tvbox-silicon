@@ -294,6 +294,24 @@ struct FavoriteDocument: Codable {
 
     public func contains(_ collection: MusicCollection) -> Bool { musicCollections.contains { $0.id == collection.id } }
 
+    /// Liked music from a backup (#backup-music): songs, albums, playlists and artists the device
+    /// does not have join at the old end, nothing is removed or reordered. Returns how many joined.
+    @discardableResult public func adoptLikedMusic(songs: [MusicTrack], collections: [MusicCollection], artists: [FavoriteArtist]) -> Int {
+        let mergedSongs = MusicBackup.mergedLikedSongs(current: musicTracks, backup: songs)
+        let addedSongs = mergedSongs.count - musicTracks.count
+        if addedSongs > 0 { items += mergedSongs.suffix(addedSongs).map { .music($0) }; persist() }
+        let mergedCollections = MusicBackup.mergedCollections(current: musicCollections, backup: collections)
+        let addedCollections = mergedCollections.count - musicCollections.count
+        if addedCollections > 0 { musicCollections = mergedCollections; saveMusicCollections() }
+        let mergedArtists = MusicBackup.mergedArtists(current: favoriteArtists, backup: artists)
+        let addedArtists = mergedArtists.count - favoriteArtists.count
+        if addedArtists > 0 {
+            favoriteArtists = mergedArtists
+            if let data = try? JSONEncoder().encode(favoriteArtists) { defaults.set(data, forKey: Self.artistsKey) }
+        }
+        return addedSongs + addedCollections + addedArtists
+    }
+
     /// Saves an album or playlist once without removing or reordering it on a repeated import.
     public func like(_ collection: MusicCollection) {
         guard !contains(collection) else { return }
