@@ -1,23 +1,38 @@
-name: XiPlayer R50 validate only, no artifacts
+name: XiPlayer R50 private delivery
 'on':
   workflow_dispatch: {}
 permissions:
-  actions: read
   contents: read
+  actions: read
+concurrency:
+  group: xiplayer-r50-release
+  cancel-in-progress: false
 jobs:
-  compile-ios:
+  paired-release:
+    if: github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r50-validation-6296eb5'
     runs-on: xcode-27
-    timeout-minutes: 200
+    timeout-minutes: 110
+    environment: r50-release
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
+        ref: 52bc86bf233920453fe1bcaad5c19421a3bbd223
         persist-credentials: false
-    - uses: actions/download-artifact@v4
+    - name: Check release ref and exact validated source
+      env:
+        RUN_REF: ${{ github.ref }}
+      run: |-
+        set -euo pipefail
+        test "$RUN_REF" = refs/heads/r50-validation-6296eb5
+        test "$(git rev-parse HEAD)" = 52bc86bf233920453fe1bcaad5c19421a3bbd223
+        test "$(git rev-parse HEAD^{tree})" = 6fa88c4fb5dd02956b7261638356362313dd405d
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
         name: runtime
         run-id: '45819094996'
         github-token: ${{ secrets.GITHUB_TOKEN }}
-    - run: mkdir -p build && tar -C build -xf runtime.tar
+        path: build/download-ios
+    - run: mkdir -p build && tar -C build -xf build/download-ios/runtime.tar && rm -f build/download-ios/runtime.tar
     - name: Select newest Xcode (27 beta on the xcode-27 image)
       run: |
         ls -d /Applications/Xcode_*.app || true
@@ -29,7 +44,7 @@ jobs:
     - name: Tools
       run: brew install xcodegen meson ninja 2>&1 | tail -2 || true
     - name: Restore FFmpeg cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: |
           ~/Library/Caches/tvbox-ffmpeg
@@ -40,7 +55,7 @@ jobs:
         Scripts/build-apple-ffmpeg.sh
         Scripts/build-apple-libass.sh
     - name: Restore Python cache
-      uses: actions/cache/restore@v4
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: build/apple-python
         key: python-v1-${{ hashFiles('Scripts/build-apple-python.sh', 'Scripts/build-apple-python-wheels.sh', 'Runtime/PythonHost/requirements.txt') }}
@@ -62,54 +77,48 @@ jobs:
       run: |
         mkdir -p build/ScriptHost build/PythonHost
         xcodegen generate
-    - name: Compile iOS scheme (App, no packaging)
+    - name: Compile iOS scheme (App)
       run: |
         set -o pipefail
         xcodebuild -project TVBox.xcodeproj -scheme TVBox-iOS -configuration Release \
-          -destination 'generic/platform=iOS' -derivedDataPath build/DD \
+          -destination 'generic/platform=iOS' -derivedDataPath build/DD-ios \
           CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee xcodebuild-ios.log | tail -60
     - name: Show compile errors
       if: failure()
       run: grep -E 'error:' xcodebuild-ios.log | sort -u | head -600 || true
-  compile-tvos:
-    runs-on: xcode-27
-    timeout-minutes: 200
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        persist-credentials: false
-    - uses: actions/download-artifact@v4
+    - name: Verify ios IPA structure and package locally
+      run: |-
+        set -euo pipefail
+        OUT="$RUNNER_TEMP/xi-r50-release"
+        STAGE="$RUNNER_TEMP/xi-r50-ios"
+        mkdir -p "$OUT" "$STAGE/Payload"
+        shopt -s nullglob
+        apps=(build/DD-ios/Build/Products/Release-iphoneos/*.app)
+        test "${#apps[@]}" = 1
+        A="${apps[0]}"
+        P=/usr/libexec/PlistBuddy
+        test "$("$P" -c 'Print :CFBundleIdentifier' "$A/Info.plist")" = 'com.dongxipaopao.xiplayer.ios'
+        test "$("$P" -c 'Print :DTPlatformName' "$A/Info.plist")" = 'iphoneos'
+        test "$("$P" -c 'Print :CFBundleShortVersionString' "$A/Info.plist")" = 1.8.32
+        test "$("$P" -c 'Print :CFBundleVersion' "$A/Info.plist")" = 120
+        test "$("$P" -c 'Print :XiRevisionBaseBuild' "$A/Info.plist")" = 71
+        EXE=$("$P" -c 'Print :CFBundleExecutable' "$A/Info.plist")
+        lipo -archs "$A/$EXE" | grep -qw arm64
+        test -s "$A/JavaHost/host.jar"
+        test -d "$A/Frameworks/Python.framework"
+        test -d "$A/PythonHost"
+        /usr/bin/ditto "$A" "$STAGE/Payload/$(basename "$A")"
+        IPA="$OUT/XiPlayer-1.8.32-R50-ios.ipa"
+        (cd "$STAGE" && /usr/bin/zip -qry "$IPA" Payload)
+        /usr/bin/unzip -tq "$IPA"
+        /usr/bin/shasum -a 256 "$IPA" | /usr/bin/awk '{print $1, "ios"}'
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with:
         name: runtime-tvos
         run-id: '48658859327'
         github-token: ${{ secrets.GITHUB_TOKEN }}
-    - run: mkdir -p build && tar -C build -xf runtime.tar
-    - name: Select newest Xcode (27 beta on the xcode-27 image)
-      run: |
-        ls -d /Applications/Xcode_*.app || true
-        best=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-        echo "Using $best"
-        sudo xcode-select -s "$best/Contents/Developer"
-        xcodebuild -version
-        swift --version
-    - name: Tools
-      run: brew install xcodegen meson ninja 2>&1 | tail -2 || true
-    - name: Restore FFmpeg cache
-      uses: actions/cache/restore@v4
-      with:
-        path: |
-          ~/Library/Caches/tvbox-ffmpeg
-          ~/Library/Caches/tvbox-libass
-        key: ffmpeg-v1-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
-    - name: FFmpeg and libass
-      run: |
-        Scripts/build-apple-ffmpeg.sh
-        Scripts/build-apple-libass.sh
-    - name: Restore Python cache
-      uses: actions/cache/restore@v4
-      with:
-        path: build/apple-python
-        key: python-tvos-v1-${{ hashFiles('Scripts/build-apple-python.sh', 'Scripts/build-apple-python-wheels.sh', 'Runtime/PythonHost/requirements.txt') }}
+        path: build/download-tvos
+    - run: mkdir -p build && tar -C build -xf build/download-tvos/runtime.tar && rm -f build/download-tvos/runtime.tar
     - name: Python runtime (tvOS device)
       run: |
         set -o pipefail
@@ -117,91 +126,95 @@ jobs:
         export HOST_PYTHON="$(brew --prefix python@3.14)/bin/python3.14"
         Scripts/build-apple-python.sh tvos 2>&1 | tee python-tvos.log | tail -80
         ls build/ApplePython/appletvos | head
-    - name: XiPlayer icons
-      run: |
-        rm -rf /tmp/xi && mkdir /tmp/xi && unzip -qo Design/XiPlayer-icons.zip -d /tmp/xi
-        cp /tmp/xi/ios/AppIcon.png Config/iOS/Assets.xcassets/AppIcon.appiconset/AppIcon.png
-        rm -rf "Config/tvOS/Assets.xcassets/App Icon & Top Shelf Image.brandassets"
-        cp -R "/tmp/xi/tvos/App Icon & Top Shelf Image.brandassets" Config/tvOS/Assets.xcassets/
-        git status --short | head
-    - name: Generate project
-      run: |
-        mkdir -p build/ScriptHost build/PythonHost
-        xcodegen generate
-    - name: Compile shipping scheme (App + TopShelf extension, no packaging)
+    - name: Compile shipping scheme (App + TopShelf extension)
       run: |
         set -o pipefail
         xcodebuild -project TVBox.xcodeproj -scheme TVBox-tvOS -configuration Release \
-          -destination 'generic/platform=tvOS' -derivedDataPath build/DD \
+          -destination 'generic/platform=tvOS' -derivedDataPath build/DD-tvos \
           CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee xcodebuild-tvos.log | tail -60
     - name: Show compile errors
       if: failure()
       run: grep -E 'error:' xcodebuild-tvos.log | sort -u | head -600 || true
     - name: Verify TopShelf extension was built
       run: |
-        find build/DD -name 'TVBox-TopShelf-tvOS.appex' | head -3 | tee appex.txt
+        find build/DD-tvos -name 'TVBox-TopShelf-tvOS.appex' | head -3 | tee appex.txt
         test -s appex.txt
-  tests:
-    runs-on: xcode-27
-    timeout-minutes: 120
-    steps:
-    - uses: actions/checkout@v4
-      with:
-        persist-credentials: false
-    - uses: actions/download-artifact@v4
-      with:
-        name: runtime
-        run-id: '45819094996'
-        github-token: ${{ secrets.GITHUB_TOKEN }}
-    - run: mkdir -p build && tar -C build -xf runtime.tar
-    - name: Select newest Xcode
+    - name: Verify tvos IPA structure and package locally
+      run: |-
+        set -euo pipefail
+        OUT="$RUNNER_TEMP/xi-r50-release"
+        STAGE="$RUNNER_TEMP/xi-r50-tvos"
+        mkdir -p "$OUT" "$STAGE/Payload"
+        shopt -s nullglob
+        apps=(build/DD-tvos/Build/Products/Release-appletvos/*.app)
+        test "${#apps[@]}" = 1
+        A="${apps[0]}"
+        P=/usr/libexec/PlistBuddy
+        test "$("$P" -c 'Print :CFBundleIdentifier' "$A/Info.plist")" = 'com.dongxipaopao.xiplayer.tv'
+        test "$("$P" -c 'Print :DTPlatformName' "$A/Info.plist")" = 'appletvos'
+        test "$("$P" -c 'Print :CFBundleShortVersionString' "$A/Info.plist")" = 1.8.32
+        test "$("$P" -c 'Print :CFBundleVersion' "$A/Info.plist")" = 120
+        test "$("$P" -c 'Print :XiRevisionBaseBuild' "$A/Info.plist")" = 71
+        EXE=$("$P" -c 'Print :CFBundleExecutable' "$A/Info.plist")
+        lipo -archs "$A/$EXE" | grep -qw arm64
+        test -s "$A/JavaHost/host.jar"
+        test -d "$A/Frameworks/Python.framework"
+        test -d "$A/PythonHost"
+        python3 Scripts/check-tvos-topshelf.py "$A"
+        /usr/bin/ditto "$A" "$STAGE/Payload/$(basename "$A")"
+        IPA="$OUT/XiPlayer-1.8.32-R50-tvos.ipa"
+        (cd "$STAGE" && /usr/bin/zip -qry "$IPA" Payload)
+        /usr/bin/unzip -tq "$IPA"
+        /usr/bin/shasum -a 256 "$IPA" | /usr/bin/awk '{print $1, "tvos"}'
+    - name: Verify and publish both assets only to the private Release
+      env:
+        GH_TOKEN: ${{ secrets.BACKUP_RELEASE_TOKEN }}
+        GH_PROMPT_DISABLED: '1'
+        GH_NO_UPDATE_NOTIFIER: '1'
+      shell: bash --noprofile --norc {0}
       run: |
-        best=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-        sudo xcode-select -s "$best/Contents/Developer"
-        xcodebuild -version
-        swift --version
-    - name: Tools
-      run: brew install xcodegen meson ninja 2>&1 | tail -2 || true
-    - name: Restore FFmpeg cache
-      uses: actions/cache/restore@v4
-      with:
-        path: |
-          ~/Library/Caches/tvbox-ffmpeg
-          ~/Library/Caches/tvbox-libass
-        key: ffmpeg-v1-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
-    - name: FFmpeg and libass
-      run: |
-        Scripts/build-apple-ffmpeg.sh
-        Scripts/build-apple-libass.sh
-    - name: Logic tests (SourceFailover)
-      run: |
-        set -o pipefail
-        swift test --filter SourceFailoverTests 2>&1 | tee tests.log | tail -40
-    - name: Full TVCore tests
-      id: full_suite
-      if: ${{ !cancelled() }}
-      run: |
-        set -o pipefail
-        # The suites share fixtures and exercise short real-time deadlines.
-        swift test --no-parallel 2>&1 | tee tests-full.log | tail -60
-    - name: Diagnose failed tests one by one
-      if: ${{ !cancelled() && steps.full_suite.outcome == 'failure' }}
-      run: |
-        set -o pipefail
-        test -f tests-full.log || exit 0
-        grep -oE "✘ Test [A-Za-z0-9_]+\(\) failed" tests-full.log | awk '{print $3}' | sed 's/()//' | sort -u > failed-names.txt || true
-        cat failed-names.txt
-        : > tests-retry.log
-        echo "Retries are diagnostic only; the original failure still fails this run." >> tests-retry.log
-        while read -r n; do
-          [ -z "$n" ] && continue
-          echo "=== $n" | tee -a tests-retry.log
-          if swift test --filter "$n" 2>&1 | tee -a tests-retry.log; then
-            echo "Retry passed: $n" | tee -a tests-retry.log
-          else
-            echo "Retry failed: $n" | tee -a tests-retry.log
-          fi
-        done < failed-names.txt
-    - name: Test summary
-      if: always()
-      run: grep -E "Test run with|Executed [0-9]+ tests|✘|Suite .* (passed|failed)|^===" tests.log tests-full.log tests-retry.log | tail -120 || true
+        set +x
+        set -euo pipefail
+        unset GH_DEBUG GH_HOST BASH_ENV ENV
+        export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin
+        export GH_CONFIG_DIR="$(/usr/bin/mktemp -d "$RUNNER_TEMP/xi-gh.XXXXXX")"
+        [[ -n "${GH_TOKEN:-}" ]] || { echo 'Release environment secret is unavailable'; exit 1; }
+        cd "$RUNNER_TEMP/xi-r50-release"
+        repo=dongxipaopao/tvbox-ipa-backup
+        tag=xiplayer-1.8.32-r50
+        name=XiPlayer-1.8.32-R50
+        [[ "$(gh repo view "$repo" --json nameWithOwner,isPrivate --jq 'select(.isPrivate) | .nameWithOwner')" == "$repo" ]]
+        existing_release=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name==\"$tag\") | .id")
+        [[ -z "$existing_release" ]]
+        existing_tag=$(gh api --paginate "repos/$repo/tags?per_page=100" --jq ".[] | select(.name==\"$tag\") | .name")
+        [[ -z "$existing_tag" ]]
+        ios="$name-ios.ipa"; tvos="$name-tvos.ipa"
+        for f in "$ios" "$tvos"; do test -f "$f" && test ! -L "$f"; done
+        /usr/bin/shasum -a 256 "$ios" "$tvos" > checksums.txt
+        cat > notes.md <<'NOTES'
+        ## XiPlayer 1.8.32 R50（iPhone / Apple TV）
+
+        - 「我喜欢」的歌手、专辑、歌单，以及「我的歌单」使用方形封面。
+        - 可安全还原的音乐项目纳入加密备份。没有安全标识的项目会提示跳过。
+        - Telegram 的百度、夸克、UC 分享目录下探三层；按所选文件播放，不拿其他文件替代。
+        - Apple TV 目录详情的简介可原地展开。iPhone 已支持原地展开。
+        - UC 明示权限限制或返回非媒体时结束当前线路；可换线。等待不再直接归咎于网速。
+
+        **已验证：** 同一源码的 iOS / tvOS Release 编译（含 Top Shelf）及严格 TVCore 全套测试通过。两份 IPA 检查 ZIP、平台、版本、arm64、Java/Python；两份私有附件下载复核 SHA-256 后才发布。
+
+        **未验证：** 真机安装/升级、遥控焦点、真实 UC 分享和无标识的会员提示片。不能凭 403 或低速判断会员。两个 IPA 都需要自行签名。
+
+        构建源码 `52bc86bf233920453fe1bcaad5c19421a3bbd223`。验证运行：https://github.com/dongxipaopao/tvbox-silicon/actions/runs/49105657597
+
+        SHA-256：
+        NOTES
+        printf '\n```text\n' >> notes.md
+        cat checksums.txt >> notes.md
+        printf '```\n' >> notes.md
+        gh release create "$tag" "$ios" "$tvos" -R "$repo" --draft --latest=false --title 'XiPlayer 1.8.32 R50（iPhone / Apple TV）' --notes-file notes.md
+        mkdir downloaded
+        for f in "$ios" "$tvos"; do gh release download "$tag" -R "$repo" -p "$f" -D downloaded; done
+        (cd downloaded && /usr/bin/shasum -a 256 -c ../checksums.txt)
+        [[ "$(gh release view "$tag" -R "$repo" --json isDraft,assets --jq 'select(.isDraft)|.assets|length')" == 2 ]]
+        gh release edit "$tag" -R "$repo" --draft=false --latest=false
+        gh api "repos/$repo/releases/tags/$tag" --jq '{tag_name,draft,html_url,assets:[.assets[]|{name,browser_download_url,size,digest}]}'
