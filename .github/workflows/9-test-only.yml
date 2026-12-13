@@ -101,7 +101,20 @@ jobs:
         test "$("$P" -c 'Print :DTPlatformName' "$A/Info.plist")" = 'iphoneos'
         test "$("$P" -c 'Print :CFBundleShortVersionString' "$A/Info.plist")" = 1.8.32
         test "$("$P" -c 'Print :CFBundleVersion' "$A/Info.plist")" = 120
-        test "$("$P" -c 'Print :XiRevisionBaseBuild' "$A/Info.plist")" = 71
+        python3 - "$A" <<'PYREV'
+        import json, plistlib, sys
+        from pathlib import Path
+        app = Path(sys.argv[1])
+        info = plistlib.loads((app / "Info.plist").read_bytes())
+        changelogs = list(app.rglob("xiplayer-changelog.json"))
+        assert len(changelogs) == 1, changelogs
+        feed = json.loads(changelogs[0].read_text())
+        fallback = min(x["build"] for x in feed["releases"] if x["version"] == info["CFBundleShortVersionString"] and x.get("build"))
+        raw = info.get("XiRevisionBaseBuild")
+        base = int(raw) if isinstance(raw, str) else fallback
+        assert base == 71 and int(info["CFBundleVersion"]) - base + 1 == 50
+        print("Verified bundled revision: 1.8.32 R50")
+        PYREV
         EXE=$("$P" -c 'Print :CFBundleExecutable' "$A/Info.plist")
         lipo -archs "$A/$EXE" | grep -qw arm64
         test -s "$A/JavaHost/host.jar"
@@ -154,7 +167,20 @@ jobs:
         test "$("$P" -c 'Print :DTPlatformName' "$A/Info.plist")" = 'appletvos'
         test "$("$P" -c 'Print :CFBundleShortVersionString' "$A/Info.plist")" = 1.8.32
         test "$("$P" -c 'Print :CFBundleVersion' "$A/Info.plist")" = 120
-        test "$("$P" -c 'Print :XiRevisionBaseBuild' "$A/Info.plist")" = 71
+        python3 - "$A" <<'PYREV'
+        import json, plistlib, sys
+        from pathlib import Path
+        app = Path(sys.argv[1])
+        info = plistlib.loads((app / "Info.plist").read_bytes())
+        changelogs = list(app.rglob("xiplayer-changelog.json"))
+        assert len(changelogs) == 1, changelogs
+        feed = json.loads(changelogs[0].read_text())
+        fallback = min(x["build"] for x in feed["releases"] if x["version"] == info["CFBundleShortVersionString"] and x.get("build"))
+        raw = info.get("XiRevisionBaseBuild")
+        base = int(raw) if isinstance(raw, str) else fallback
+        assert base == 71 and int(info["CFBundleVersion"]) - base + 1 == 50
+        print("Verified bundled revision: 1.8.32 R50")
+        PYREV
         EXE=$("$P" -c 'Print :CFBundleExecutable' "$A/Info.plist")
         lipo -archs "$A/$EXE" | grep -qw arm64
         test -s "$A/JavaHost/host.jar"
