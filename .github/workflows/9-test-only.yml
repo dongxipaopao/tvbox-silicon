@@ -112,8 +112,10 @@ jobs:
         fallback = min(x["build"] for x in feed["releases"] if x["version"] == info["CFBundleShortVersionString"] and x.get("build"))
         raw = info.get("XiRevisionBaseBuild")
         base = int(raw) if isinstance(raw, str) else fallback
-        assert base == 71 and int(info["CFBundleVersion"]) - base + 1 == 50
-        print("Verified bundled revision: 1.8.32 R50")
+        build = int(info["CFBundleVersion"])
+        revision = build - base + 1
+        assert (base, build, revision) == (71, 121, 51), f"Expected base 71, build 121, R51; got base {base}, build {build}, R{revision}"
+        print("Verified bundled revision: 1.8.32 R51")
         PYREV
         EXE=$("$P" -c 'Print :CFBundleExecutable' "$A/Info.plist")
         lipo -archs "$A/$EXE" | grep -qw arm64
@@ -178,8 +180,10 @@ jobs:
         fallback = min(x["build"] for x in feed["releases"] if x["version"] == info["CFBundleShortVersionString"] and x.get("build"))
         raw = info.get("XiRevisionBaseBuild")
         base = int(raw) if isinstance(raw, str) else fallback
-        assert base == 71 and int(info["CFBundleVersion"]) - base + 1 == 50
-        print("Verified bundled revision: 1.8.32 R50")
+        build = int(info["CFBundleVersion"])
+        revision = build - base + 1
+        assert (base, build, revision) == (71, 121, 51), f"Expected base 71, build 121, R51; got base {base}, build {build}, R{revision}"
+        print("Verified bundled revision: 1.8.32 R51")
         PYREV
         EXE=$("$P" -c 'Print :CFBundleExecutable' "$A/Info.plist")
         lipo -archs "$A/$EXE" | grep -qw arm64
