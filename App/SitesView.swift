@@ -2742,7 +2742,9 @@ struct VideoDetailView: View {
     }
     private func selectDrama(_ group: EpisodeDramaGroup) {
         selectedDramaID = group.id
+        #if !os(tvOS)
         episodePage = nil
+        #endif
     }
 
     private var wideMinWidth: CGFloat {
