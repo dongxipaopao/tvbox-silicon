@@ -73,8 +73,9 @@ public struct Episode: Identifiable, Hashable, Sendable, Codable {
     public let address: String
     public let flag: String
     public let videoID: String?
-    public init(id: String, name: String, address: String, flag: String, videoID: String? = nil) {
-        self.id = id; self.name = name; self.address = address; self.flag = flag; self.videoID = videoID
+    public let dramaTitle: String?
+    public init(id: String, name: String, address: String, flag: String, videoID: String? = nil, dramaTitle: String? = nil) {
+        self.id = id; self.name = name; self.address = address; self.flag = flag; self.videoID = videoID; self.dramaTitle = dramaTitle
     }
 }
 /// A person a source credits for a video (`vod_director`, `vod_actor`). A TVBox credit link
@@ -118,6 +119,18 @@ public struct VideoCredit: Hashable, Sendable, Codable {
     }
 }
 
+public enum BaiduShareListingIssue: String, Codable, CaseIterable, Sendable {
+    case signInRequired, noVideos, unavailable
+
+    public var message: String {
+        switch self {
+        case .signInRequired: L10n.text("Sign in to Baidu Netdisk in Cloud Drive Accounts on this device, then reopen this page to load the episodes.")
+        case .noVideos: L10n.text("No video files were found in the folders scanned in this Baidu share.")
+        case .unavailable: L10n.text("Couldn't read the episode list from this Baidu share. Reopen this page to try again.")
+        }
+    }
+}
+
 public struct Video: Identifiable, Hashable, Sendable, Codable {
     public let id: String
     public let name: String
@@ -127,6 +140,7 @@ public struct Video: Identifiable, Hashable, Sendable, Codable {
     public let remarks: String
     public let synopsis: String
     public let episodes: [Episode]
+    public let baiduShareListingIssues: [BaiduShareListingIssue]?
     /// The source's category and genre tags (type_name, vod_class, vod_tag), comma-separated; nil when it gave none.
     public let category: String?
     /// A plugin setting listed among titles (`action`, e.g. FTY's "LoginShow" or "quarkClean"): TVBox runs
@@ -136,11 +150,18 @@ public struct Video: Identifiable, Hashable, Sendable, Codable {
     public let credits: [VideoCredit]?
     public init(id: String, name: String, poster: URL? = nil, posterHeaders: [String: String] = [:], year: String? = nil,
                 remarks: String = "", synopsis: String = "", episodes: [Episode] = [], category: String? = nil, action: String? = nil,
-                credits: [VideoCredit]? = nil) {
+                credits: [VideoCredit]? = nil, baiduShareListingIssues: [BaiduShareListingIssue]? = nil) {
         self.id = id; self.name = name; self.poster = poster; self.posterHeaders = posterHeaders
         self.year = year; self.remarks = remarks; self.synopsis = synopsis; self.episodes = episodes; self.category = category
-        self.action = action; self.credits = credits
+        self.action = action; self.credits = credits; self.baiduShareListingIssues = baiduShareListingIssues
     }
+    /// An unresolved Baidu share stays available for manual playback, but shouldn't auto-start after listing failed.
+    public func allowsAutomaticPlayback(of episode: Episode) -> Bool {
+        guard baiduShareListingIssues?.isEmpty == false,
+              let url = URL(string: episode.address), let share = BaiduShareLink(url: url) else { return true }
+        return share.fileID != nil
+    }
+
     /// A folder of a drive source (AList, 小雅 and other cloud-drive spiders tag it `vod_tag: "folder"`). As in
     /// TVBox it opens as a listing of its own (the category request with the folder's id), not as details.
     public var isFolder: Bool { category?.split(separator: ",").contains("folder") ?? false }
@@ -149,7 +170,8 @@ public struct Video: Identifiable, Hashable, Sendable, Codable {
     public func keepingPoster(_ poster: URL?, headers: [String: String]? = nil) -> Video {
         guard self.poster == nil, let poster else { return self }
         return Video(id: id, name: name, poster: poster, posterHeaders: headers ?? [:], year: year,
-                     remarks: remarks, synopsis: synopsis, episodes: episodes, category: category, action: action, credits: credits)
+                     remarks: remarks, synopsis: synopsis, episodes: episodes, category: category, action: action, credits: credits,
+                     baiduShareListingIssues: baiduShareListingIssues)
     }
     public init?(json: [String: JSONValue], origin: URL) {
         guard let id = json["vod_id"]?.string, !id.isEmpty else { return nil }
@@ -159,19 +181,23 @@ public struct Video: Identifiable, Hashable, Sendable, Codable {
         poster = artwork?.url; posterHeaders = artwork?.headers ?? [:]
         remarks = HTMLText.plain(json["vod_remarks"]?.string ?? "")
         synopsis = HTMLText.synopsis(json["vod_content"]?.string ?? "")
+        baiduShareListingIssues = json["xiplayer_baidu_listing_issues"]?.array?.compactMap { $0.string.flatMap(BaiduShareListingIssue.init(rawValue:)) }
         let labels = ["type_name", "vod_class", "vod_tag"].compactMap { json[$0]?.string.map(HTMLText.name) }.filter { !$0.isEmpty }
         category = labels.isEmpty ? nil : labels.joined(separator: ",")
         action = json["action"]?.string.flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }
         let credited = VideoCredit.parse(json["vod_director"]?.string ?? "", role: .director) + VideoCredit.parse(json["vod_actor"]?.string ?? "", role: .actor)
         credits = credited.isEmpty ? nil : credited
         let flags = (json["vod_play_from"]?.string ?? "").components(separatedBy: "$$$")
+        let dramaMetadata = json[ShareDrama.metadataKey]?.object ?? [:]
         var groups: [[Episode]] = []
         for (groupIndex, group) in (json["vod_play_url"]?.string ?? "").components(separatedBy: "$$$").enumerated() {
             let flag = groupIndex < flags.count ? flags[groupIndex] : ""
             var episodes: [Episode] = []
             for (index, item) in group.components(separatedBy: "#").enumerated() where !item.isEmpty {
                 let parts = item.split(separator: "$", maxSplits: 1).map(String.init)
-                episodes.append(Episode(id: "\(groupIndex)-\(index)", name: parts.count == 2 ? HTMLText.name(parts[0]) : L10n.text("Play"), address: parts.last ?? item, flag: flag, videoID: id))
+                let address = parts.last ?? item
+                episodes.append(Episode(id: "\(groupIndex)-\(index)", name: parts.count == 2 ? HTMLText.name(parts[0]) : L10n.text("Play"), address: address, flag: flag, videoID: id,
+                                        dramaTitle: dramaMetadata[address]?.string.flatMap(ShareDrama.validatedTitle)))
             }
             groups.append(episodes)
         }
@@ -314,10 +340,10 @@ public struct CatalogClient: Sendable {
         return url
     }
     /// Every answer, or failure, feeds the source's `SourceHealth`.
-    private func request(_ params: [String: String]) async throws -> [String: JSONValue] {
+    private func request(_ params: [String: String], onTelegramPost: (@Sendable ([String: JSONValue]) async -> Void)? = nil) async throws -> [String: JSONValue] {
         let started = ContinuousClock.now
         do {
-            let json = try await perform(params)
+            let json = try await perform(params, onTelegramPost: onTelegramPost)
             await SourceHealth.shared.record(site, origin: origin, seconds: started.duration(to: .now).seconds, error: nil)
             return json
         } catch {
@@ -327,9 +353,9 @@ public struct CatalogClient: Sendable {
             throw error
         }
     }
-    private func perform(_ params: [String: String]) async throws -> [String: JSONValue] {
+    private func perform(_ params: [String: String], onTelegramPost: (@Sendable ([String: JSONValue]) async -> Void)? = nil) async throws -> [String: JSONValue] {
         if site.isCloudFiles { return try await CloudFilesSource.request(site, params: params) }
-        if site.isTelegram { return try await TelegramSource.request(site, params: params, http: http) }
+        if site.isTelegram { return try await TelegramSource.request(site, params: params, http: http, onPost: onTelegramPost) }
         // Yingxia's own sources run in-process on every platform, the Mac's included.
         if site.runsInProcess {
             return try await ScriptRuntime.shared.request(site: site, scriptURL: site.scriptURL(origin: origin), params: params, http: http, origin: origin)
@@ -491,11 +517,18 @@ public struct CatalogClient: Sendable {
         default: return ["filters": String(decoding: data, as: UTF8.self)]
         }
     }
-    public func detail(_ id: String, cached: Bool = false) async throws -> Video {
+    public func detail(_ id: String, cached: Bool = false, onTelegramPost: (@Sendable (Video) async -> Void)? = nil) async throws -> Video {
         let scope = EpisodeSkipSettings.scope(origin: origin, source: site.sourceKey, video: id)
         if cached, let data = MediaCache.shared.data(for: "detail", kind: .catalog, scope: scope),
-           let video = try? JSONDecoder().decode(Video.self, from: data), video.id == id { return video }
-        var json = try await request(["ac": "detail", "ids": id])
+           let video = try? JSONDecoder().decode(Video.self, from: data), video.id == id,
+           !site.isTelegram { return video }
+        let publish: (@Sendable ([String: JSONValue]) async -> Void)?
+        if let onTelegramPost {
+            publish = { [origin] fields in
+                if let preview = Video(json: fields, origin: origin) { await onTelegramPost(preview) }
+            }
+        } else { publish = nil }
+        var json = try await request(["ac": "detail", "ids": id], onTelegramPost: publish)
         if let list = json["list"]?.array {
             json["list"] = .array(list.map { item in
                 guard var fields = item.object else { return item }

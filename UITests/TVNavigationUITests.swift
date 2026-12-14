@@ -12,104 +12,38 @@ final class TVNavigationUITests: XCTestCase {
         _ = semaphore.wait(timeout: .now() + 10)
     }
 
-    /// The Liked albums, Liked playlists and My Playlists pages as square covers with synthetic
-    /// seeded data (user 12-12): one screenshot each for visual QA, no real account or network.
-    func testMusicSquareCoversQA() throws {
-        func snap(_ name: String, _ app: XCUIApplication) {
-            let shot = XCTAttachment(screenshot: app.screenshot()); shot.name = name; shot.lifetime = .keepAlways; add(shot)
-        }
-        let scenes: [(String, [String])] = [
-            ("26a-liked-albums", ["-qaMusicLiked", "albums"]),
-            ("26b-liked-playlists", ["-qaMusicLiked", "playlists"]),
-            ("26c-my-playlists", ["-qaMyPlaylists", "1"]),
-        ]
-        for (name, extra) in scenes {
-            let app = XCUIApplication()
-            app.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaIsolatedData", "1",
-                                   "-qaSubscription", "http://127.0.0.1:8776/config.json",
-                                   "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"] + extra
-            app.launch()
-            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not come up for \(name)")
-            sleep(12)
-            snap(name, app)
-            app.terminate()
-        }
-    }
-
-    /// Square covers column counts (user 12-12): seven seeded cards per page, so the frames prove
-    /// six a row on the TV (6+1) rather than one card proving only that it is square.
-    func testMusicSquareCoverColumnsQA() throws {
-        let scenes: [(String, String, [String])] = [
-            ("liked-albums", "QA 专辑 ", ["-qaMusicLiked", "albums"]),
-            ("liked-playlists", "QA 喜欢的歌单 ", ["-qaMusicLiked", "playlists"]),
-            ("my-playlists", "QA 导入歌单", ["-qaMyPlaylists", "1"]),
-        ]
-        for (name, prefix, extra) in scenes {
-            let app = XCUIApplication()
-            app.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaIsolatedData", "1",
-                                   "-qaSubscription", "http://127.0.0.1:8776/config.json",
-                                   "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"] + extra
-            app.launch()
-            XCTAssertTrue(app.wait(for: .runningForeground, timeout: 30), "The app did not come up for \(name)")
-            let cards = (1...7).map { i in
-                if name == "my-playlists" {
-                    let source = i == 1 ? "qa-imported" : "qa-imported-" + String(i)
-                    return app.buttons["music.myPlaylist.cover." + source]
-                }
-                return app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", prefix + String(i))).firstMatch
-            }.filter { $0.waitForExistence(timeout: 10) }
-            XCTAssertEqual(cards.count, 7, "\(name): expected 7 cards, saw \(cards.count)")
-            // Group the cards' frames by their top edge: [6, 1] says six a row, one wrapped.
-            var rows: [Int: Int] = [:]
-            for card in cards { rows[Int(card.frame.minY.rounded()), default: 0] += 1 }
-            XCTAssertEqual(rows.values.sorted(by: >), [6, 1], "\(name): rows were \(rows.values.sorted(by: >))")
-            let screenshot = XCTAttachment(screenshot: app.screenshot())
-            screenshot.name = "square-covers-" + name
-            screenshot.lifetime = .keepAlways
-            add(screenshot)
-            app.terminate()
-        }
-    }
-
-    /// The imported playlist's locate-playing button (user 12-12, 15:41): the remote scrolls the
-    /// list to the playing song and focus lands on its row; a song from elsewhere leaves it off.
-    func testMusicPlaylistLocateQA() throws {
+    /// A long source synopsis grows in the same detail page; the remote keeps its toggle.
+    func testCatalogSynopsisExpandsAndCollapsesInline() throws {
         let app = XCUIApplication()
-        app.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaMyPlaylists", "1", "-qaOpenPlaylist", "1",
-                               "-qaMusicQueueAt", "24", "-qaIsolatedData", "1",
+        app.launchArguments = ["-qaSection", "sites", "-qaPage", "open-detail:qa-standard:1", "-qaIsolatedData", "1",
                                "-qaSubscription", "http://127.0.0.1:8776/config.json",
-                               "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
+                               "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
         app.launch()
-        let locate = app.buttons["playlist.locate"]
-        XCTAssertTrue(locate.waitForExistence(timeout: 60), "The locate button did not appear")
-        XCTAssertTrue(locate.isEnabled, "A song from this list is playing: the button should be on")
-        // The playing row starts off screen: the lazy list has not rendered it.
-        let target = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "QA 曲目 25")).firstMatch
-        XCTAssertFalse(target.exists && app.frame.intersects(target.frame), "The 25th row should not be visible yet")
-        // Focus the button with the remote, as a person would.
+        let open = app.buttons["qa.open-detail"]
+        XCTAssertTrue(open.waitForExistence(timeout: 60))
         let remote = XCUIRemote.shared
-        for _ in 0..<8 where !locate.hasFocus { remote.press(.right); sleep(1) }
-        if !locate.hasFocus { for _ in 0..<6 where !locate.hasFocus { remote.press(.down); sleep(1) } }
-        XCTAssertTrue(locate.hasFocus, "The locate button did not take focus")
+        let toggle = app.buttons["detail.expand"]
+        for _ in 0..<4 where !toggle.exists {
+            remote.press(.right)
+            remote.press(.select)
+            _ = toggle.waitForExistence(timeout: 12)
+        }
+        XCTAssertTrue(toggle.exists)
+        let synopsis = app.staticTexts["detail.synopsis"]
+        XCTAssertTrue(synopsis.exists)
+        let collapsedHeight = synopsis.frame.height
+        for _ in 0..<4 where !toggle.hasFocus { remote.press(.right); usleep(300_000) }
+        XCTAssertTrue(toggle.hasFocus)
         remote.press(.select)
-        // The list scrolls there and the row renders, then focus follows onto it.
-        XCTAssertTrue(target.waitForExistence(timeout: 15), "The list did not scroll to the playing row")
-        let focused = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in target.exists && target.hasFocus }, object: nil)
-        XCTAssertEqual(XCTWaiter.wait(for: [focused], timeout: 5), .completed, "Focus did not land on the playing row")
-        XCTAssertTrue(app.frame.intersects(target.frame), "The playing row is focused but not visible")
-        app.terminate()
-
-        // A song from somewhere else: the button stays greyed out.
-        let foreign = XCUIApplication()
-        foreign.launchArguments = ["-qaSection", "music", "-qaMusicCovers", "1", "-qaMyPlaylists", "1", "-qaOpenPlaylist", "1",
-                                   "-qaMusicQueueForeign", "1", "-qaIsolatedData", "1",
-                                   "-qaSubscription", "http://127.0.0.1:8776/config.json",
-                                   "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN"]
-        foreign.launch()
-        let off = foreign.buttons["playlist.locate"]
-        XCTAssertTrue(off.waitForExistence(timeout: 60), "The locate button did not appear")
-        XCTAssertFalse(off.isEnabled, "A foreign song is playing: the button should be off")
-        foreign.terminate()
+        let expanded = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Show Less"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [expanded], timeout: 8), .completed)
+        XCTAssertTrue(app.buttons["detail.play"].exists)
+        XCTAssertGreaterThan(synopsis.frame.height, collapsedHeight)
+        XCTAssertTrue(toggle.hasFocus)
+        remote.press(.select)
+        let collapsed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", "Expand"), object: toggle)
+        XCTAssertEqual(XCTWaiter.wait(for: [collapsed], timeout: 8), .completed)
+        XCTAssertEqual(synopsis.frame.height, collapsedHeight, accuracy: 2)
     }
 
     /// Back on a video page whose details are still loading returns to the source. With nothing

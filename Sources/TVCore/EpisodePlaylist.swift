@@ -13,21 +13,36 @@ public struct EpisodePlaylist: Sendable {
     /// The line is the one the episode is on now: a drive aggregator's line may have been renumbered since (#2994).
     public func next(after context: PlaybackHistoryContext) -> Episode? {
         guard let current = context.episode(in: episodes) else { return nil }
-        let line = episodes(for: current.flag)
+        let line = matchingDrama(current).episodes(for: current.flag)
         guard let index = line.firstIndex(of: current), line.indices.contains(index + 1) else { return nil }
         return line[index + 1]
     }
     public func previous(before context: PlaybackHistoryContext) -> Episode? {
         guard let current = context.episode(in: episodes) else { return nil }
-        let line = episodes(for: current.flag)
+        let line = matchingDrama(current).episodes(for: current.flag)
         guard let index = line.firstIndex(of: current), line.indices.contains(index - 1) else { return nil }
         return line[index - 1]
+    }
+
+    /// Restrict navigation and failover to the current drama when this source has grouped share metadata.
+    public func matchingDrama(_ episode: Episode) -> Self {
+        guard episodes.contains(where: { $0.dramaTitle != nil }) else { return self }
+        let matched = episodes.filter { $0.dramaTitle == episode.dramaTitle }
+        // Use the same natural order as the picker, including when one drama is split across share links.
+        let lines = Self(matched).flags.flatMap { flag -> [Episode] in
+            let line = matched.filter { $0.flag == flag }
+            return episode.dramaTitle == nil ? line : ShareEpisodeOrder.sorted(line, name: \.name, id: \.address)
+        }
+        return Self(lines)
     }
 
     /// The same episode on the video's other lines, starting right after the current line and wrapping around.
     /// Matches by exact name, else by episode number, else a single-episode film on both lines — the same rules
     /// `PlaybackHistoryEntry.resumePosition(for:among:)` uses to carry progress across lines (#2560).
     public func alternates(for context: PlaybackHistoryContext) -> [Episode] {
+        if let current = context.episode(in: episodes), episodes.contains(where: { $0.dramaTitle != current.dramaTitle }) {
+            return matchingDrama(current).alternates(for: context)
+        }
         let allFlags = flags
         guard allFlags.count > 1 else { return [] }
         let orderedFlags: [String]

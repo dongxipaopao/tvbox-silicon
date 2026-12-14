@@ -51,6 +51,7 @@ struct PlayerEpisodesSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tmdb = TMDBLookup()
     @State private var selectedFlag: String?
+    @State private var selectedDramaID: String?
     /// The page of a long series shown (#1464); nil for the one with the episode playing.
     @State private var page: Int?
     /// The same 倒序 as the video's page.
@@ -107,7 +108,10 @@ struct PlayerEpisodesSheet: View {
         let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }
         let current = playing.historyContext?.episode(in: episodes)
         let flag = selectedFlag.flatMap { flags.contains($0) ? $0 : nil } ?? current?.flag ?? flags.first ?? ""
-        let items = episodes.filter { $0.flag == flag }
+        let line = episodes.filter { $0.flag == flag }
+        let dramas = catalog.client.site.isTelegram ? EpisodeDramaGroup.groups(in: line) : []
+        let drama = dramas.first { $0.id == selectedDramaID } ?? dramas.first { $0.title == current?.dramaTitle } ?? dramas.first
+        let items = drama?.episodes ?? line
         // A long series in pages of 50 or 100, opening at the one with the episode playing (#1464).
         let pages = EpisodePages.pages(count: items.count)
         let index = current.flatMap { current in items.firstIndex { $0.id == current.id } }
@@ -127,6 +131,15 @@ struct PlayerEpisodesSheet: View {
                     .contentMargins(.horizontal, 16, for: .scrollContent).scrollClipDisabled()
                     .padding(.horizontal, -16)
                 }
+                if let drama, !dramas.isEmpty {
+                    HStack(spacing: 10) {
+                        Text(L10n.text("Drama title")).font(.subheadline).foregroundStyle(.secondary).fixedSize()
+                        SourceStrip(items: dramas.map { .init(id: $0.id, name: $0.label) }, selection: drama.id) {
+                            selectedDramaID = $0; page = nil
+                        }
+                    }
+                    .accessibilityIdentifier("player.episodes.dramaPicker")
+                }
                 if let shownPage {
                     EpisodePageTabs(pages: pages, selection: shownPage, reversed: reversesEpisodes) { page = $0 }
                         .contentMargins(.horizontal, 16, for: .scrollContent).scrollClipDisabled()
@@ -145,7 +158,7 @@ struct PlayerEpisodesSheet: View {
         // grid was laid out and left a long series at episode 1 (#1380). A new layout under it (TMDB had nothing to
         // show) or another line opens at it again.
         .modifier(OpensAtEpisode(current?.id))
-        .id("\(flag)|\(tiles)|\(shownPage ?? -1)")
+        .id("\(flag)|\(drama?.id ?? "")|\(tiles)|\(shownPage ?? -1)")
     }
 
     /// The title and how many episodes the line has, with 倒序 beside them as on the video's page.

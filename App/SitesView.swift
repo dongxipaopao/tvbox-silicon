@@ -2670,6 +2670,8 @@ struct VideoDetailView: View {
     #endif
     @State private var requestTask: Task<Void, Never>?
     @State private var detail: Video?
+    @State private var telegramPostPreview: Video?
+    private var loadingTelegramEpisodes: Bool { detail == nil && telegramPostPreview != nil && error == nil }
     /// Short labels (第1集) for lines whose episode names are file names, by episode id (#318). Display only.
     @State private var episodeLabels: [Episode.ID: String] = [:]
     /// Resolution and size read from file names (4K · 5.2G, #620), or their media badges, under the episodes' names.
@@ -2684,15 +2686,15 @@ struct VideoDetailView: View {
     @State private var choosingQuality = false
     @State private var synopsisExpanded = false
     @State private var selectedFlag: String?
+    @State private var selectedDramaID: String?
     /// 倒序: the episode lists show the last episode first. Remembered for every video.
     @AppStorage("episodesReversed") private var reversesEpisodes = false
     /// Play takes over focus from the loading placeholder; otherwise nothing is focused once details load.
     @FocusState private var playFocused: Bool
     #if os(tvOS)
-    /// Apple TV's page: scrolled past the hero (the backdrop frosts), the hero's other buttons, the full synopsis.
+    /// Apple TV's page: scrolled past the hero (the backdrop frosts), and focus on its action buttons.
     @State private var tvScrolled = false
     @FocusState private var tvHeroFocus: TVHeroItem?
-    @State private var showsTVSynopsis = false
     #endif
     #if os(macOS)
     /// Scrolled past the hero, so the toolbar shows the title the hero showed.
@@ -2724,12 +2726,25 @@ struct VideoDetailView: View {
         return (detail?.episodes ?? []).map(\.flag).filter { seen.insert($0).inserted }
     }
     private var activeFlag: String { flags.contains(selectedFlag ?? "\u{0}") ? selectedFlag! : (flags.first ?? "") }
-    /// The active line's episodes. `activeFlag` goes through every episode, so it is read once, not once per episode:
-    /// in the filter it made each page update quadratic (4 lines of 1,000 episodes took seconds, and iOS killed the app).
-    private var activeEpisodes: [Episode] {
-        let flag = activeFlag
-        return (detail?.episodes ?? []).filter { $0.flag == flag }
+    private func episodes(on flag: String) -> [Episode] { (detail?.episodes ?? []).filter { $0.flag == flag } }
+    private var dramaGroups: [EpisodeDramaGroup] {
+        guard client.site.isTelegram else { return [] }
+        return EpisodeDramaGroup.groups(in: episodes(on: activeFlag))
     }
+    private var activeDrama: EpisodeDramaGroup? {
+        let groups = dramaGroups
+        return groups.first { $0.id == selectedDramaID } ?? groups.first
+    }
+    private var activeEpisodes: [Episode] { activeDrama?.episodes ?? episodes(on: activeFlag) }
+    private var playContinuation: Episode? {
+        guard let episodes = detail?.episodes else { return nil }
+        return watchHistory?.continuation(in: activeDrama?.episodes ?? episodes)
+    }
+    private func selectDrama(_ group: EpisodeDramaGroup) {
+        selectedDramaID = group.id
+        episodePage = nil
+    }
+
     private var wideMinWidth: CGFloat {
         #if os(tvOS)
         1200
@@ -2787,14 +2802,16 @@ struct VideoDetailView: View {
             // The video then plays by itself: from where the viewer stopped if watched before (that line and episode),
             // else the first episode of the first line (#260, widened to several episodes and lines in T437).
             // With Play Automatically off it waits on its cover, for Play (#885).
-            if continues, resume == nil, watchChannel == nil, store.resumingHistoryID == nil, autoPlays {
+            if continues, resume == nil, watchChannel == nil, store.resumingHistoryID == nil, autoPlays,
+               shouldAutoplayWatchCover {
                 playWatchCover()
             }
             // iPad's page has no player of its own: Play Automatically opens the video in the player, as Play would,
             // once per visit to the page (#1168).
             if WatchPage.autoPlaysOnPad, !watchLayout, autoPlays, !autoPlayed, store.resumingHistoryID == nil, store.playing == nil,
                let detail,
-               let first = watchHistory?.continuation(in: detail.episodes) ?? activeEpisodes.first ?? detail.episodes.first {
+               let first = playContinuation ?? activeEpisodes.first ?? detail.episodes.first,
+               detail.allowsAutomaticPlayback(of: first) {
                 autoPlayed = true
                 startRequest { await play(first) }
             }
@@ -2805,7 +2822,15 @@ struct VideoDetailView: View {
             #endif
         }
         .onDisappear { requestTask?.cancel() }
+        #if os(tvOS)
+        .onChange(of: loadingTelegramEpisodes) { _, loading in
+            if loading { playFocused = true }
+        }
+        #endif
         .task(id: detail?.id) { await startTMDB() }
+        .task(id: detail?.id) {
+            if client.site.isTelegram, let episodes = detail?.episodes { await workOutEpisodeInfo(episodes) }
+        }
         .onChange(of: choosingQuality) { _, open in if !open && !busy { loadingEpisode = nil } }
         #if os(iOS)
         .sheet(isPresented: $showsConfigCenter) { ConfigCenterView { await configCenterAddress() } }
@@ -2852,6 +2877,8 @@ struct VideoDetailView: View {
                     tmdbExtras
                 } else if let error {
                     errorCard(error).padding(.top, 12)
+                } else if loadingTelegramEpisodes {
+                    telegramEpisodeProgress
                 } else {
                     // The Play placeholder in the header holds focus while details load.
                     DetailSkeleton()
@@ -2865,7 +2892,7 @@ struct VideoDetailView: View {
     /// Bilibili page's hero.
     private var showsTVLoadingHero: Bool {
         #if os(tvOS)
-        detail == nil && !showsBilibiliTVPage
+        detail == nil && !loadingTelegramEpisodes && !showsBilibiliTVPage
         #else
         false
         #endif
@@ -2965,7 +2992,7 @@ struct VideoDetailView: View {
     }
 
     @ViewBuilder private var loadingCard: some View {
-        if busy {
+        if busy && !loadingTelegramEpisodes {
             // Keyed by the step, so the timer restarts when details turn into resolving a link.
             LoadingCard { .source(client.site, origin: client.origin, title: busyTitle) }
                 .id(busyTitle)
@@ -3053,6 +3080,14 @@ struct VideoDetailView: View {
                         backTitle: L10n.text("Go back")
                     )
     }
+    private var telegramEpisodeProgress: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+            Text(L10n.text("Loading cloud drive episodes…")).foregroundStyle(.secondary)
+        }
+        .accessibilityIdentifier("detail.telegramEpisodesLoading")
+    }
+
     private var busyTitle: String {
         if detail == nil { return L10n.text("Loading video details…") }
         let episode = detail?.episodes.first { $0.id == loadingEpisode }
@@ -3062,10 +3097,12 @@ struct VideoDetailView: View {
     /// thread: a line can hold thousands of episodes.
     private func workOutEpisodeInfo(_ episodes: [Episode]) async {
         let badges = showsMediaBadges
-        (episodeLabels, episodeDetails, lineTags) = await Task.detached(priority: .userInitiated) {
+        let info = await Task.detached(priority: .userInitiated) {
             let labels = EpisodeLabels.labels(episodes)
             return (labels, EpisodeFileInfo.details(episodes, labels: labels, badges: badges), EpisodeFileInfo.lineTags(episodes))
         }.value
+        guard !Task.isCancelled, showsMediaBadges == badges else { return }
+        (episodeLabels, episodeDetails, lineTags) = info
     }
     /// The video's own name and remarks (「4K 杜比视界」) with what the line shown says: the badges under the title.
     private var mediaBadges: [MediaBadge] {
@@ -3081,21 +3118,30 @@ struct VideoDetailView: View {
     }
     private func loadDetail() async {
         guard !busy else { return }
-        busy = true; error = nil
-        defer { busy = false }
+        busy = true; error = nil; telegramPostPreview = nil
+        defer { busy = false; telegramPostPreview = nil }
         do {
             #if DEBUG
             // `-qaDetailDelay <seconds>`: holds the details back, to see the page while they load.
             let delay = UserDefaults.standard.double(forKey: "qaDetailDelay")
             if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
             #endif
-            let value = try await client.detail(video.id, cached: client.site.type == 3 || client.site.type == 4)
+            let previewChannel: @Sendable (Video) async -> Void = { preview in
+                guard !Task.isCancelled else { return }
+                await MainActor.run { telegramPostPreview = preview }
+            }
+            let value = try await client.detail(video.id, cached: client.site.type == 3 || client.site.type == 4,
+                                                onTelegramPost: client.site.isTelegram ? previewChannel : nil)
             try Task.checkCancellation()
-            await workOutEpisodeInfo(value.episodes)
+            if !client.site.isTelegram { await workOutEpisodeInfo(value.episodes) }
+            try Task.checkCancellation()
             detail = value
             // Start on the line watched last (#362), else on one that can play: not one from a drive the viewer has no
             // way to sign in to.
             if selectedFlag == nil { selectedFlag = watchedFlag ?? CloudDrive.preferredFlag(flags) }
+            if selectedDramaID == nil, let watched = watchHistory?.context.episode(in: value.episodes) {
+                selectedDramaID = dramaGroups.first { $0.episodes.contains(watched) }?.id
+            }
             #if os(tvOS)
             Task { try? await Task.sleep(for: .milliseconds(100)); playFocused = true }
             #endif
@@ -3283,7 +3329,7 @@ struct VideoDetailView: View {
     }
     private var isWide: Bool { containerWidth >= wideMinWidth }
     /// The details, with the list's poster when the details came without one.
-    private func currentVideo() -> Video { (detail ?? video).keepingPoster(video.poster, headers: video.posterHeaders) }
+    private func currentVideo() -> Video { (detail ?? telegramPostPreview ?? video).keepingPoster(video.poster, headers: video.posterHeaders) }
 
     private func videoFavorite() -> FavoriteItem {
         .video(FavoriteVideo(origin: client.origin, site: client.site, video: currentVideo()))
@@ -3297,7 +3343,7 @@ struct VideoDetailView: View {
         if let detail {
             // The episode watched last, or the next one once it is finished, so Play continues the video instead of
             // starting the line again (#593).
-            let continuation = watchHistory?.continuation(in: detail.episodes)
+            let continuation = playContinuation
             if let first = continuation ?? activeEpisodes.first ?? detail.episodes.first {
                 let continues = first.id == continuation?.id
                 // Beside the poster on a phone there is no room for both labels: Download drops to its icon.
@@ -3391,7 +3437,7 @@ struct VideoDetailView: View {
                 mediaBadgeRow()
                 playbackBanner
                 tmdbStatus
-                if let detail, !synopsisText(detail).isEmpty {
+                if let detail = detail ?? telegramPostPreview, !synopsisText(detail).isEmpty {
                     synopsis(detail).font(.body).padding(.horizontal, 18).padding(.vertical, 14)
                         .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                 }
@@ -3417,7 +3463,7 @@ struct VideoDetailView: View {
                 }
                 playbackBanner
                 tmdbStatus
-                if let detail { synopsis(detail) }
+                if let detail = detail ?? telegramPostPreview { synopsis(detail) }
             }
         }
         .animation(.smooth(duration: 0.45), value: tmdb.details)
@@ -3434,6 +3480,43 @@ struct VideoDetailView: View {
     private var hasBackdrop: Bool {
         tmdb.details?.backdrop != nil && tmdb.details?.backdrop == loadedBackdrop
     }
+    @ViewBuilder private func baiduShareListingNotice(_ detail: Video) -> some View {
+        if client.site.isTelegram, let issues = detail.baiduShareListingIssues, !issues.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(issues, id: \.rawValue) { issue in
+                    Label(issue.message, systemImage: issue == .signInRequired ? "person.crop.circle.badge.exclamationmark" : "info.circle")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityIdentifier("detail.baiduShareListingNotice")
+        }
+    }
+
+    @ViewBuilder private var dramaPicker: some View {
+        let groups = dramaGroups
+        if !groups.isEmpty {
+            let selected = activeDrama?.id
+            HStack(spacing: 10) {
+                Text(L10n.text("Drama title")).font(.subheadline).foregroundStyle(.secondary).fixedSize()
+                #if os(tvOS)
+                ChipRow {
+                    HStack(spacing: 8) {
+                        ForEach(groups) { group in
+                            Chip(title: group.label, selected: group.id == selected) { selectDrama(group) }
+                        }
+                    }
+                }.tvFocusSection()
+                #else
+                SourceStrip(items: groups.map { .init(id: $0.id, name: $0.label) }, selection: selected ?? "") { id in
+                    if let group = groups.first(where: { $0.id == id }) { selectDrama(group) }
+                }
+                #endif
+            }
+            .accessibilityIdentifier("detail.dramaPicker")
+        }
+    }
+
     @ViewBuilder private var episodePanel: some View {
         if let detail {
             if detail.episodes.isEmpty {
@@ -3462,6 +3545,8 @@ struct VideoDetailView: View {
                         }
                     }
                     flagPicker
+                    dramaPicker
+                    baiduShareListingNotice(detail)
                     episodeList(items)
                 }
             }
@@ -3882,7 +3967,18 @@ struct VideoDetailView: View {
 
     /// The cover's Play: where the viewer stopped (the next episode once that one is finished), else the line's
     /// first episode.
+    private var shouldAutoplayWatchCover: Bool {
+        guard let detail, detail.baiduShareListingIssues?.isEmpty == false else { return true }
+        // Match the same choice as playWatchCover, including a saved episode when it is still present.
+        let first = playContinuation ?? (activeDrama == nil ? watchHistory?.context.episode(in: detail.episodes) : nil)
+            ?? activeEpisodes.first ?? detail.episodes.first
+        return first.map { detail.allowsAutomaticPlayback(of: $0) } ?? true
+    }
+
     private func playWatchCover() {
+        if let drama = activeDrama, let first = playContinuation ?? drama.episodes.first {
+            startRequest { await play(first) }; return
+        }
         if let watchHistory, watchHistory.completed, let next = detail.flatMap({ watchHistory.continuation(in: $0.episodes) }) {
             startRequest { await play(next) }; return
         }
@@ -3895,8 +3991,8 @@ struct VideoDetailView: View {
     /// episodes waiting for one to be chosen, or an episode that failed, which the banner below explains) the cover
     /// shows clear, as Discover's page does, with Play.
     private var watchCover: some View {
-        let starting = (detail == nil && error == nil) || busy || loadingEpisode != nil || store.resumingHistoryID != nil || watchChannel != nil
-        let playable = watchHistory != nil || (activeEpisodes.first ?? detail?.episodes.first) != nil
+        let starting = (!loadingTelegramEpisodes && ((detail == nil && error == nil) || busy)) || loadingEpisode != nil || store.resumingHistoryID != nil || watchChannel != nil
+        let playable = !loadingTelegramEpisodes && (watchHistory != nil || (activeEpisodes.first ?? detail?.episodes.first) != nil)
         // The list's poster when there was one, so the picture doesn't change once the details arrive.
         let poster = video.poster != nil ? video : detail ?? video
         return WatchCoverBackdrop(poster: poster.poster, headers: poster.posterHeaders, loading: starting, clear: !starting) { coverStatus($0) }
@@ -3952,12 +4048,14 @@ struct VideoDetailView: View {
                 if detail?.episodes.isEmpty == false { watchPlates }
                 playbackBanner
                 tmdbStatus
-                if let detail { watchSynopsis(detail) }
+                if let detail = detail ?? telegramPostPreview { watchSynopsis(detail) }
                 if detail != nil {
                     watchEpisodes
                     tmdbExtras.padding(.top, 6)
                 } else if let error {
                     errorCard(error)
+                } else if loadingTelegramEpisodes {
+                    telegramEpisodeProgress
                 } else {
                     DetailSkeleton()
                 }
@@ -4093,7 +4191,7 @@ extension VideoDetailView {
                 let compact = tile != nil
                 let stills = watchStills(items)
                 VStack(alignment: .leading, spacing: 12) {
-                    if items.count > 1 || embed != nil {
+                    if items.count > 1 || embed != nil || activeDrama != nil {
                         // The source name is never squeezed to "…": when the whole row no longer fits — a long source
                         // name next to the seasons and All controls — it scrolls sideways like the covers below.
                         #if os(iOS)
@@ -4117,7 +4215,9 @@ extension VideoDetailView {
                         }
                     }
                     watchLines
-                    if items.count > 1 || embed != nil { episodeRow(items, tile: tile, stills: stills) }
+                    dramaPicker
+                    baiduShareListingNotice(detail)
+                    if items.count > 1 || embed != nil || activeDrama != nil { episodeRow(items, tile: tile, stills: stills) }
                 }
             }
         }
@@ -4188,6 +4288,13 @@ extension VideoDetailView {
                 selectedFlag = flag; episodePage = nil
                 guard watchChannel != nil, let episodes = detail?.episodes else { return }
                 let playing = episodes.first { $0.id == currentEpisodeID }
+                if let playing, episodes.contains(where: { $0.dramaTitle != nil }) {
+                    guard let context = watchChannel?.historyContext ?? watchHistory?.context,
+                          let same = EpisodePlaylist(episodes).alternates(for: context).first(where: { $0.flag == flag }),
+                          same.dramaTitle == activeDrama?.title || activeDrama == nil else { return }
+                    startRequest { await play(same) }
+                    return
+                }
                 // The same episode on the new line, by the same rules automatic line fallback uses (#2560):
                 // exact name, else episode number (drive files name episodes by file), else a single-episode
                 // film — so switching lines keeps the episode instead of restarting at the first one (#3651, #3517).
@@ -4310,6 +4417,7 @@ extension VideoDetailView {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     watchLines
+                    dramaPicker
                     if let page {
                         EpisodePageTabs(pages: pages, selection: page, reversed: reversesEpisodes) { episodePage = $0 }
                             .contentMargins(.horizontal, 16, for: .scrollContent).scrollClipDisabled()
@@ -4326,7 +4434,7 @@ extension VideoDetailView {
             // At the episode playing or watched last, as the row on the page (#1173): a long series opened at episode 1.
             // Another page opens at its top.
             .modifier(OpensAtEpisode(currentEpisodeID))
-            .id(page ?? -1)
+            .id("\(activeDrama?.id ?? "")|\(page ?? -1)")
             .navigationTitle(L10n.text("Episodes"))
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -4448,7 +4556,9 @@ extension VideoDetailView {
             }
             #endif
             if detail == nil {
-                if let error, !busy {
+                if loadingTelegramEpisodes {
+                    telegramEpisodeProgress
+                } else if let error, !busy {
                     ErrorState(title: L10n.text("Unable to load video details"),
                                message: L10n.text("Try again, or choose another source to keep watching."),
                                details: error, retry: { startRequest { await loadDetail() } })
@@ -4479,6 +4589,9 @@ extension VideoDetailView {
         .environment(\.glassControls, true)
         .task { if detail == nil { await loadDetail() } }
         .task(id: detail?.id) { await embeddedTMDB(embed) }
+        .task(id: detail?.id) {
+            if client.site.isTelegram, let episodes = detail?.episodes { await workOutEpisodeInfo(episodes) }
+        }
         // The episode count re-runs an early request that found no list yet; the request id makes every tap one.
         .task(id: "\(detail?.id ?? "")|\(embed.playEpisode?.wrappedValue?.id.uuidString ?? "-")|\(busy)|\(activeEpisodes.count)") { await playRequested(embed) }
         // The top Play's readiness follows the details, the list, the busy flag and the area's retry.
@@ -4546,6 +4659,7 @@ extension VideoDetailView {
             .focusSection()
             embeddedSource
             flagPicker
+            dramaPicker
             if !items.isEmpty {
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 32) {
@@ -5001,7 +5115,8 @@ extension VideoDetailView {
                     tvDetailHero.id("hero")
                     VStack(alignment: .leading, spacing: 44) {
                         sourceExtras
-                        episodePanel.id("episodes")
+                        if loadingTelegramEpisodes { telegramEpisodeProgress.id("episodes") }
+                        else { episodePanel.id("episodes") }
                         sourceRelated
                         tmdbExtras
                     }
@@ -5026,7 +5141,6 @@ extension VideoDetailView {
             .onChange(of: playFocused || tvHeroFocus != nil) { _, inHero in
                 if inHero { withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo("hero", anchor: .top) } }
             }
-            .fullScreenCover(isPresented: $showsTVSynopsis) { tvSynopsisScreen }
             #if DEBUG
             // `-qaTVScroll episodes`: the page scrolled down to its episodes once they are in, for screenshots of the rows
             // under the hero without a remote.
@@ -5040,7 +5154,7 @@ extension VideoDetailView {
     }
 
     private var tvDetailHero: some View {
-        let text = detail.map(synopsisText)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let text = (detail ?? telegramPostPreview).map(synopsisText)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return VStack(alignment: .leading, spacing: 24) {
             VStack(alignment: .leading, spacing: 12) {
                 playbackBanner
@@ -5073,14 +5187,19 @@ extension VideoDetailView {
                 .frame(width: TVDetailMetrics.actionsWidth)
                 .focusSection()
                 if !text.isEmpty {
-                    // The text is not focusable (a focused plate drew a white bubble under it, Dong T552); a small "Expand"
-                    // button after it takes the focus and opens the whole text, as on the Discover page (T498).
-                    HStack(alignment: .lastTextBaseline, spacing: 14) {
-                        Text(text).font(.system(size: 26)).lineSpacing(4).lineLimit(3).multilineTextAlignment(.leading)
+                    // Keep the same focusable control when expanded. Move its alignment to the first line
+                    // so a long synopsis doesn't drag the focused button down past the text the user is reading.
+                    HStack(alignment: synopsisExpanded ? .firstTextBaseline : .lastTextBaseline, spacing: 14) {
+                        Text(text).font(.system(size: 26)).lineSpacing(4)
+                            .lineLimit(synopsisExpanded ? nil : 3).multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: 940, alignment: .leading)
                             .accessibilityIdentifier("detail.synopsis")
-                        Button { showsTVSynopsis = true } label: {
-                            HStack(spacing: 6) { Text(L10n.text("Expand")); Image(systemName: "arrow.down") }
+                        Button { synopsisExpanded.toggle() } label: {
+                            HStack(spacing: 6) {
+                                Text(L10n.text(synopsisExpanded ? "Show Less" : "Expand"))
+                                Image(systemName: synopsisExpanded ? "arrow.up" : "arrow.down")
+                            }
                                 .font(.system(size: 26, weight: .semibold))
                         }
                         .buttonStyle(TVExpandStyle())
@@ -5110,24 +5229,6 @@ extension VideoDetailView {
         .frame(width: TVDetailMetrics.plateWidth)
     }
 
-    /// The whole synopsis over the frosted picture: the hero shows four lines of it.
-    private var tvSynopsisScreen: some View {
-        ZStack(alignment: .bottomLeading) {
-            TVCoverBackdrop(url: tmdb.details?.backdrop ?? video.poster, headers: tmdb.details?.backdrop == nil ? video.posterHeaders : [:],
-                            frosted: true)
-            VStack(alignment: .leading, spacing: 24) {
-                Text(tmdb.details?.name ?? currentVideo().name).font(.system(size: 52, weight: .bold)).lineLimit(2)
-                if !heroFacts.isEmpty { Text(heroFacts).font(.system(size: 26)).opacity(0.6) }
-                Text(detail.map(synopsisText) ?? "").font(.system(size: 30)).lineSpacing(6).lineLimit(16)
-            }
-            .frame(maxWidth: 1300, alignment: .leading)
-            .padding(TVDetailMetrics.gutter)
-            // Something must hold focus for Menu to close the page.
-            .focusable()
-        }
-        .ignoresSafeArea().foregroundStyle(.white).preferredColorScheme(.dark)
-    }
-
     /// Play, or Continue the part watched last, as wide as the actions under it.
     @ViewBuilder private var bilibiliTVPlay: some View {
         let continuation = detail.flatMap { watchHistory?.continuation(in: $0.episodes) }
@@ -5142,6 +5243,10 @@ extension VideoDetailView {
             .buttonStyle(DiscoverTVActionStyle(height: 82, font: 30))
             .focused($playFocused)
             .accessibilityIdentifier("detail.play")
+        } else if loadingTelegramEpisodes {
+            Button { dismiss() } label: { Label(L10n.text("Go back"), systemImage: "chevron.backward") }
+                .buttonStyle(DiscoverTVActionStyle(height: 82, font: 30))
+                .focused($playFocused)
         } else if detail == nil, error == nil {
             // Holds focus while the details load, so Back leaves the page.
             SkeletonBlock(cornerRadius: 41).frame(height: 82).loadingFocus(takeFocus: true) { dismiss() }

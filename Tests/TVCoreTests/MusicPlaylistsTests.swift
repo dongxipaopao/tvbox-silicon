@@ -169,3 +169,50 @@ private func song(_ title: String, _ id: String) -> MusicTrack {
     #expect(updated.name == "My name")
     #expect(updated.tracks == Array(tracks.dropFirst()))
 }
+
+@MainActor @Test func mergedCopyCountsItsOwnListNotTheNetworkResponse() throws {
+    let suite = "merged-count-" + UUID().uuidString
+    let defaults = try #require(UserDefaults(suiteName: suite))
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let old = MusicPlaylists(defaults: defaults)
+    let liked = Favorites(defaults: defaults)
+    let source = (1...1535).map { MusicTrack(platform: .netease, songID: String($0), title: "S\($0)", artists: []) }
+    let stale = MusicCollection(kind: .playlist, platform: .netease, collectionID: "42", title: "P", trackCount: 1537)
+    let existing = old.importPlaylist(stale, tracks: Array(source.prefix(500)))
+    liked.like(stale)
+    let locals = ["local-a", "local-b"].map { MusicTrack(platform: .qq, songID: $0, title: $0, artists: []) }
+    #expect(old.add(locals, to: existing.id) == 2)
+    old.remove(source[0], from: existing.id)
+    old.rename(existing.id, to: "My name")
+    let upgraded = MusicPlaylists(defaults: defaults)
+    #expect(upgraded.playlist(existing.id)?.savedTrackCount == 501)
+    #expect(upgraded.playlist(existing.id)?.source?.partialTrackFetch == nil)
+    var partial = stale
+    partial.trackCount = 1535
+    partial.reportedTrackCount = 1537
+    partial.partialTrackFetch = true
+    liked.saveSharedPlaylist(partial)
+    let merged = upgraded.saveSharedPlaylist(partial, tracks: source)
+    #expect(merged.id == existing.id)
+    #expect(merged.name == "My name")
+    #expect(merged.tracks == Array(source[1..<500]) + locals + Array(source.dropFirst(500)))
+    #expect(merged.savedTrackCount == 1536)
+    #expect(merged.source?.trackCount == 1535)
+    #expect(merged.source?.reportedTrackCount == 1537)
+    #expect(merged.source?.partialTrackFetch == true)
+    liked.saveSharedPlaylist(partial)
+    #expect(upgraded.saveSharedPlaylist(partial, tracks: source + [source[1]]) == merged)
+    let reopened = MusicPlaylists(defaults: defaults)
+    #expect(reopened.playlists == [merged])
+    #expect(Favorites(defaults: defaults).musicCollections == [partial])
+    #expect(Favorites(defaults: defaults).musicTracks.isEmpty)
+
+    var refresh = partial
+    refresh.trackCount = 1534
+    refresh.reportedTrackCount = 1534
+    refresh.partialTrackFetch = true
+    reopened.refreshImportedPlaylist(existing.id, source: refresh, tracks: Array(source.dropFirst()))
+    #expect(reopened.playlist(existing.id)?.tracks == merged.tracks)
+    #expect(reopened.playlist(existing.id)?.savedTrackCount == 1536)
+    #expect(MusicPlaylists(defaults: defaults).playlist(existing.id)?.source == refresh)
+}

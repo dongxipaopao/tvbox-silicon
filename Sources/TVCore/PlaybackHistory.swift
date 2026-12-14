@@ -21,6 +21,7 @@ public struct PlaybackHistoryContext: Codable, Hashable, Sendable {
     public let episodeFlag: String
     public var year: String?
     public var posterHeaders: [String: String]?
+    public var dramaTitle: String?
     public var id: String { EpisodeSkipSettings.scope(origin: origin, source: sourceKey, video: videoID) }
 
     public init(origin: URL, sourceKey: String, sourceName: String, videoID: String, videoName: String,
@@ -34,6 +35,7 @@ public struct PlaybackHistoryContext: Codable, Hashable, Sendable {
         self.init(origin: site.origin(or: origin), sourceKey: site.sourceKey, sourceName: site.name, videoID: video.id,
                   videoName: video.name, poster: video.poster, episodeID: episode.id,
                   episodeName: episode.name, episodeFlag: episode.flag)
+        dramaTitle = episode.dramaTitle
         year = video.year
         posterHeaders = video.posterHeaders.isEmpty ? nil : video.posterHeaders
     }
@@ -42,6 +44,7 @@ public struct PlaybackHistoryContext: Codable, Hashable, Sendable {
     public func moved(to origin: URL) -> Self {
         var context = PlaybackHistoryContext(origin: origin, sourceKey: sourceKey, sourceName: sourceName, videoID: videoID, videoName: videoName,
                                              poster: poster, episodeID: episodeID, episodeName: episodeName, episodeFlag: episodeFlag)
+        context.dramaTitle = dramaTitle
         context.year = year; context.posterHeaders = posterHeaders
         return context
     }
@@ -50,6 +53,12 @@ public struct PlaybackHistoryContext: Codable, Hashable, Sendable {
     /// just because a source now gives it the saved numeric index.
     public func episode(in episodes: [Episode]) -> Episode? {
         let matches = episodes.filter { $0.flag == episodeFlag && $0.name == episodeName }
+        if let dramaTitle {
+            let sameDrama = matches.filter { $0.dramaTitle == dramaTitle }
+            if let exact = sameDrama.first(where: { $0.id == episodeID }) { return exact }
+            return sameDrama.count == 1 ? sameDrama.first : nil
+        }
+        if matches.contains(where: { $0.dramaTitle != nil }) { return matches.count == 1 ? matches.first : nil }
         if let exact = matches.first(where: { $0.id == episodeID }) { return exact }
         return matches.count == 1 ? matches.first : nil
     }
@@ -78,15 +87,19 @@ public struct PlaybackHistoryEntry: Identifiable, Codable, Hashable, Sendable {
     /// another, goes on from where it was instead of from the start. The same episode on another line has the same
     /// name there, else the same number (第01集, 第1集, 01); a film is each line's only video.
     public func resumePosition(for episode: Episode, among episodes: [Episode]) -> Double? {
-        if let same = resumePosition(for: episode) { return same }
+        if context.episode(in: episodes) == episode, resumePosition > 1 { return resumePosition }
         guard resumePosition > 1, episode.flag != context.episodeFlag else { return nil }
-        let line = episodes.filter { $0.flag == episode.flag }
+        if episode.dramaTitle != nil || context.dramaTitle != nil {
+            guard let drama = context.dramaTitle, episode.dramaTitle == drama else { return nil }
+        }
+        let scoped = EpisodePlaylist(episodes).matchingDrama(episode).episodes
+        let line = scoped.filter { $0.flag == episode.flag }
         guard line.contains(episode) else { return nil }
         if episode.name == context.episodeName { return line.filter { $0.name == episode.name }.count == 1 ? resumePosition : nil }
         if let number = EpisodeNameMatcher.episodeNumber(episode.name), number == EpisodeNameMatcher.episodeNumber(context.episodeName) {
             return line.filter { EpisodeNameMatcher.episodeNumber($0.name) == number }.count == 1 ? resumePosition : nil
         }
-        return line.count == 1 && episodes.filter { $0.flag == context.episodeFlag }.count <= 1 ? resumePosition : nil
+        return line.count == 1 && scoped.filter { $0.flag == context.episodeFlag }.count <= 1 ? resumePosition : nil
     }
 
     /// What Continue plays on the video's page: the episode watched last, or, once that one is finished, the next

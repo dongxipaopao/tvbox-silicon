@@ -308,3 +308,32 @@ private let telegramPreview = """
     let pair = two["vod_play_url"]?.string ?? ""
     #expect(pair.components(separatedBy: "#").count == 2)
 }
+
+@Test func telegramPublishesPostBeforeShareExpansionAndKeepsPlaybackOutOfPreview() async throws {
+    actor Record {
+        var steps: [String] = []
+        func mark(_ step: String) { steps.append(step) }
+    }
+    let record = Record()
+    let fields: [String: JSONValue] = ["vod_id": .string("17"), "vod_content": .string("Synthetic synopsis"),
+        "vod_play_url": .string("Baidu$https://pan.baidu.com/s/1synthetic?pwd=qa12")]
+    let final = try await TelegramSource.detailStages(fields, onPost: { preview in
+        #expect(preview["vod_content"]?.string == "Synthetic synopsis")
+        #expect(preview["vod_play_url"] == nil)
+        await record.mark("post")
+    }) { value in
+        #expect(await record.steps == ["post"])
+        await record.mark("share")
+        return try await TelegramSource.expandBaiduShares(value) { _ in
+            [.init(fsID: "19", name: "第1集.mp4", path: "/5/姐姐/第1集.mp4")]
+        }
+    }
+    #expect(await record.steps == ["post", "share"])
+    #expect(final["vod_play_url"]?.string?.contains("xiplayer_file=19") == true)
+}
+
+@Test func telegramDirectPostDoesNotEmitShareLoadingPhase() async throws {
+    let fields: [String: JSONValue] = ["vod_play_url": .string("Video$https://example.invalid/clip.mp4")]
+    let final = try await TelegramSource.detailStages(fields, onPost: { _ in Issue.record("Direct video has no share-loading phase") }) { $0 }
+    #expect(final["vod_play_url"]?.string == fields["vod_play_url"]?.string)
+}

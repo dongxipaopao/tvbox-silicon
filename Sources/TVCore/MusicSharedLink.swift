@@ -16,7 +16,7 @@ public enum MusicSharedLink {
         return await details(id: id)
     }
 
-    /// Resolve and hydrate before saving: an incomplete public response is a failure, not a partial import.
+    /// Resolve and hydrate before saving. A usable partial response is labeled, not treated as complete.
     public static func neteasePlaylistWithTracks(in text: String) async throws -> (collection: MusicCollection, tracks: [MusicTrack]) {
         guard let id = await resolvePlaylistID(in: text) else { throw MusicProviderError.noMatch }
         return try await NeteaseMusicCatalog().fullPlaylist(id: id)

@@ -441,13 +441,14 @@ import TVCore
     @discardableResult func switchToNextLine(from channel: Channel) -> Bool {
         guard playing == channel, resolvingEpisode == nil, let context = channel.historyContext, let catalog = catalog(for: channel),
               let episode = catalog.video.episodes.first(where: { $0.id == context.episodeID }) else { return false }
+        let scoped = catalog.playlist.matchingDrama(episode).episodes
         var flags: [String] = []
-        for other in catalog.video.episodes where !flags.contains(other.flag) { flags.append(other.flag) }
+        for other in scoped where !flags.contains(other.flag) { flags.append(other.flag) }
         guard let at = flags.firstIndex(of: episode.flag), flags.count > 1 else { return false }
-        let current = catalog.video.episodes.filter { $0.flag == episode.flag }
+        let current = scoped.filter { $0.flag == episode.flag }
         for step in 1..<flags.count {
             let flag = flags[(at + step) % flags.count]
-            let list = catalog.video.episodes.filter { $0.flag == flag }
+            let list = scoped.filter { $0.flag == flag }
             guard let place = SourceFailover.place(current: episode.name, currentCount: current.filter { !SourceFailover.isExtra($0.name) }.count,
                                                    other: list.map(\.name)) else { continue }
             Diagnostics.shared.record(.info, "catalog", "line by remote: \(episode.flag) -> \(flag)")
@@ -463,16 +464,17 @@ import TVCore
     /// The episode on the video's next untried line that is the same episode as `episode`: its number must match for
     /// sure (`SourceFailover.place`), else that line is skipped. Nil when no other line has it.
     private func nextLine(for episode: Episode, of video: Video) -> Episode? {
-        let key = "\(video.id)|\(episode.name)"
+        let scoped = EpisodePlaylist(video.episodes).matchingDrama(episode).episodes
+        let key = "\(video.id)|\(episode.dramaTitle ?? "")|\(episode.name)"
         // Only a failure of the line the last automatic switch chose continues the record: a line the viewer chose
         // again starts over.
         var tried = triedLines[key].flatMap { Date().timeIntervalSince($0.at) < 300 && $0.last == episode.flag ? $0.flags : nil } ?? []
         tried.insert(episode.flag)
-        let current = video.episodes.filter { $0.flag == episode.flag }
+        let current = scoped.filter { $0.flag == episode.flag }
         var flags: [String] = []
-        for other in video.episodes where !flags.contains(other.flag) { flags.append(other.flag) }
+        for other in scoped where !flags.contains(other.flag) { flags.append(other.flag) }
         for flag in flags where !tried.contains(flag) {
-            let list = video.episodes.filter { $0.flag == flag }
+            let list = scoped.filter { $0.flag == flag }
             guard let place = SourceFailover.place(current: episode.name, currentCount: current.filter { !SourceFailover.isExtra($0.name) }.count,
                                                    other: list.map(\.name)) else { continue }
             tried.insert(flag)
@@ -950,6 +952,26 @@ import TVCore
         // A file that added no subscription of its own leaves no copy behind.
         if !known, !subscriptions.contains(where: { $0.address == address }) { removeImportedFile(address) }
     }
+    #if os(tvOS)
+    /// The TV has explicitly approved the file; add the already parsed Python source without running the script.
+    func importPhonePythonFile(_ file: ImportedFiles.StagedPhonePythonFile) throws {
+        let value = file.subscription
+        let address = value.origin.absoluteString
+        guard !subscriptions.contains(where: { $0.address == address }) else {
+            throw TVError.unsupported(L10n.text("A file with this name already exists. Rename it on your phone and try again."))
+        }
+        do { try ImportedFiles.add(file) }
+        catch let error as CocoaError where error.code == .fileWriteFileExists {
+            throw TVError.unsupported(L10n.text("A file with this name already exists. Rename it on your phone and try again."))
+        }
+        let entry = SubscriptionEntry(address: address, name: "")
+        subscriptions.append(entry)
+        keep(value, for: entry)
+        saveSubscriptionList()
+        rebuildSubscription()
+    }
+    #endif
+
     /// Fetches every enabled subscription again; one that fails keeps its last good copy.
     func refreshSubscriptions() async {
         guard !importing else { return }
@@ -1163,6 +1185,11 @@ import TVCore
         if bilibili.signedIn { backup.bilibili = bilibili }
         let douyin = DouyinAccount.load()
         if douyin.signedIn { backup.douyin = douyin }
+        // Music (#backup-music): liked songs/albums/playlists/artists, My Playlists, and the LX
+        // sources' and extensions' scripts as text, so a restore never downloads them.
+        let music = MusicBackup.capture(favorites: favorites, playlists: playlists,
+                                        lx: LXSourceLibrary.shared, extensions: MusicExtensionLibrary.shared)
+        if !music.isEmpty { backup.music = music }
         return backup
     }
 
@@ -1188,8 +1215,40 @@ import TVCore
         if let douyin = backup.douyin, douyin.signedIn { try? douyin.save() }
         if subscriptions.contains(where: { $0.enabled && documents[$0.address] == nil }) { Task { await restoreSubscription() } }
         else if changed { rebuildSubscription(resetting: false) }
-        return added == 0 ? L10n.text("Nothing new: every subscription in the file is already here.")
+        // Music (#backup-music). Scripts restore dormant and off: nothing from a backup runs until
+        // the listener turns it on in Music Settings, and the summary names what arrived dormant or
+        // incomplete.
+        var musicLines: [String] = []
+        if let music = backup.music?.portable() {
+            if let omitted = music.omittedMusicItems {
+                musicLines.append(L10n.text("%lld music item(s) without safe catalog references were skipped. Add them again on this device.", omitted))
+            }
+            let likedAdded = favorites.adoptLikedMusic(songs: music.likedSongs, collections: music.likedCollections, artists: music.likedArtists)
+            let playlistsAdded = playlists.adopt(music.playlists)
+            if likedAdded > 0 { musicLines.append(L10n.text("Restored %lld liked music item(s).", likedAdded)) }
+            if playlistsAdded > 0 { musicLines.append(L10n.text("Restored %lld playlist(s).", playlistsAdded)) }
+            // Scripts never travel in a backup: sources and extensions restore as dormant metadata,
+            // off, never started. Enabling one re-fetches its script from its address; one without an
+            // address is named here so it can be added again.
+            var dormant = 0, incomplete = 0
+            for item in music.lxSources {
+                if LXSourceLibrary.shared.restoreDormant(id: item.id, info: item.info, origin: item.origin, added: item.added) {
+                    dormant += 1
+                    if item.origin == nil { incomplete += 1 }
+                }
+            }
+            for item in music.extensions {
+                if MusicExtensionLibrary.shared.restoreDormant(id: item.id, name: item.name, summary: item.summary, version: item.version, author: item.author, origin: item.origin, added: item.added) {
+                    dormant += 1
+                    if item.origin == nil { incomplete += 1 }
+                }
+            }
+            if dormant > 0 { musicLines.append(L10n.text("Restored %lld music source(s)/extension(s), off: their scripts are not in the backup and download again when you turn one on in Music Settings.", dormant)) }
+            if incomplete > 0 { musicLines.append(L10n.text("%lld music source(s)/extension(s) have no address to fetch from; add them again in Music Settings.", incomplete)) }
+        }
+        let subscriptionLine = added == 0 ? L10n.text("Nothing new: every subscription in the file is already here.")
             : L10n.text("Restored %lld subscription(s).", added)
+        return ([subscriptionLine] + musicLines).joined(separator: "\n")
     }
     /// Favorites, Continue Watching, subscriptions and the viewer's pins, hides and order follow them to their other
     /// devices. Continue Watching changes every few seconds while a video plays, so it waits longer between writes.

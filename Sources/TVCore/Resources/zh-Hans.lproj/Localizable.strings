@@ -804,6 +804,10 @@
 "Continue Playing" = "继续播放";
 "Stopped at %@" = "停在 %@";
 "%lld songs" = "%lld 首";
+"%lld songs fetched" = "已获取 %lld 首";
+"%lld songs saved" = "已存 %lld 首";
+"Source reports %lld" = "来源报告 %lld 首";
+"Partial fetch" = "部分获取";
 "Liked Songs" = "我喜欢的歌曲";
 "No Liked Songs" = "还没有喜欢的歌曲";
 "Like a song from its menu, and it waits here, ready to play as one list." = "在歌曲菜单中选择“喜欢”，歌曲就会留在这里，随时可以当一张歌单播放。";
@@ -2553,6 +2557,15 @@
 "Sign-ins (%@) in the file replace the saved ones." = "文件中的登录信息（%@）将覆盖本机已保存的。";
 "Nothing new: every subscription in the file is already here." = "没有新内容：文件里的订阅都已存在。";
 "Restored %lld subscription(s)." = "已恢复 %lld 个订阅。";
+"Restored %lld music source(s)/extension(s), off: their scripts are not in the backup and download again when you turn one on in Music Settings." = "已恢复 %lld 个音源/音乐扩展，均为停用：脚本不随备份迁移，在音乐设置中启用时会从其来源重新下载。";
+"%lld music source(s)/extension(s) have no address to fetch from; add them again in Music Settings." = "%lld 个音源/音乐扩展没有来源地址，请在音乐设置中重新添加。";
+"%lld without an address to re-add" = "%lld 个无来源地址需重新添加";
+"%lld liked music item(s)" = "%lld 个喜欢的音乐内容";
+"%lld playlist(s)" = "%lld 个歌单";
+"%lld music source(s)/extension(s), restored off" = "%lld 个音源/音乐扩展（恢复后默认停用）";
+"Music in the file: %@. It merges; nothing is removed." = "备份中的音乐内容：%@。合并恢复，不删除现有内容。";
+"Restored %lld liked music item(s)." = "已恢复 %lld 个喜欢的音乐内容。";
+"Restored %lld playlist(s)." = "已恢复 %lld 个歌单。";
 "Restore" = "恢复";
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "用同一 Wi-Fi 下的手机或电脑扫码，在页面上点下载备份。文件含登录信息，请妥善保管。";
 "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "用同一 Wi-Fi 下的手机或电脑扫码，在页面上选择备份文件。";
@@ -2575,3 +2588,36 @@
 /* 网易云分享歌单 */
 "Reading the link" = "正在读取链接";
 "This link is no longer valid" = "链接失效";
+
+"%lld music item(s) skipped" = "跳过 %lld 个音乐条目";
+"%lld music item(s) without safe catalog references were skipped. Add them again on this device." = "跳过了 %lld 个没有可备份曲库标识的音乐条目，请在此设备上重新添加。";
+
+/* UC playback and shared wait */
+"UC says this video requires membership. Try another line." = "UC 提示此视频需要会员权限，请尝试其他线路。";
+"UC says this video is not available to this account. Try another line." = "UC 提示当前账号无权播放此视频，请尝试其他线路。";
+"UC did not return playable media for this file. Try another line." = "UC 没有返回可播放的媒体，请尝试其他线路。";
+"UC returned a different file than the one selected. Try another line." = "UC 返回的文件与所选视频不符，请尝试其他线路。";
+"Open this UC share's episode list and select the exact video, or try another line." = "请从 UC 分享的剧集列表选择要播放的视频，或尝试其他线路。";
+"Still loading this line…" = "这条线路仍在加载…";
+"Couldn't load video from %@ (%@). Try another line." = "无法加载来自 %@ 的视频（%@），请尝试其他线路。";
+
+"Sign in to Baidu Netdisk in Cloud Drive Accounts on this device, then reopen this page to load the episodes." = "请先在这台设备的「网盘账号」中登录百度网盘，再重新打开本页加载分集。";
+"No video files were found in the folders scanned in this Baidu share." = "在这个百度分享已扫描的目录里没有找到视频文件。";
+"Couldn't read the episode list from this Baidu share. Reopen this page to try again." = "暂时无法读取这个百度分享的分集列表。请重新打开本页试试。";
+"Drama title" = "剧名";
+"Other videos" = "其他视频";
+"Loading cloud drive episodes…" = "正在加载网盘分集…";
+
+"Scan the code on the same Wi-Fi to paste an address or send a .py file." = "用同一 Wi-Fi 下的手机扫码，可粘贴地址或发送 .py 文件。";
+"A file with this name already exists. Rename it on your phone and try again." = "此文件名已存在。请在手机上改名后重试。";
+
+"Upload did not finish." = "上传未完成。";
+"Choose a valid .py filename." = "请使用有效的 .py 文件名。";
+"File is empty or exceeds 50 MB." = "文件为空或超过 50 MB。";
+"This is not a compatible UTF-8 Python spider." = "这不是兼容的 UTF-8 Python 片源。";
+"Could not save this file." = "无法保存此文件。";
+"Invalid filename" = "无效文件名";
+"Waiting for file…" = "等待文件…";
+"Ready to add" = "可以添加";
+"Add valid files" = "添加有效文件";
+"QR code expired. Reopen this screen to scan again." = "二维码已过期。请重新打开此页面再扫码。";

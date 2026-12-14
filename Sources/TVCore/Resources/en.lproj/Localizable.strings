@@ -805,6 +805,10 @@
 "Continue Playing" = "Continue Playing";
 "Stopped at %@" = "Stopped at %@";
 "%lld songs" = "%lld songs";
+"%lld songs fetched" = "%lld songs fetched";
+"%lld songs saved" = "%lld songs saved";
+"Source reports %lld" = "Source reports %lld";
+"Partial fetch" = "Partial fetch";
 "Liked Songs" = "Liked Songs";
 "No Liked Songs" = "No Liked Songs";
 "Like a song from its menu, and it waits here, ready to play as one list." = "Like a song from its menu, and it waits here, ready to play as one list.";
@@ -2536,6 +2540,15 @@
 "Sign-ins (%@) in the file replace the saved ones." = "Sign-ins (%@) in the file replace the saved ones.";
 "Nothing new: every subscription in the file is already here." = "Nothing new: every subscription in the file is already here.";
 "Restored %lld subscription(s)." = "Restored %lld subscription(s).";
+"Restored %lld music source(s)/extension(s), off: their scripts are not in the backup and download again when you turn one on in Music Settings." = "Restored %lld music source(s)/extension(s), off: their scripts are not in the backup and download again when you turn one on in Music Settings.";
+"%lld music source(s)/extension(s) have no address to fetch from; add them again in Music Settings." = "%lld music source(s)/extension(s) have no address to fetch from; add them again in Music Settings.";
+"%lld without an address to re-add" = "%lld without an address to re-add";
+"%lld liked music item(s)" = "%lld liked music item(s)";
+"%lld playlist(s)" = "%lld playlist(s)";
+"%lld music source(s)/extension(s), restored off" = "%lld music source(s)/extension(s), restored off";
+"Music in the file: %@. It merges; nothing is removed." = "Music in the file: %@. It merges; nothing is removed.";
+"Restored %lld liked music item(s)." = "Restored %lld liked music item(s).";
+"Restored %lld playlist(s)." = "Restored %lld playlist(s).";
 "Restore" = "Restore";
 "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe." = "Scan the code with a phone or computer on the same Wi-Fi, then tap Download Backup on the page. The file holds sign-in information: keep it safe.";
 "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page." = "Scan the code with a phone or computer on the same Wi-Fi, then pick the backup file on the page.";
@@ -2558,3 +2571,36 @@
 /* 网易云分享歌单 */
 "Reading the link" = "Reading the link";
 "This link is no longer valid" = "This link is no longer valid";
+
+"%lld music item(s) skipped" = "%lld music item(s) skipped";
+"%lld music item(s) without safe catalog references were skipped. Add them again on this device." = "%lld music item(s) without safe catalog references were skipped. Add them again on this device.";
+
+/* UC playback and shared wait */
+"UC says this video requires membership. Try another line." = "UC says this video requires membership. Try another line.";
+"UC says this video is not available to this account. Try another line." = "UC says this video is not available to this account. Try another line.";
+"UC did not return playable media for this file. Try another line." = "UC did not return playable media for this file. Try another line.";
+"UC returned a different file than the one selected. Try another line." = "UC returned a different file than the one selected. Try another line.";
+"Open this UC share's episode list and select the exact video, or try another line." = "Open this UC share's episode list and select the exact video, or try another line.";
+"Still loading this line…" = "Still loading this line…";
+"Couldn't load video from %@ (%@). Try another line." = "Couldn't load video from %@ (%@). Try another line.";
+
+"Sign in to Baidu Netdisk in Cloud Drive Accounts on this device, then reopen this page to load the episodes." = "Sign in to Baidu Netdisk in Cloud Drive Accounts on this device, then reopen this page to load the episodes.";
+"No video files were found in the folders scanned in this Baidu share." = "No video files were found in the folders scanned in this Baidu share.";
+"Couldn't read the episode list from this Baidu share. Reopen this page to try again." = "Couldn't read the episode list from this Baidu share. Reopen this page to try again.";
+"Drama title" = "Drama title";
+"Other videos" = "Other videos";
+"Loading cloud drive episodes…" = "Loading cloud drive episodes…";
+
+"Scan the code on the same Wi-Fi to paste an address or send a .py file." = "Scan the code on the same Wi-Fi to paste an address or send a .py file.";
+"A file with this name already exists. Rename it on your phone and try again." = "A file with this name already exists. Rename it on your phone and try again.";
+
+"Upload did not finish." = "Upload did not finish.";
+"Choose a valid .py filename." = "Choose a valid .py filename.";
+"File is empty or exceeds 50 MB." = "File is empty or exceeds 50 MB.";
+"This is not a compatible UTF-8 Python spider." = "This is not a compatible UTF-8 Python spider.";
+"Could not save this file." = "Could not save this file.";
+"Invalid filename" = "Invalid filename";
+"Waiting for file…" = "Waiting for file…";
+"Ready to add" = "Ready to add";
+"Add valid files" = "Add valid files";
+"QR code expired. Reopen this screen to scan again." = "QR code expired. Reopen this screen to scan again.";

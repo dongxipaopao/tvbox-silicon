@@ -192,6 +192,17 @@ enum QALaunch {
                 store.music.presetQueue(MusicQueue(tracks: [foreign], start: 0, source: "QA"))
             }
         }
+        if UserDefaults.standard.bool(forKey: "qaIsolatedData"),
+           UserDefaults.standard.string(forKey: "qaMusicLiked") == "artists" {
+            let poster = UserDefaults.standard.string(forKey: "qaSubscription")
+                .flatMap(URL.init(string:))?.deletingLastPathComponent().appendingPathComponent("poster.png")
+            for i in (1...7).reversed() {
+                let name = "QA 歌手 \(i)"
+                if !store.favorites.contains(artist: name) {
+                    store.favorites.toggle(artist: FavoriteArtist(name: name, artwork: i == 7 ? nil : poster))
+                }
+            }
+        }
         if let section { store.section = section }
         if let page, page.hasPrefix("search:") {
             // Let the tab settle first: switching sections suspends a search that is already running.

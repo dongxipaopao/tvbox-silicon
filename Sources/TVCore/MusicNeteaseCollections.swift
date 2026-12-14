@@ -20,21 +20,37 @@ extension NeteaseMusicCatalog: MusicCollectionSource {
         }
     }
 
-    /// The playlist endpoint lists the complete public order as IDs, but expands only some songs.
-    /// Hydrate the remaining metadata in bounded serial batches, never a preview-sized prefix.
-    func fullPlaylist(id: String) async throws -> (collection: MusicCollection, tracks: [MusicTrack]) {
+    /// Follow the returned IDs in order and hydrate their metadata. The response cannot prove that
+    /// the owner's whole playlist is visible to this client.
+    public func fullPlaylist(id: String) async throws -> (collection: MusicCollection, tracks: [MusicTrack]) {
         let json = try await neteaseJSON(MusicHTTP.url("https://music.163.com/api/v6/playlist/detail", [("id", id), ("n", "1")]))
-        guard let payload = json["playlist"], let collection = Self.playlist(payload) else {
+        guard let payload = json["playlist"], let parsed = Self.playlist(payload) else {
             throw MusicProviderError.invalidResponse("NetEase playlist missing")
         }
+        var collection = parsed
         let initial = (payload["tracks"]?.array ?? []).compactMap(Self.track)
-        let explicitIDs = payload["trackIds"]?.array?.compactMap { $0["id"]?.string }
-        let rawIDs = explicitIDs ?? initial.compactMap { $0.ids[.netease] }
-        if let reported = payload["trackCount"]?.int, rawIDs.count != reported {
-            throw MusicProviderError.invalidResponse("NetEase playlist ID list incomplete")
-        }
+        let reported = (payload["trackCount"]?.int).flatMap { $0 >= 0 ? $0 : nil }
         var seen = Set<String>()
-        let order = rawIDs.filter { !$0.isEmpty && seen.insert($0).inserted }
+        let order: [String]
+        let shortenedByInvalidIDs: Bool
+        if let entries = payload["trackIds"]?.array {
+            order = entries.compactMap { $0["id"]?.string }.filter { !$0.isEmpty && seen.insert($0).inserted }
+            shortenedByInvalidIDs = order.count != entries.count
+            // A conservative preview filter, not a completeness check. Passing it does not
+            // prove that all source IDs arrived.
+            if let reported, order.count < reported / 2 + reported % 2 {
+                throw MusicProviderError.invalidResponse("NetEase playlist ID list incomplete")
+            }
+            if order.isEmpty && (reported != 0 || !entries.isEmpty || !initial.isEmpty) {
+                throw MusicProviderError.invalidResponse("NetEase playlist ID list incomplete")
+            }
+        } else {
+            order = initial.compactMap { $0.ids[.netease] }.filter { !$0.isEmpty && seen.insert($0).inserted }
+            shortenedByInvalidIDs = false
+            guard let reported, order.count == reported, order.count == payload["tracks"]?.array?.count else {
+                throw MusicProviderError.invalidResponse("NetEase playlist ID list incomplete")
+            }
+        }
         var byID: [String: MusicTrack] = [:]
         for track in initial { if let id = track.ids[.netease] { byID[id] = track } }
         let missing = order.filter { byID[$0] == nil }
@@ -48,9 +64,14 @@ extension NeteaseMusicCatalog: MusicCollectionSource {
             }
         }
         let tracks = order.compactMap { byID[$0] }
-        guard tracks.count == order.count else {
-            throw MusicProviderError.invalidResponse("NetEase omitted some playlist tracks")
+        guard !tracks.isEmpty || order.isEmpty else {
+            throw MusicProviderError.invalidResponse("NetEase omitted all playlist tracks")
         }
+        collection.trackCount = tracks.count
+        collection.reportedTrackCount = reported
+        // Missing metadata is observable. Its cause is not. Keep the flag independent of the
+        // two counts so an absent total or coincidental match cannot hide missing metadata.
+        collection.partialTrackFetch = shortenedByInvalidIDs || tracks.count != order.count || reported.map { $0 != order.count } == true
         return (collection, tracks)
     }
 

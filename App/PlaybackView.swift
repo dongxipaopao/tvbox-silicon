@@ -337,6 +337,8 @@ import IOKit.pwr_mgt
     /// The episode plays from a download on this device, which no server or connection holds up.
     private var savedDownload = false
     private var automatic: URL?
+    /// The original cloud stream feeding a remuxed UC file.
+    private var ucBackingStream: URL?
     /// The drive plays its transcoded copy, which has none of the file's subtitles (#1343).
     var playsDriveCopy: Bool { automatic.map(CloudStreams.isDriveCopy) ?? false }
     /// When the stream last became ready.
@@ -668,6 +670,7 @@ import IOKit.pwr_mgt
             }
             guard self.generation == active, !Task.isCancelled, !prepared.matroska else { return Self.stopAdapter(prepared) }
             self.configure(channel, url: prepared.url, generation: active)
+            self.ucBackingStream = prepared.ucBackingStream
             self.automatic = prepared.url
         }
         return true
@@ -1059,6 +1062,7 @@ import IOKit.pwr_mgt
             if position > 0 { pendingResume = position }
             // A renewed source can add or replace native markers for this same episode.
             sourceSkips = reopened.skips; skipOffer = nil
+            ucBackingStream = prepared.ucBackingStream
             playing = reopened; automatic = prepared.url
             configure(reopened, url: prepared.url, generation: active)
             return true
@@ -1155,6 +1159,7 @@ import IOKit.pwr_mgt
                 Diagnostics.shared.record(.warning, "player", "mkv original; no transcoded line")
                 self.error = L10n.text("This video is an MKV file, which Apple devices can't play."); self.loading = false; return
             }
+            self.ucBackingStream = prepared.ucBackingStream
             let address = prepared.url
             // HLS whose MPEG-TS segments carry HEVC: AVPlayer plays the sound and drops the picture, and finding that out by
             // listening took six seconds and then a restart. A stream not yet looked at is looked at before it plays (its
@@ -1448,14 +1453,41 @@ import IOKit.pwr_mgt
         }
     }
 
+    /// A conclusive UC response is not a buffering problem. Stop this item without closing the line picker.
+    private func stopRejectedUCLine(_ url: URL) -> Bool {
+        guard let issue = CloudStreams.ucPlaybackIssue(for: ucBackingStream ?? url) else { return false }
+        finishUCLine(url, failure: issue, message: issue.localizedDescription)
+        return true
+    }
+
+    private func finishUCLine(_ url: URL, failure: Error?, message: String) {
+        lineWatch?.cancel(); lineWatch = nil
+        detachItem(); observation = nil; timeObservation = nil
+        discardUpcoming()
+        player.pause(); player.removeAllItems(); item = nil
+        CloudStreams.stop(ucBackingStream ?? url)
+        Remux.stop(url)
+        loading = false; buffering = false
+        if tryNextLine(after: failure) { return }
+        errorSymbol = "play.slash.fill"
+        error = message
+    }
+
     /// A picture never came: say so in the log and in the error, and give the channel's next line a chance first.
     private func noPicture(channel: Channel, url: URL, item: AVPlayerItem, generation active: UUID, why: String) {
         guard generation == active, !showsPicture, error == nil else { return }
+        if stopRejectedUCLine(url) { return }
         Diagnostics.shared.record(.error, "player", "\(why) host=\(transfer.host ?? "-") \(failureContext(channel, url: url, item: item))")
+        let message = L10n.text("This video played no picture. Try another line or source.")
+        if CloudStreams.checksUCPlayback(ucBackingStream ?? url) {
+            // It may have returned valid media; lack of a frame proves nothing about membership.
+            finishUCLine(url, failure: nil, message: message)
+            return
+        }
         if tryNextLine(after: nil) { return }
         loading = false
         errorSymbol = "play.slash.fill"
-        error = L10n.text("This video played no picture. Try another line or source.")
+        error = message
     }
 
     /// The wait is over: the picture (or a sound-only player) takes the screen.
@@ -1561,6 +1593,7 @@ import IOKit.pwr_mgt
                     self.checkSegmentedPicture(item, channel: channel, url: url, generation: activeGeneration)
                 }
                 if status == .failed {
+                    if self.stopRejectedUCLine(url) { return }
                     if self.retryRange(after: failure, channel: channel, url: url, generation: activeGeneration) { return }
                     if self.retryHDR(after: failure, channel: channel, url: url, generation: activeGeneration) { return }
                     if self.retryConvertingAudio(after: failure, channel: channel, url: url, generation: activeGeneration) { return }
@@ -1591,6 +1624,7 @@ import IOKit.pwr_mgt
             let message = failure?.localizedDescription
             Task { @MainActor [weak self] in
                 guard let self, self.generation == activeGeneration else { return }
+                if self.stopRejectedUCLine(url) { return }
                 if self.recoverLoopback(Self.urlErrorCode(failure), channel: channel, url: url, generation: activeGeneration) { return }
                 let interrupted: @MainActor () -> Void = { [weak self] in
                     guard let self else { return }
@@ -1669,6 +1703,7 @@ import IOKit.pwr_mgt
         let origin = channel.url.host()
         // Once the queue has moved on, `queueMoved` is about to take over the next episode.
         guard let item, player.currentItem === item else { return true }
+        if stopRejectedUCLine(url) { return false }
         restorePositionIfNeeded(item)
         if pendingResume == nil, !restoringPosition { markClock() }
         updateSkipping(item)
@@ -1810,6 +1845,7 @@ import IOKit.pwr_mgt
         upcomingEpisode = nil; onAdvance = nil; playsOn = { false }; clearBoost()
         if let url = playing?.url { CENCStreams.stop(url) }
         if let automatic { CloudStreams.stop(automatic); Remux.stop(automatic) }
+        if let ucBackingStream { CloudStreams.stop(ucBackingStream) }; ucBackingStream = nil
         #if os(tvOS)
         HDRDisplay.reset()
         #endif
@@ -1975,6 +2011,7 @@ extension PlaybackSession {
         var url: URL
         /// A cloud drive's original in a container AVPlayer can't open (MKV, AVI, ...) that couldn't be repackaged.
         var matroska = false
+        var ucBackingStream: URL? = nil
         /// Every byte passes through the plugin runtime.
         var pluginProxy = false
         #if os(macOS) || os(tvOS)
@@ -2035,13 +2072,24 @@ extension PlaybackSession {
             Diagnostics.shared.record(.warning, "player", "plugin proxy stream \(EmbeddedJarHost.proxyRoute(address))")
             prepared.pluginProxy = true
         }
+        try await CloudStreams.checkUCPlayback(address)
+        try Task.checkCancellation()
         // MKV, AVI, FLV, WMV and RMVB from a drive play repackaged as HLS; AVPlayer opens none of them.
         if address.scheme == CloudStreams.scheme, await CloudStreams.needsRemux(address) {
             try Task.checkCancellation()
             note(L10n.text("Repackaging the video for this device"))
-            if let source = await CloudStreams.remuxSource(for: address), let url = try await Self.remux(source, channel: channel) {
-                prepared.url = url
-                return prepared
+            if let source = await CloudStreams.remuxSource(for: address) {
+                let result = try await Self.remux(source, channel: channel)
+                if let issue = CloudStreams.ucPlaybackIssue(for: address) {
+                    if let result { Remux.stop(result) }
+                    CloudStreams.stop(address)
+                    throw issue
+                }
+                if let result {
+                    if CloudStreams.checksUCPlayback(address) { prepared.ucBackingStream = address }
+                    prepared.url = result
+                    return prepared
+                }
             }
             try Task.checkCancellation()
             prepared.matroska = true
@@ -2157,6 +2205,7 @@ extension PlaybackSession {
 
     /// The local HLS adapter, or repackager, of a stream that won't play after all.
     fileprivate static func stopAdapter(_ prepared: Prepared) {
+        if let upstream = prepared.ucBackingStream { CloudStreams.stop(upstream) }
         Remux.stop(prepared.url)
         #if os(macOS) || os(tvOS)
         if let adapter = prepared.adapter { Task { await adapter.stop() } }
@@ -2286,6 +2335,8 @@ extension PlaybackSession {
         // A queued next episode is a point video, never live.
         begin(channel, live: false)
         loading = upcoming.item.status != .readyToPlay
+        if let ucBackingStream { CloudStreams.stop(ucBackingStream) }
+        ucBackingStream = upcoming.prepared.ucBackingStream
         playing = channel; automatic = upcoming.prepared.url
         externalSubtitles.begin(channel, playing: upcoming.prepared.url)
         loadPartExtras(channel, generation: activeGeneration)
@@ -2321,9 +2372,9 @@ extension PlaybackSession {
         if let status = transfer.httpStatus {
             progress.reason = L10n.text("%@ returned an error (%@). The link may have expired: go back and play the episode again, or choose another line.", server, "HTTP \(status)")
         } else if let failure = transfer.failure {
-            progress.reason = L10n.text("Couldn't load video from %@ (%@). Check the connection, or choose another line.", server, failure)
+            progress.reason = L10n.text("Couldn't load video from %@ (%@). Try another line.", server, failure)
         } else if transfer.received == 0 {
-            progress.reason = L10n.text("%@ hasn't delivered the first part of the video yet. The server may be slow or down; try another line.", server)
+            progress.reason = L10n.text("Still loading this line…")
         } else if let bytes = transfer.bytesPerSecond, let required = transfer.required, bytes < required {
             progress.reason = L10n.text("%@ sends %@, but this video needs about %@. Try another line, or wait without skipping.", server, Self.rate(bytes), Self.rate(required))
         } else {
@@ -2448,12 +2499,7 @@ extension PlaybackSession {
             return PlaybackWait(message: L10n.text("This line isn't answering right now."), suggestsLines: linesHint)
         }
         if elapsed >= LoadingCard.patience {
-            if transfer.received == 0 {
-                return PlaybackWait(message: L10n.text("The server hasn't answered yet. Still trying…"), suggestsLines: linesHint)
-            }
-            if let bytes = transfer.bytesPerSecond, let required = transfer.required, bytes < required {
-                return PlaybackWait(message: L10n.text("The connection is a little slow. Still loading…"), suggestsLines: linesHint)
-            }
+            return PlaybackWait(message: L10n.text("Still loading this line…"), suggestsLines: linesHint)
         }
         return PlaybackWait(message: loading ? Self.preparing(resume) : L10n.text("Buffering…"))
     }

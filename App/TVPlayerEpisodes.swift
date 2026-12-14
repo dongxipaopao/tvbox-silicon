@@ -9,11 +9,12 @@ struct TVPlayerEpisodesPanel: View {
     let channel: Channel
     @Environment(Store.self) private var store
     @State private var selectedFlag: String?
+    @State private var selectedDramaID: String?
     @FocusState private var focus: Focus?
     /// The show's TMDB match, as the details page kept it: the episodes' stills.
     @State private var tmdb = TMDBLookup()
 
-    private enum Focus: Hashable { case line(String), episode(Episode.ID) }
+    private enum Focus: Hashable { case line(String), drama(String), episode(Episode.ID) }
 
     /// The episode playing now: the next one may have started by itself while the panel was open.
     private var playing: Channel {
@@ -41,7 +42,10 @@ struct TVPlayerEpisodesPanel: View {
         let flags = episodes.map(\.flag).filter { seen.insert($0).inserted }
         let current = playing.historyContext?.episode(in: episodes)
         let flag = selectedFlag.flatMap { flags.contains($0) ? $0 : nil } ?? current?.flag ?? flags.first ?? ""
-        let items = episodes.filter { $0.flag == flag }
+        let line = episodes.filter { $0.flag == flag }
+        let dramas = catalog.client.site.isTelegram ? EpisodeDramaGroup.groups(in: line) : []
+        let drama = dramas.first { $0.id == selectedDramaID } ?? dramas.first { $0.title == current?.dramaTitle } ?? dramas.first
+        let items = drama?.episodes ?? line
         let titles = Dictionary(items.map { ($0.id, catalog.labels[$0.id] ?? EpisodeRow.title($0.name)) }, uniquingKeysWith: { first, _ in first })
         // Pictures, as on the details page: TMDB's stills, else the show's backdrops (or the cover) with the number.
         let stills = tmdb.episodes(items)
@@ -92,6 +96,31 @@ struct TVPlayerEpisodesPanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .focusSection()
             }
+            if !dramas.isEmpty {
+                HStack(spacing: 28) {
+                    Text(L10n.text("Drama title")).font(.subheadline).foregroundStyle(.secondary).fixedSize()
+                    ScrollViewReader { proxy in
+                        ScrollView(.horizontal) {
+                            LazyHStack(spacing: 14) {
+                                ForEach(dramas) { group in
+                                    Button { selectedDramaID = group.id } label: { Text(group.label).lineLimit(1) }
+                                        .buttonStyle(TVEpisodePlateStyle(selected: group.id == drama?.id, capsule: true))
+                                        .focused($focus, equals: .drama(group.id))
+                                        .id(group.id)
+                                        .accessibilityAddTraits(group.id == drama?.id ? .isSelected : [])
+                                }
+                            }
+                            .padding(.trailing, 48).padding(.vertical, 8)
+                        }
+                        .scrollClipDisabled()
+                        .onAppear { if let drama { proxy.scrollTo(drama.id, anchor: .center) } }
+                    }
+                }
+                .padding(.leading, 40)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .focusSection()
+                .accessibilityIdentifier("player.episodes.dramaPicker")
+            }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
                     LazyHStack(alignment: .top, spacing: 30) {
@@ -119,7 +148,7 @@ struct TVPlayerEpisodesPanel: View {
                 .scrollClipDisabled()
                 .focusSection()
                 .onAppear { if let id = current?.id, items.contains(where: { $0.id == id }) { proxy.scrollTo(id, anchor: .center) } }
-                .onChange(of: flag) { _, _ in
+                .onChange(of: items.map(\.id)) { _, _ in
                     if let first = items.first(where: { $0.id == current?.id }) ?? items.first { proxy.scrollTo(first.id, anchor: .leading) }
                 }
             }

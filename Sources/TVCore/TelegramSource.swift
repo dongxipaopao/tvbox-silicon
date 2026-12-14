@@ -114,13 +114,15 @@ public enum TelegramSource {
     }
 
     /// Answers a spider request (`play`, `ids`, `wd`, or the home page) in TVBox's JSON.
-    static func request(_ site: Site, params: [String: String], http: HTTPClient) async throws -> [String: JSONValue] {
+    static func request(_ site: Site, params: [String: String], http: HTTPClient,
+                        onPost: (@Sendable ([String: JSONValue]) async -> Void)? = nil) async throws -> [String: JSONValue] {
         guard let channel = channel(of: site) else { throw TVError.invalidURL }
         let mirror = host(of: site)
         if let address = params["play"] { return try await play(address, host: mirror, http: http) }
         if let ids = params["ids"], let id = Int(ids) {
             let fields = try details(try await post(channel: channel, id: id, host: mirror, http: http), channel: channel, host: mirror)
-            return ["list": .array([.object(await expandYun139Shares(expandQuarkShares(fields)))])]
+            let complete = try await detailStages(fields, onPost: onPost)
+            return ["list": .array([.object(complete)])]
         }
         let page = max(1, Int(params["pg"] ?? "") ?? 1)
         let query = params["wd"]?.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -240,6 +242,33 @@ public enum TelegramSource {
 
     /// A 139 cloud drive share in a post's episodes becomes one episode per streamed video in the share, the way
     /// a Quark share does, so each episode plays on its own.
+    /// Publish the parsed Telegram post before any share request. The preview contains no selectable episodes:
+    /// a raw share must not briefly appear as if it were a resolved episode or trigger startup.
+    static func detailStages(_ fields: [String: JSONValue], onPost: (@Sendable ([String: JSONValue]) async -> Void)?,
+                             expand: @Sendable ([String: JSONValue]) async throws -> [String: JSONValue] = { fields in
+        let known = await expandYun139Shares(expandQuarkShares(fields))
+        return try await expandBaiduShares(known)
+    }) async throws -> [String: JSONValue] {
+        if let onPost, hasExpandableShare(fields) {
+            var preview = fields
+            preview.removeValue(forKey: "vod_play_url")
+            await onPost(preview)
+        }
+        try Task.checkCancellation()
+        return try await expand(fields)
+    }
+
+    static func hasExpandableShare(_ fields: [String: JSONValue]) -> Bool {
+        guard let list = fields["vod_play_url"]?.string else { return false }
+        return list.split(separator: "#").contains { row in
+            guard let address = row.split(separator: "$", maxSplits: 1).last.map(String.init) else { return false }
+            if let url = URL(string: address), let share = BaiduShareLink(url: url) { return share.fileID == nil }
+            if let share = QuarkShare.address(address) { return share.fid == nil }
+            if let share = Yun139Share.address(address) { return share.coID == nil }
+            return false
+        }
+    }
+
     static func expandYun139Shares(_ fields: [String: JSONValue]) async -> [String: JSONValue] {
         guard let list = fields["vod_play_url"]?.string, list.contains(Yun139Share.host) else { return fields }
         var result: [String] = []
@@ -260,24 +289,75 @@ public enum TelegramSource {
         return out
     }
 
+    /// Keep the original line when listing fails, and report why in the episode picker independently of playback.
+    static func expandBaiduShares(_ fields: [String: JSONValue],
+                                  listVideos: @Sendable (BaiduShareLink) async throws -> [BaiduFiles.SharedVideo] = { try await BaiduFiles.shared.videos(in: $0) }) async throws -> [String: JSONValue] {
+        guard let list = fields["vod_play_url"]?.string else { return fields }
+        var out = fields
+        var result: [String] = []
+        var expanded = false
+        var issues = Set<BaiduShareListingIssue>()
+        for entry in list.split(separator: "#") {
+            try Task.checkCancellation()
+            let pieces = entry.split(separator: "$", maxSplits: 1, omittingEmptySubsequences: false)
+            guard pieces.count == 2, let url = URL(string: String(pieces[1])),
+                  let share = BaiduShareLink(url: url), share.fileID == nil,
+                  var address = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+                result.append(String(entry)); continue
+            }
+            let originalQuery = address.queryItems ?? []
+            let items: [BaiduFiles.SharedVideo]
+            do { items = try await listVideos(share) }
+            catch is CancellationError { throw CancellationError() }
+            catch CloudFilesError.signInRequired(_) {
+                issues.insert(.signInRequired); result.append(String(entry)); continue
+            }
+            catch {
+                issues.insert(.unavailable); result.append(String(entry)); continue
+            }
+            let listed = items.compactMap { video -> String? in
+                guard !video.path.isEmpty, let number = Int64(video.fsID), number > 0, String(number) == video.fsID else { return nil }
+                address.queryItems = originalQuery + [URLQueryItem(name: "xiplayer_file", value: video.fsID)]
+                guard let target = address.url else { return nil }
+                let folders = video.path.split(separator: "/").dropLast().map(String.init)
+                ShareDrama.add(ShareDrama.title(filename: video.name, folders: folders), for: target.absoluteString, to: &out)
+                let name = items.count == 1 && !pieces[0].isEmpty ? String(pieces[0]) : lineName((video.name as NSString).deletingPathExtension)
+                return name + "$" + target.absoluteString
+            }
+            if listed.isEmpty {
+                issues.insert(items.isEmpty ? .noVideos : .unavailable)
+                result.append(String(entry))
+            }
+            else { expanded = true; result += listed }
+        }
+        if expanded { out["vod_play_url"] = .string(result.joined(separator: "#")) }
+        if !issues.isEmpty {
+            out["xiplayer_baidu_listing_issues"] = .array(BaiduShareListingIssue.allCases.filter { issues.contains($0) }.map { .string($0.rawValue) })
+        }
+        return out
+    }
+
     /// A Quark share link in a post's episodes becomes one episode per video in the share, so each plays on its own.
-    static func expandQuarkShares(_ fields: [String: JSONValue]) async -> [String: JSONValue] {
+    static func expandQuarkShares(_ fields: [String: JSONValue],
+                                  listVideos: @Sendable (QuarkShare.Address) async throws -> [QuarkShare.ShareFile] = { try await QuarkShare.videos(of: $0) }) async -> [String: JSONValue] {
         guard let list = fields["vod_play_url"]?.string, (list.contains("pan.quark.cn") || list.contains("uc.cn")) else { return fields }
+        var out = fields
         var result: [String] = []
         var expanded = false
         for entry in list.split(separator: "#", omittingEmptySubsequences: true) {
             let pieces = entry.components(separatedBy: "$")
             guard pieces.count == 2, let share = QuarkShare.address(pieces[1]), share.fid == nil,
-                  let videos = try? await QuarkShare.videos(of: share), !videos.isEmpty else { result.append(String(entry)); continue }
+                  let videos = try? await listVideos(share), !videos.isEmpty else { result.append(String(entry)); continue }
             expanded = true
             for video in videos {
                 // A share with a single video keeps the post's own line name ("夸克"), not the file name (T556).
                 let name = videos.count == 1 && !pieces[0].isEmpty ? pieces[0] : lineName((video.name as NSString).deletingPathExtension)
-                result.append(name + "$" + QuarkShare.fileAddress(share, fid: video.fid))
+                let address = QuarkShare.fileAddress(share, fid: video.fid)
+                ShareDrama.add(ShareDrama.title(filename: video.name, folders: video.shareFolders), for: address, to: &out)
+                result.append(name + "$" + address)
             }
         }
         guard expanded else { return fields }
-        var out = fields
         out["vod_play_url"] = .string(result.joined(separator: "#"))
         let note = L10n.text("A Quark share plays straight from the share. Only when that fails is the video saved into the “%@” folder of your Quark drive, and deleted again after 24 hours.", QuarkShare.transferFolderName)
         out["vod_content"] = .string(note + "\n\n" + (fields["vod_content"]?.string ?? ""))
