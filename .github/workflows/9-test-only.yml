@@ -1,97 +1,13 @@
-name: XiPlayer R51 source list - validation only
+name: XiPlayer R51 patch - tvOS validation only (macOS 26)
 'on':
   workflow_dispatch: {}
 permissions:
   actions: read
   contents: read
 jobs:
-  compile-ios:
-    runs-on: xcode-27
-    timeout-minutes: 200
-    steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        persist-credentials: false
-        fetch-depth: 0
-    - name: Apply and verify exact synthetic-only source changes
-      run: |-
-        set -euo pipefail
-        BASE=054837054a30dc40a5fd11f99f764f175ff697bb
-        PATCH="$RUNNER_TEMP/r51-source-list-validation.diff"
-        ORIGINAL_TREE=c4d90ea8889034b2b586b1914dffb20d870769ce
-        EXPECTED_TREE=67e2bd54b4d03e741ea6e4efa813197fa2eec72b
-        [[ "$(git diff --name-only "$BASE" HEAD)" == $'.github/workflows/9-test-only.yml\nr51-source-list-validation.diff' ]]
-        cp r51-source-list-validation.diff "$PATCH"
-        printf '%s  %s\n' 'e9049a649e9397246d5db4fabe536909774e5fcb0baae13a911a1ce0a551cf98' "$PATCH" | shasum -a 256 -c -
-        git checkout --detach "$BASE"
-        [[ "$(git rev-parse HEAD^{tree})" == "$ORIGINAL_TREE" ]]
-        git apply --check "$PATCH"
-        git apply --index "$PATCH"
-        [[ "$(git write-tree)" == "$EXPECTED_TREE" ]]
-        echo "Verified R51 baseline and patched source tree: $EXPECTED_TREE"
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        name: runtime
-        run-id: '45819094996'
-        github-token: ${{ secrets.GITHUB_TOKEN }}
-    - run: mkdir -p build && tar -C build -xf runtime.tar
-    - name: Select newest Xcode (27 beta on the xcode-27 image)
-      run: |
-        ls -d /Applications/Xcode_*.app || true
-        best=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-        echo "Using $best"
-        sudo xcode-select -s "$best/Contents/Developer"
-        xcodebuild -version
-        swift --version
-    - name: Tools
-      run: brew install xcodegen meson ninja 2>&1 | tail -2 || true
-    - name: Restore FFmpeg cache
-      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
-      with:
-        path: |
-          ~/Library/Caches/tvbox-ffmpeg
-          ~/Library/Caches/tvbox-libass
-        key: ffmpeg-v1-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
-    - name: FFmpeg and libass
-      run: |
-        Scripts/build-apple-ffmpeg.sh
-        Scripts/build-apple-libass.sh
-    - name: Restore Python cache
-      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
-      with:
-        path: build/apple-python
-        key: python-v1-${{ hashFiles('Scripts/build-apple-python.sh', 'Scripts/build-apple-python-wheels.sh', 'Runtime/PythonHost/requirements.txt') }}
-    - name: Python runtime (iOS device)
-      run: |
-        set -o pipefail
-        brew install python@3.14 2>&1 | tail -3 || true
-        export HOST_PYTHON="$(brew --prefix python@3.14)/bin/python3.14"
-        Scripts/build-apple-python.sh ios 2>&1 | tee python.log | tail -80
-        ls build/ApplePython/iphoneos | head
-    - name: XiPlayer icons
-      run: |
-        rm -rf /tmp/xi && mkdir /tmp/xi && unzip -qo Design/XiPlayer-icons.zip -d /tmp/xi
-        cp /tmp/xi/ios/AppIcon.png Config/iOS/Assets.xcassets/AppIcon.appiconset/AppIcon.png
-        rm -rf "Config/tvOS/Assets.xcassets/App Icon & Top Shelf Image.brandassets"
-        cp -R "/tmp/xi/tvos/App Icon & Top Shelf Image.brandassets" Config/tvOS/Assets.xcassets/
-        git status --short | head
-    - name: Generate project
-      run: |
-        mkdir -p build/ScriptHost build/PythonHost
-        xcodegen generate
-    - name: Compile iOS scheme (App, no packaging)
-      run: |
-        set -o pipefail
-        xcodebuild -project TVBox.xcodeproj -scheme TVBox-iOS -configuration Release \
-          -destination 'generic/platform=iOS' -derivedDataPath build/DD \
-          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee xcodebuild-ios.log | tail -60
-    - name: Show compile errors
-      if: failure()
-      run: grep -E 'error:' xcodebuild-ios.log | sort -u | head -600 || true
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r51-source-list-validation'
   compile-tvos:
-    runs-on: xcode-27
-    timeout-minutes: 200
+    runs-on: macos-26
+    timeout-minutes: 70
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       with:
@@ -119,14 +35,13 @@ jobs:
         run-id: '48658859327'
         github-token: ${{ secrets.GITHUB_TOKEN }}
     - run: mkdir -p build && tar -C build -xf runtime.tar
-    - name: Select newest Xcode (27 beta on the xcode-27 image)
+    - name: Confirm Xcode 26.6 and tvOS SDK
       run: |
-        ls -d /Applications/Xcode_*.app || true
-        best=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-        echo "Using $best"
-        sudo xcode-select -s "$best/Contents/Developer"
+        set -euo pipefail
+        sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
         xcodebuild -version
         swift --version
+        xcrun --sdk appletvos --show-sdk-version
     - name: Tools
       run: brew install xcodegen meson ninja 2>&1 | tail -2 || true
     - name: Restore FFmpeg cache
@@ -174,96 +89,12 @@ jobs:
       run: grep -E 'error:' xcodebuild-tvos.log | sort -u | head -600 || true
     - name: Verify TopShelf extension was built
       run: |
-        find build/DD -name 'TVBox-TopShelf-tvOS.appex' | head -3 | tee appex.txt
-        test -s appex.txt
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r51-source-list-validation'
-  tests:
-    runs-on: xcode-27
-    timeout-minutes: 120
-    steps:
-    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
-      with:
-        persist-credentials: false
-        fetch-depth: 0
-    - name: Apply and verify exact synthetic-only source changes
-      run: |-
         set -euo pipefail
-        BASE=054837054a30dc40a5fd11f99f764f175ff697bb
-        PATCH="$RUNNER_TEMP/r51-source-list-validation.diff"
-        ORIGINAL_TREE=c4d90ea8889034b2b586b1914dffb20d870769ce
-        EXPECTED_TREE=67e2bd54b4d03e741ea6e4efa813197fa2eec72b
-        [[ "$(git diff --name-only "$BASE" HEAD)" == $'.github/workflows/9-test-only.yml\nr51-source-list-validation.diff' ]]
-        cp r51-source-list-validation.diff "$PATCH"
-        printf '%s  %s\n' 'e9049a649e9397246d5db4fabe536909774e5fcb0baae13a911a1ce0a551cf98' "$PATCH" | shasum -a 256 -c -
-        git checkout --detach "$BASE"
-        [[ "$(git rev-parse HEAD^{tree})" == "$ORIGINAL_TREE" ]]
-        git apply --check "$PATCH"
-        git apply --index "$PATCH"
-        [[ "$(git write-tree)" == "$EXPECTED_TREE" ]]
-        echo "Verified R51 baseline and patched source tree: $EXPECTED_TREE"
-    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-      with:
-        name: runtime
-        run-id: '45819094996'
-        github-token: ${{ secrets.GITHUB_TOKEN }}
-    - run: mkdir -p build && tar -C build -xf runtime.tar
-    - name: Select newest Xcode
-      run: |
-        best=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
-        sudo xcode-select -s "$best/Contents/Developer"
-        xcodebuild -version
-        swift --version
-    - name: Tools
-      run: brew install xcodegen meson ninja 2>&1 | tail -2 || true
-    - name: Restore FFmpeg cache
-      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
-      with:
-        path: |
-          ~/Library/Caches/tvbox-ffmpeg
-          ~/Library/Caches/tvbox-libass
-        key: ffmpeg-v1-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
-    - name: FFmpeg and libass
-      run: |
-        Scripts/build-apple-ffmpeg.sh
-        Scripts/build-apple-libass.sh
-    - name: Logic tests (SourceFailover)
-      run: |
-        set -o pipefail
-        swift test --filter SourceFailoverTests 2>&1 | tee tests.log | tail -40
-    - name: Strict synthetic Baidu and Telegram source tests
-      run: |-
-        set -euo pipefail
-        swift test --no-parallel --filter 'baiduListing|telegramProvidersAreSeparate' 2>&1 | tee tests-source-list.log
-        grep -Eq 'Test run with [1-9][0-9]* tests? .*passed' tests-source-list.log
-    - name: Full TVCore tests
-      id: full_suite
-      if: ${{ !cancelled() }}
-      run: |
-        set -o pipefail
-        # The suites share fixtures and exercise short real-time deadlines.
-        swift test --no-parallel 2>&1 | tee tests-full.log | tail -60
-    - name: Diagnose failed tests one by one
-      if: ${{ !cancelled() && steps.full_suite.outcome == 'failure' }}
-      run: |
-        set -o pipefail
-        test -f tests-full.log || exit 0
-        grep -oE "✘ Test [A-Za-z0-9_]+\(\) failed" tests-full.log | awk '{print $3}' | sed 's/()//' | sort -u > failed-names.txt || true
-        cat failed-names.txt
-        : > tests-retry.log
-        echo "Retries are diagnostic only; the original failure still fails this run." >> tests-retry.log
-        while read -r n; do
-          [ -z "$n" ] && continue
-          echo "=== $n" | tee -a tests-retry.log
-          if swift test --filter "$n" 2>&1 | tee -a tests-retry.log; then
-            echo "Retry passed: $n" | tee -a tests-retry.log
-          else
-            echo "Retry failed: $n" | tee -a tests-retry.log
-          fi
-        done < failed-names.txt
-    - name: Test summary
-      if: always()
-      run: grep -E "Test run with|Executed [0-9]+ tests|✘|Suite .* (passed|failed)|^===" tests.log tests-full.log tests-retry.log | tail -120 || true
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r51-source-list-validation'
+        shopt -s nullglob
+        apps=(build/DD/Build/Products/Release-appletvos/*.app)
+        test "${#apps[@]}" = 1
+        python3 Scripts/check-tvos-topshelf.py "${apps[0]}"
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r51-source-list-tvos-macos26'
 concurrency:
-  group: r51-source-list-validation
+  group: r51-source-list-tvos-macos26
   cancel-in-progress: false
