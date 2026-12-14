@@ -1,0 +1,14 @@
+diff --git a/App/SitesView.swift b/App/SitesView.swift
+index 24589dc..53a39e2 100644
+--- a/App/SitesView.swift
++++ b/App/SitesView.swift
+@@ -2742,7 +2742,9 @@ struct VideoDetailView: View {
+     }
+     private func selectDrama(_ group: EpisodeDramaGroup) {
+         selectedDramaID = group.id
++        #if !os(tvOS)
+         episodePage = nil
++        #endif
+     }
+ 
+     private var wideMinWidth: CGFloat {
