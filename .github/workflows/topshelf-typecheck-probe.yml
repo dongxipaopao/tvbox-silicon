@@ -19,7 +19,6 @@ jobs:
           wc -c probe/*.swift
       - name: Typecheck variants
         env:
-.github/workflows/topshelf-typecheck-probe.yml
           DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
         run: |
           set +e
