@@ -1,4 +1,4 @@
-name: Top Shelf typecheck probe (no build)
+name: Top Shelf compile probe (SIL passes, no link)
 on:
   workflow_dispatch:
   push:
@@ -28,14 +28,17 @@ jobs:
           SDK=$(xcrun --sdk appletvos --show-sdk-path)
           echo "SDK=$SDK"
           xcrun swiftc --version
+          cd probe
           for v in V0-original V1-candidate V2-callback-only; do
             echo "=== $v ==="
-            xcrun swiftc -typecheck -swift-version 6 -target arm64-apple-tvos26.5 -sdk "$SDK" -Xfrontend -disable-dynamic-actor-isolation "probe/$v.swift" Sources/TVCore/TopShelfLink.swift > "probe/$v.log" 2>&1
+            xcrun swiftc -c -swift-version 6 -target arm64-apple-tvos26.5 -sdk "$SDK" -Xfrontend -disable-dynamic-actor-isolation -parse-as-library -module-name topshelfprobe "$v.swift" ../Sources/TVCore/TopShelfLink.swift > "$v.log" 2>&1
             rc=$?
-            echo "$rc" > "probe/$v.exit"
-            cat "probe/$v.log"
+            rm -f *.o
+            echo "$rc" > "$v.exit"
+            cat "$v.log"
             echo "=== $v exit=$rc ==="
           done
+          cd ..
       - name: Verdict
         run: |
           v0=$(cat probe/V0-original.exit); v1=$(cat probe/V1-candidate.exit); v2=$(cat probe/V2-callback-only.exit)
