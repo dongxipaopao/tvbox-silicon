@@ -1,4 +1,4 @@
-name: XiPlayer R51 patch - tvOS validation only (macOS 26)
+name: XiPlayer R51 patch - tvOS validation only (Intel)
 'on':
   workflow_dispatch: {}
 permissions:
@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   compile-tvos:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 70
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
@@ -35,13 +35,16 @@ jobs:
         run-id: '48658859327'
         github-token: ${{ secrets.GITHUB_TOKEN }}
     - run: mkdir -p build && tar -C build -xf runtime.tar
-    - name: Confirm Xcode 26.6 and tvOS SDK
+    - name: Confirm Intel Xcode and arm64 tvOS cross-compilation
       run: |
         set -euo pipefail
         sudo xcode-select -s /Applications/Xcode_26.6.app/Contents/Developer
         xcodebuild -version
         swift --version
         xcrun --sdk appletvos --show-sdk-version
+        test "$(uname -m)" = x86_64
+        printf 'int validate_tvos_target(void) { return 0; }\n' | xcrun --sdk appletvos clang -target arm64-apple-tvos17.0 -xc -c - -o "$RUNNER_TEMP/tvos-target.o"
+        test "$(lipo -archs "$RUNNER_TEMP/tvos-target.o")" = arm64
     - name: Tools
       run: brew install xcodegen meson ninja 2>&1 | tail -2 || true
     - name: Restore FFmpeg cache
@@ -83,7 +86,7 @@ jobs:
         set -o pipefail
         xcodebuild -project TVBox.xcodeproj -scheme TVBox-tvOS -configuration Release \
           -destination 'generic/platform=tvOS' -derivedDataPath build/DD \
-          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee xcodebuild-tvos.log | tail -60
+          ARCHS=arm64 CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build 2>&1 | tee xcodebuild-tvos.log | tail -60
     - name: Show compile errors
       if: failure()
       run: grep -E 'error:' xcodebuild-tvos.log | sort -u | head -600 || true
@@ -94,7 +97,17 @@ jobs:
         apps=(build/DD/Build/Products/Release-appletvos/*.app)
         test "${#apps[@]}" = 1
         python3 Scripts/check-tvos-topshelf.py "${apps[0]}"
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r51-source-list-tvos-macos26'
+        app="${apps[0]}"
+        exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Info.plist")
+        test "$(lipo -archs "$app/$exe")" = arm64
+        test "$(lipo -archs "$app/Frameworks/Python.framework/Python")" = arm64
+        test -d "$app/PythonHost"
+        test -s "$app/JavaHost/host.jar"
+        for f in "$app"/PlugIns/*.appex; do
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$f/Info.plist")
+          test "$(lipo -archs "$f/$exe")" = arm64
+        done
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r51-source-list-tvos-intel'
 concurrency:
-  group: r51-source-list-tvos-macos26
+  group: r51-source-list-tvos-intel
   cancel-in-progress: false
