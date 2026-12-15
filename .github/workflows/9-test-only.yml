@@ -1,4 +1,4 @@
-name: XiPlayer R51 patch - tvOS validation only (Intel)
+name: XiPlayer R51 patch - tvOS validation only (Intel, pinned tools)
 'on':
   workflow_dispatch: {}
 permissions:
@@ -45,8 +45,21 @@ jobs:
         test "$(uname -m)" = x86_64
         printf 'int validate_tvos_target(void) { return 0; }\n' | xcrun --sdk appletvos clang -target arm64-apple-tvos17.0 -xc -c - -o "$RUNNER_TEMP/tvos-target.o"
         test "$(lipo -archs "$RUNNER_TEMP/tvos-target.o")" = arm64
-    - name: Tools
-      run: brew install xcodegen meson ninja 2>&1 | tail -2 || true
+    - name: Install verified Intel-compatible XcodeGen without Homebrew
+      run: |
+        set -euo pipefail
+        root="$RUNNER_TEMP/xi-host-tools"
+        mkdir -p "$root"
+        zip="$root/xcodegen.zip"
+        curl --fail --location --silent --show-error --connect-timeout 15 --max-time 105 'https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip' -o "$zip"
+        printf '%s  %s\n' '85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b' "$zip" | shasum -a 256 -c -
+        unzip -q "$zip" -d "$root"
+        "$root/xcodegen/bin/xcodegen" --version
+        printf '%s\n' "$root/xcodegen/bin" >> "$GITHUB_PATH"
+        command -v pkg-config
+        command -v python3.14
+        python3.14 --version
+      timeout-minutes: 6
     - name: Restore FFmpeg cache
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
@@ -65,9 +78,8 @@ jobs:
         key: python-tvos-v1-${{ hashFiles('Scripts/build-apple-python.sh', 'Scripts/build-apple-python-wheels.sh', 'Runtime/PythonHost/requirements.txt') }}
     - name: Python runtime (tvOS device)
       run: |
-        set -o pipefail
-        brew install python@3.14 2>&1 | tail -3 || true
-        export HOST_PYTHON="$(brew --prefix python@3.14)/bin/python3.14"
+        set -euo pipefail
+        export HOST_PYTHON="$(command -v python3.14)"
         Scripts/build-apple-python.sh tvos 2>&1 | tee python-tvos.log | tail -80
         ls build/ApplePython/appletvos | head
     - name: XiPlayer icons
@@ -107,7 +119,7 @@ jobs:
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$f/Info.plist")
           test "$(lipo -archs "$f/$exe")" = arm64
         done
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r51-source-list-tvos-intel'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r51-source-list-tvos-intel-pinned'
 concurrency:
-  group: r51-source-list-tvos-intel
+  group: r51-source-list-tvos-intel-pinned
   cancel-in-progress: false
