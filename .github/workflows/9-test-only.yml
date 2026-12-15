@@ -1,4 +1,4 @@
-name: XiPlayer R51 patch - tvOS validation only (Intel, pinned tools)
+name: XiPlayer R52 candidate - tvOS compatibility validation only
 'on':
   workflow_dispatch: {}
 permissions:
@@ -17,12 +17,12 @@ jobs:
       run: |-
         set -euo pipefail
         BASE=054837054a30dc40a5fd11f99f764f175ff697bb
-        PATCH="$RUNNER_TEMP/r51-source-list-validation.diff"
+        PATCH="$RUNNER_TEMP/r52-topshelf-intel-validation.diff"
         ORIGINAL_TREE=c4d90ea8889034b2b586b1914dffb20d870769ce
-        EXPECTED_TREE=67e2bd54b4d03e741ea6e4efa813197fa2eec72b
-        [[ "$(git diff --name-only "$BASE" HEAD)" == $'.github/workflows/9-test-only.yml\nr51-source-list-validation.diff' ]]
-        cp r51-source-list-validation.diff "$PATCH"
-        printf '%s  %s\n' 'e9049a649e9397246d5db4fabe536909774e5fcb0baae13a911a1ce0a551cf98' "$PATCH" | shasum -a 256 -c -
+        EXPECTED_TREE=3ffd00bcdb63da57a00a4e97d99fbf412363a004
+        [[ "$(git diff --name-only "$BASE" HEAD)" == $'.github/workflows/9-test-only.yml\nr51-source-list-validation.diff\nr52-topshelf-intel-validation.diff' ]]
+        cp r52-topshelf-intel-validation.diff "$PATCH"
+        printf '%s  %s\n' '06aeb381930898c75fe4a648c509cbb25831854e3a9cbd4fd3464425acf598d1' "$PATCH" | shasum -a 256 -c -
         git checkout --detach "$BASE"
         [[ "$(git rev-parse HEAD^{tree})" == "$ORIGINAL_TREE" ]]
         git apply --check "$PATCH"
@@ -119,7 +119,7 @@ jobs:
           exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$f/Info.plist")
           test "$(lipo -archs "$f/$exe")" = arm64
         done
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r51-source-list-tvos-intel-pinned'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r52-topshelf-intel-validation'
 concurrency:
-  group: r51-source-list-tvos-intel-pinned
+  group: r52-topshelf-intel-validation
   cancel-in-progress: false
