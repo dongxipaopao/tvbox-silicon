@@ -1,4 +1,4 @@
-name: XiPlayer R52 candidate - tvOS compatibility validation only
+name: XiPlayer R52 V2 candidate - tvOS compatibility validation only
 'on':
   workflow_dispatch: {}
 permissions:
@@ -19,10 +19,10 @@ jobs:
         BASE=054837054a30dc40a5fd11f99f764f175ff697bb
         PATCH="$RUNNER_TEMP/r52-topshelf-intel-validation.diff"
         ORIGINAL_TREE=c4d90ea8889034b2b586b1914dffb20d870769ce
-        EXPECTED_TREE=3ffd00bcdb63da57a00a4e97d99fbf412363a004
+        EXPECTED_TREE=c682dd25da5c67f249858c70a2c570abb59b4647
         [[ "$(git diff --name-only "$BASE" HEAD)" == $'.github/workflows/9-test-only.yml\nr51-source-list-validation.diff\nr52-topshelf-intel-validation.diff' ]]
         cp r52-topshelf-intel-validation.diff "$PATCH"
-        printf '%s  %s\n' '06aeb381930898c75fe4a648c509cbb25831854e3a9cbd4fd3464425acf598d1' "$PATCH" | shasum -a 256 -c -
+        printf '%s  %s\n' '03351ced5971044f86e2e05d0402f5d5a727c164e623686f0df5cf02af98f890' "$PATCH" | shasum -a 256 -c -
         git checkout --detach "$BASE"
         [[ "$(git rev-parse HEAD^{tree})" == "$ORIGINAL_TREE" ]]
         git apply --check "$PATCH"
