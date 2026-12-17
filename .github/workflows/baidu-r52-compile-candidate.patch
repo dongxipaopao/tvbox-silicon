@@ -1,0 +1,433 @@
+diff --git a/App/SitesView.swift b/App/SitesView.swift
+index bf0b0c62..fe30e2d1 100644
+--- a/App/SitesView.swift
++++ b/App/SitesView.swift
+@@ -2712,7 +2712,7 @@ struct VideoDetailView: View {
+                 selectedDramaID = EpisodeDramaGroup.groups(in: listing.episodes).first { $0.episodes.contains(watched) }?.id
+             }
+             #if os(iOS)
+-            if embed == nil, resume == nil, selectedProvider == nil, autoPlays, store.resumingHistoryID == nil,
++            if provider == .telegram, embed == nil, resume == nil, selectedProvider == nil, autoPlays, store.resumingHistoryID == nil,
+                watchChannel == nil, let first = firstPlayableEpisode {
+                 if watchLayout { playWatchCover() }
+                 else if WatchPage.autoPlaysOnPad, !autoPlayed, store.playing == nil {
+@@ -4677,8 +4677,8 @@ extension VideoDetailView {
+             report(.failed)
+             return
+         }
+-        // Picking a source loads only that list. Play still works on an explicit tap.
+-        if client.site.isTelegram, selectedProvider != nil { report(.ready); return }
++        // Drive lists enable Play without requesting a stream or checking playback permissions.
++        if client.site.isTelegram, activeProvider != .telegram || selectedProvider != nil { report(.ready); return }
+         if download(first)?.status == .completed { report(.ready); return }
+         if topPlayCache?.episodeID == first.id { report(.ready); return }
+         let requestedProvider = activeProvider
+diff --git a/Sources/TVCore/BaiduFiles.swift b/Sources/TVCore/BaiduFiles.swift
+index fc1bd5ac..91e3a7ea 100644
+--- a/Sources/TVCore/BaiduFiles.swift
++++ b/Sources/TVCore/BaiduFiles.swift
+@@ -27,6 +27,9 @@ actor BaiduFiles {
+     private let session: URLSession
+     /// The session share links use: it hands every redirect back so `send` can follow it with the jar updated.
+     private let shareSession: URLSession
++    typealias ShareRequest = @Sendable (URLRequest) async throws -> (Data, URLResponse)
++    private let shareRequest: ShareRequest?
++    private let guest: Bool
+     private let account: @Sendable () -> String
+     private let wait: @Sendable (Int) async throws -> Void
+     /// The saved cookie the jar was built from; signing in again starts a new jar.
+@@ -34,7 +37,9 @@ actor BaiduFiles {
+     private var jar = CookieJar()
+ 
+     init(session: URLSession? = nil, account: (@Sendable () -> String)? = nil,
+-         wait: (@Sendable (Int) async throws -> Void)? = nil) {
++         wait: (@Sendable (Int) async throws -> Void)? = nil, shareRequest: ShareRequest? = nil) {
++        self.guest = false
++        self.shareRequest = shareRequest
+         self.shareSession = session ?? {
+             let configuration = URLSessionConfiguration.ephemeral
+             configuration.httpShouldSetCookies = false
+@@ -51,6 +56,16 @@ actor BaiduFiles {
+         self.wait = wait ?? { try await Task.sleep(for: .seconds($0)) }
+     }
+ 
++    // One guest actor and cookie jar per share; do not inherit account or other share state.
++    private init(guestSession: URLSession, shareRequest: ShareRequest?) {
++        self.guest = true
++        self.session = guestSession
++        self.shareSession = guestSession
++        self.shareRequest = shareRequest
++        self.account = { "" }
++        self.wait = { _ in }
++    }
++
+     private var name: String { L10n.text("Baidu Netdisk") }
+ 
+     func list(_ folder: String) async throws -> [CloudFile] {
+@@ -269,6 +284,8 @@ extension BaiduFiles {
+         // Presence of a field is not proof that its data is usable. A malformed field is handled at the root stage,
+         // not interpreted as a verified empty listing or as a reason to retry credentials.
+         if !(diagnoseListing ? Self.containsRootListField(html) : Self.hasFileList(html)) {
++            // A guest only reads what the server has exposed. Do not submit a verification form.
++            if guest { throw ShareListFailure(stage: .root, kind: .shape) }
+             let randsk = try await listingStep(.verify, diagnoseListing) {
+                 try await verify(link, surl: page.surl, restrictRedirects: restrictRedirects, diagnoseListing: diagnoseListing)
+             }
+@@ -291,6 +308,18 @@ extension BaiduFiles {
+ 
+     /// Read-only listing using the same authorized share path as playback. No stream or transfer.
+     func videos(in link: BaiduShareLink) async throws -> [SharedVideo] {
++        try await listedShare(in: link).videos
++    }
++
++    struct ListedShare: Sendable {
++        let videos: [SharedVideo]
++        var incomplete = false
++    }
++
++    func listedShare(in link: BaiduShareLink) async throws -> ListedShare {
++        if !guest, CookieJar(account())["BDUSS"]?.isEmpty != false {
++            return try await BaiduFiles(guestSession: shareSession, shareRequest: shareRequest).listedShare(in: link)
++        }
+         let share = try await verifiedShare(link, restrictRedirects: true, diagnoseListing: true)
+         let root = try await listingStep(.root, true) { Self.classifyShareRows(try Self.rootShareItems(share.html)) }
+         let result = try await listingStep(.folder, true) {
+@@ -303,7 +332,7 @@ extension BaiduFiles {
+         } else {
+             Diagnostics.shared.record(.info, "baidu.share.list", "stage=rows result=\(result.videos.isEmpty ? "empty" : "ok") videos=\(result.videos.count)")
+         }
+-        return result.videos
++        return .init(videos: result.videos, incomplete: result.rejected > 0 || result.interrupted)
+     }
+ 
+     /// A bare share retains first-video playback; an expanded row resolves only its listed file.
+@@ -411,7 +440,7 @@ extension BaiduFiles {
+     private func loadSharePage(_ link: BaiduShareLink, restrictRedirects: Bool = false, diagnoseListing: Bool = false) async throws -> (html: String, surl: String) {
+         var components = URLComponents()
+         components.scheme = "https"; components.host = "pan.baidu.com"; components.path = "/s/" + link.code
+-        components.queryItems = [URLQueryItem(name: "pwd", value: link.password)]
++        if !guest || !link.password.isEmpty { components.queryItems = [URLQueryItem(name: "pwd", value: link.password)] }
+         guard let page = components.url else { throw TVError.invalidURL }
+         let (data, response) = try await send(page, referer: page.absoluteString, restrictRedirects: restrictRedirects)
+         if diagnoseListing {
+@@ -495,6 +524,11 @@ extension BaiduFiles {
+     /// Bound unusually broad trees; cancellation and authorization failures are not bypassed.
+     static func walkShareFolders(videos: [SharedVideo], folders: [String],
+                                  read: @Sendable (String) async throws -> ([SharedVideo], [String])) async throws -> [SharedVideo] {
++        try await walkSharePrefix(videos: videos, folders: folders, allowPartial: false, read: read).videos
++    }
++
++    private static func walkSharePrefix(videos: [SharedVideo], folders: [String], allowPartial: Bool,
++        read: @Sendable (String) async throws -> ([SharedVideo], [String])) async throws -> (videos: [SharedVideo], interrupted: Bool) {
+         var seenVideos = Set<String>()
+         var found: [SharedVideo] = []
+         func add(_ videos: [SharedVideo]) {
+@@ -503,18 +537,26 @@ extension BaiduFiles {
+         add(videos)
+         var visited = Set<String>()
+         var level = folders
+-        for _ in 1...3 {
++        var interrupted = false
++        walk: for _ in 1...3 {
+             var next: [String] = []
+             for folder in level where visited.count < 48 && visited.insert(folder).inserted {
+                 try Task.checkCancellation()
+-                let (files, children) = try await read(folder)
+-                add(files)
+-                next += children
++                do {
++                    let (files, children) = try await read(folder)
++                    add(files)
++                    next += children
++                } catch {
++                    try Task.checkCancellation()
++                    guard !(error is CancellationError), allowPartial, !found.isEmpty else { throw error }
++                    interrupted = true
++                    break walk
++                }
+             }
+             if next.isEmpty || visited.count >= 48 { break }
+             level = next
+         }
+-        return Array(ShareEpisodeOrder.sorted(found, name: \.name, id: \.fsID).prefix(200))
++        return (Array(ShareEpisodeOrder.sorted(found, name: \.name, id: \.fsID).prefix(200)), interrupted)
+     }
+ 
+     /// The signed-in account's numeric id, which the Android client's request signature mixes in.
+@@ -659,17 +701,17 @@ extension BaiduFiles {
+     }
+ 
+     static func walkListedShare(root: ClassifiedShareRows,
+-                                read: @Sendable (String) async throws -> ClassifiedShareRows) async throws -> (videos: [SharedVideo], rejected: Int) {
++                                read: @Sendable (String) async throws -> ClassifiedShareRows) async throws -> (videos: [SharedVideo], rejected: Int, interrupted: Bool) {
+         var rejected = root.rejected
+         let counts = ShareRejectedRows()
+-        let videos = try await walkShareFolders(videos: root.videos, folders: root.folders) { folder in
++        let result = try await walkSharePrefix(videos: root.videos, folders: root.folders, allowPartial: true) { folder in
+             let rows = try await read(folder)
+             await counts.add(rows.rejected)
+             return (rows.videos, rows.folders)
+         }
+         rejected += await counts.total
+-        if videos.isEmpty, rejected > 0 { throw ShareListFailure(stage: .rows, kind: .unusableRows, code: Int64(rejected)) }
+-        return (videos, rejected)
++        if result.videos.isEmpty, rejected > 0 { throw ShareListFailure(stage: .rows, kind: .unusableRows, code: Int64(rejected)) }
++        return (result.videos, rejected, result.interrupted)
+     }
+ 
+     private actor ShareRejectedRows {
+@@ -794,16 +836,27 @@ extension BaiduFiles {
+     /// so the jar is updated between hops and the next request is rebuilt with it.
+     private func send(_ url: URL, method: String = "GET", body: String? = nil,
+                       referer: String? = nil, extraHeaders: [String: String] = [:], restrictRedirects: Bool = false) async throws -> (Data, HTTPURLResponse) {
+-        let saved = account().trimmingCharacters(in: .whitespacesAndNewlines)
+-        guard saved.contains("BDUSS") else { throw CloudFilesError.signInRequired(name) }
+-        if saved != signedIn { signedIn = saved; jar = CookieJar(saved) }
++        if guest {
++            guard restrictRedirects, method == "GET", body == nil,
++                  url.scheme == "https", url.host() == "pan.baidu.com", url.port == nil || url.port == 443 else {
++                throw TVError.invalidURL
++            }
++        } else {
++            let saved = account().trimmingCharacters(in: .whitespacesAndNewlines)
++            guard saved.contains("BDUSS") else { throw CloudFilesError.signInRequired(name) }
++            if saved != signedIn { signedIn = saved; jar = CookieJar(saved) }
++        }
+         var fields = headers
++        if guest { fields["Referer"] = "https://pan.baidu.com/" }
+         if let referer = referer { fields["Referer"] = referer }
+         for (key, value) in extraHeaders { fields[key] = value }
+         func build(_ target: URL, _ httpMethod: String, _ httpBody: String?, _ cookie: String) -> URLRequest {
+             var value = URLRequest(url: target)
+             value.httpMethod = httpMethod
+-            for (field, header) in fields { value.setValue(field == "Cookie" ? cookie : header, forHTTPHeaderField: field) }
++            for (field, header) in fields {
++                if guest, field == "Cookie", cookie.isEmpty { continue }
++                value.setValue(field == "Cookie" ? cookie : header, forHTTPHeaderField: field)
++            }
+             if let httpBody {
+                 value.httpBody = httpBody.data(using: .utf8)
+                 value.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+@@ -813,9 +866,17 @@ extension BaiduFiles {
+         var request = build(url, method, body, jar.header)
+         var visited = Set([url.absoluteString])
+         for _ in 0..<8 {
+-            let (data, response) = try await shareSession.data(for: request)
++            let (data, response): (Data, URLResponse)
++            if let shareRequest { (data, response) = try await shareRequest(request) }
++            else { (data, response) = try await shareSession.data(for: request) }
+             let http = response as? HTTPURLResponse ?? HTTPURLResponse(url: url, statusCode: 0, httpVersion: nil, headerFields: nil)!
+-            jar.update(http)
++            if guest {
++                var responseCookies = CookieJar()
++                responseCookies.update(http)
++                for key in ["BAIDUID", "BAIDUID_BFESS"] {
++                    if let value = responseCookies[key] { jar.set(key, value) }
++                }
++            } else { jar.update(http) }
+             guard (300..<400).contains(http.statusCode),
+                   let location = http.value(forHTTPHeaderField: "Location"),
+                   let next = URL(string: location, relativeTo: http.url ?? request.url) else { return (data, http) }
+diff --git a/Sources/TVCore/Resources/en.lproj/Localizable.strings b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+index cb56eb7a..99ea0069 100644
+--- a/Sources/TVCore/Resources/en.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/en.lproj/Localizable.strings
+@@ -2612,3 +2612,6 @@
+ "The video list took too long to load. Try again." = "The video list took too long to load. Try again.";
+ "Choose a video from the source's list first." = "Choose a video from the source's list first.";
+ "139 Cloud Drive" = "139 Cloud Drive";
++"The source did not allow access to its video list." = "The source did not allow access to its video list.";
++"No videos were found in this source." = "No videos were found in this source.";
++"Some videos could not be listed." = "Some videos could not be listed.";
+diff --git a/Sources/TVCore/Resources/ja.lproj/Localizable.strings b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+index afc4cd48..e922e0b1 100644
+--- a/Sources/TVCore/Resources/ja.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/ja.lproj/Localizable.strings
+@@ -2700,3 +2700,6 @@
+ "The video list took too long to load. Try again." = "動画一覧の読み込みがタイムアウトしました。もう一度お試しください。";
+ "Choose a video from the source's list first." = "先に再生元の一覧から動画を選んでください。";
+ "139 Cloud Drive" = "139クラウドドライブ";
++"The source did not allow access to its video list." = "このソースの動画一覧へのアクセスは許可されませんでした。";
++"No videos were found in this source." = "このソースに動画が見つかりませんでした。";
++"Some videos could not be listed." = "一部の動画を一覧にできませんでした。";
+diff --git a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+index b7609a89..107c8657 100644
+--- a/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hans.lproj/Localizable.strings
+@@ -2629,3 +2629,6 @@
+ "The video list took too long to load. Try again." = "读取视频列表超时，请重试。";
+ "Choose a video from the source's list first." = "请先从这个源的列表里选一个视频。";
+ "139 Cloud Drive" = "移动云盘";
++"The source did not allow access to its video list." = "此来源未开放视频列表。";
++"No videos were found in this source." = "此来源未找到视频。";
++"Some videos could not be listed." = "部分分集未能读取。";
+diff --git a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+index 88241bca..e1f22556 100644
+--- a/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
++++ b/Sources/TVCore/Resources/zh-Hant.lproj/Localizable.strings
+@@ -2589,3 +2589,6 @@
+ "The video list took too long to load. Try again." = "讀取影片清單逾時，請重試。";
+ "Choose a video from the source's list first." = "請先從這個來源的清單中選一部影片。";
+ "139 Cloud Drive" = "移動雲盤";
++"The source did not allow access to its video list." = "此來源未開放影片清單。";
++"No videos were found in this source." = "此來源未找到影片。";
++"Some videos could not be listed." = "部分分集未能讀取。";
+diff --git a/Sources/TVCore/TelegramSource.swift b/Sources/TVCore/TelegramSource.swift
+index 385b933d..9bf29f18 100644
+--- a/Sources/TVCore/TelegramSource.swift
++++ b/Sources/TVCore/TelegramSource.swift
+@@ -265,15 +265,12 @@ public enum TelegramSource {
+     }
+ 
+     public enum PlaybackListingIssue: String, Hashable, Sendable {
+-        case signIn, empty, unavailable, unusable, unsupported, timedOut
++        case signIn, empty, unavailable, unusable, unsupported, timedOut, partial
+         public func message(for provider: PlaybackProvider) -> String {
+             switch self {
+-            case .signIn:
+-                if provider == .baidu { return BaiduShareListingIssue.signInRequired.message }
+-                return L10n.text("Sign in to %@ to browse its files.", provider.title)
+-            case .empty:
+-                if provider == .baidu { return BaiduShareListingIssue.noVideos.message }
+-                return L10n.text("This folder has no videos Apple devices can play.")
++            case .signIn: return L10n.text("The source did not allow access to its video list.")
++            case .empty: return L10n.text("No videos were found in this source.")
++            case .partial: return L10n.text("Some videos could not be listed.")
+             case .unavailable: return L10n.text("Couldn't load the video list. Try again.")
+             case .unusable: return L10n.text("The source returned files XiPlayer couldn't list.")
+             case .unsupported: return L10n.text("XiPlayer can't list videos from Xunlei shares yet. Choose another source.")
+@@ -312,7 +309,7 @@ public enum TelegramSource {
+         try Task.checkCancellation()
+         do {
+             return try await PlayDeadline.run {
+-                try await playbackListing(in: video, provider: provider, baidu: { try await BaiduFiles.shared.videos(in: $0) },
++                try await playbackListing(in: video, provider: provider, baidu: { try await BaiduFiles.shared.listedShare(in: $0) },
+                                           quark: { try await QuarkShare.videos(of: $0) }, yun139: { try await Yun139Share.videos(of: $0) })
+             }
+         } catch TVError.unsupported {
+@@ -322,7 +319,7 @@ public enum TelegramSource {
+     }
+ 
+     static func playbackListing(in video: Video, provider: PlaybackProvider,
+-                                baidu: @Sendable (BaiduShareLink) async throws -> [BaiduFiles.SharedVideo],
++                                baidu: @Sendable (BaiduShareLink) async throws -> BaiduFiles.ListedShare,
+                                 quark: @Sendable (QuarkShare.Address) async throws -> [QuarkShare.ShareFile],
+                                 yun139: @Sendable (Yun139Share.Address) async throws -> [Yun139Share.ShareFile]) async throws -> PlaybackListing {
+         try Task.checkCancellation()
+@@ -343,7 +340,9 @@ public enum TelegramSource {
+                     guard let url = URL(string: row.address), let link = BaiduShareLink(url: url),
+                           var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { mark(.unavailable); continue }
+                     let query = components.queryItems ?? []
+-                    let files = try await baidu(link)
++                    let listing = try await baidu(link)
++                    if listing.incomplete { mark(.partial) }
++                    let files = listing.videos
+                     if files.isEmpty { mark(.empty); continue }
+                     for file in files {
+                         guard let id = Int64(file.fsID), id > 0, String(id) == file.fsID, !file.path.isEmpty else { continue }
+diff --git a/Tests/TVCoreTests/BaiduShareLinkTests.swift b/Tests/TVCoreTests/BaiduShareLinkTests.swift
+index 6891b46c..1fade7c9 100644
+--- a/Tests/TVCoreTests/BaiduShareLinkTests.swift
++++ b/Tests/TVCoreTests/BaiduShareLinkTests.swift
+@@ -72,12 +72,69 @@ private func share(_ text: String) -> BaiduShareLink? { URL(string: text).flatMa
+     #expect(rows.compactMap { $0.last.flatMap { share(String($0))?.fileID } } == ["21", "31"])
+ }
+ 
+-@Test func baiduTelegramFolderListingStillRequiresTheExistingAccount() async throws {
+-    let link = try #require(share("https://pan.baidu.com/s/1synthetic?pwd=qa12"))
+-    let signedOut = BaiduFiles(account: { "" })
+-    await #expect(throws: CloudFilesError.signInRequired(L10n.text("Baidu Netdisk"))) {
+-        try await signedOut.videos(in: link)
++@Test func baiduPublicListingCarriesOnlyGuestCookiesAcrossARegularRedirect() async throws {
++    let link = try #require(share("https://pan.baidu.com/s/1fixture"))
++    let requests = SyntheticShareRequests()
++    let reader = BaiduFiles(account: { "STOKEN=fixture-account" }, shareRequest: { request in
++        let url = try #require(request.url)
++        await requests.record(url.path)
++        #expect(request.httpMethod == "GET" && request.httpBody == nil)
++        switch url.path {
++        case "/s/1fixture":
++            #expect(url.query == nil && request.value(forHTTPHeaderField: "Cookie") == nil)
++            return try syntheticShareResponse(url, 302, ["Location": "/share/init?surl=fixture", "Set-Cookie": "BAIDUID=fixture-guest; Path=/; Secure"])
++        case "/share/init":
++            #expect(url.query == "surl=fixture")
++            #expect(request.value(forHTTPHeaderField: "Cookie") == "BAIDUID=fixture-guest")
++            return try syntheticShareResponse(url, 200, ["Set-Cookie": "BDUSS=fixture-account; Path=/; Secure"],
++                #"<script>x={"shareid":12,"share_uk":34,"file_list":[{"isdir":1,"category":6,"path":"/Fixture"}]}</script>"#)
++        case "/share/list":
++            #expect(request.value(forHTTPHeaderField: "Cookie") == "BAIDUID=fixture-guest")
++            return try syntheticShareResponse(url, 200, [:],
++                #"{"errno":0,"list":[{"fs_id":5,"isdir":0,"category":1,"path":"/Fixture/01.mp4","server_filename":"01.mp4"}]}"#)
++        default:
++            Issue.record("Unexpected synthetic request")
++            return try syntheticShareResponse(url, 403)
++        }
++    })
++    #expect(try await reader.listedShare(in: link).videos.map(\.fsID) == ["5"])
++    #expect(try await reader.listedShare(in: link).videos.map(\.fsID) == ["5"])
++    #expect(await requests.paths == ["/s/1fixture", "/share/init", "/share/list", "/s/1fixture", "/share/init", "/share/list"])
++}
++
++@Test(arguments: [302, 401, 403, 200]) func baiduPublicListingDoesNotRequestBeyondARestriction(status: Int) async throws {
++    let link = try #require(share("https://pan.baidu.com/s/1fixture"))
++    let requests = SyntheticShareRequests()
++    let reader = BaiduFiles(account: { "" }, shareRequest: { request in
++        let url = try #require(request.url)
++        await requests.record(url.path)
++        #expect(request.httpMethod == "GET" && request.value(forHTTPHeaderField: "Cookie") == nil)
++        if status == 302 { return try syntheticShareResponse(url, 302, ["Location": "https://passport.baidu.com/login"]) }
++        return try syntheticShareResponse(url, status, [:], "<html>Synthetic access requirement</html>")
++    })
++    await #expect(throws: (any Error).self) { try await reader.listedShare(in: link) }
++    #expect(await requests.paths == ["/s/1fixture"])
++}
++
++@Test func baiduPublicListingKeepsReadableFilesOnFolderDenial() async throws {
++    let row = BaiduFiles.SharedVideo(fsID: "5", name: "01.mp4", path: "/01.mp4")
++    let listing = try await BaiduFiles.walkListedShare(root: .init(videos: [row], folders: ["/Blocked", "/NotRequested"])) { folder in
++        #expect(folder == "/Blocked")
++        throw TVError.http(403)
+     }
++    #expect(listing.interrupted && listing.videos.map(\.fsID) == ["5"])
++    await #expect(throws: TVError.self) {
++        try await BaiduFiles.walkListedShare(root: .init(folders: ["/Blocked"])) { _ in throw TVError.http(403) }
++    }
++}
++
++private actor SyntheticShareRequests {
++    private(set) var paths: [String] = []
++    func record(_ path: String) { paths.append(path) }
++}
++
++private func syntheticShareResponse(_ url: URL, _ status: Int, _ headers: [String: String] = [:], _ body: String = "") throws -> (Data, URLResponse) {
++    (Data(body.utf8), try #require(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: headers)))
+ }
+ 
+ @Test(arguments: [false, true]) func telegramQuarkAndUCFolderOnlyRootExposeThirdLevel(uc: Bool) async throws {
+diff --git a/Tests/TVCoreTests/ShareEpisodeOrderTests.swift b/Tests/TVCoreTests/ShareEpisodeOrderTests.swift
+index a192563a..9bbafa84 100644
+--- a/Tests/TVCoreTests/ShareEpisodeOrderTests.swift
++++ b/Tests/TVCoreTests/ShareEpisodeOrderTests.swift
+@@ -53,18 +53,19 @@ import Testing
+     let index = try #require(Video(json: TelegramSource.details(post, channel: "fixture"), origin: origin))
+     #expect(TelegramSource.playbackProviders(in: index) == [.quark, .baidu, .xunlei])
+     #expect(index.episodes.count == 3 && index.episodes.allSatisfy { TelegramSource.isUnresolvedDriveAddress($0.address) })
+-    let neverBaidu: @Sendable (BaiduShareLink) async throws -> [BaiduFiles.SharedVideo] = { _ in Issue.record("Unexpected Baidu request"); return [] }
++    let neverBaidu: @Sendable (BaiduShareLink) async throws -> BaiduFiles.ListedShare = { _ in Issue.record("Unexpected Baidu request"); return .init(videos: []) }
+     let neverQuark: @Sendable (QuarkShare.Address) async throws -> [QuarkShare.ShareFile] = { _ in Issue.record("Unexpected Quark request"); return [] }
+     let never139: @Sendable (Yun139Share.Address) async throws -> [Yun139Share.ShareFile] = { _ in Issue.record("Unexpected 139 request"); return [] }
+     let x = try await TelegramSource.playbackListing(in: index, provider: .xunlei, baidu: neverBaidu, quark: neverQuark, yun139: never139)
+     #expect(x.episodes.isEmpty && x.issues == [.unsupported])
+     let b = try await TelegramSource.playbackListing(in: index, provider: .baidu, baidu: { _ in
+-        try await BaiduFiles.walkListedShare(root: .init(folders: ["/Fixture"])) { _ in
++        let result = try await BaiduFiles.walkListedShare(root: .init(folders: ["/Fixture"])) { _ in
+             BaiduFiles.classifyShareRows((1...12).reversed().map { n in
+                 let name = String(format: "%02d | 4K.mp4", n)
+                 return ["isdir": 0, "category": 1, "server_filename": name, "path": "/Fixture/\(name)", "fs_id": n]
+             })
+-        }.videos
++        }
++        return .init(videos: result.videos, incomplete: result.interrupted)
+     }, quark: neverQuark, yun139: never139)
+     #expect(b.issues.isEmpty && b.episodes.map(\.name) == (1...12).map { String(format: "%02d | 4K", $0) })
+     #expect(b.episodes.allSatisfy { !TelegramSource.isUnresolvedDriveAddress($0.address) && TelegramSource.savedProvider(episodeID: $0.id) == .baidu })
