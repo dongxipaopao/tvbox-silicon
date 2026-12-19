@@ -1,0 +1,261 @@
+name: XiPlayer R53 private dual-device test package
+'on':
+  push:
+    branches:
+    - r53-private-packaging
+    paths:
+    - .github/workflows/r53-private-packaging.yml
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: xiplayer-r53-private-package
+  cancel-in-progress: false
+jobs:
+  private-device-test:
+    if: github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r53-private-packaging' && github.event_name == 'push'
+    runs-on: xcode-27
+    timeout-minutes: 100
+    environment: r50-release
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - name: Verify and apply the public source inputs
+      run: |
+        set -euo pipefail
+        base=054837054a30dc40a5fd11f99f764f175ff697bb
+        patch_ref=99488b6f036ac28fb7cbc39c49207e835bba8610
+        r52="$RUNNER_TEMP/r52.patch"
+        candidate="$RUNNER_TEMP/baidu-candidate.patch"
+        candidate_ref=c52822b0d59e479779d2ada6fb00266964a51dd7
+        git fetch --no-tags --depth 1 origin "$base" "$patch_ref" "$candidate_ref"
+        git show "$candidate_ref:.github/workflows/XiPlayer-R53-merged-from-R52.patch" > "$candidate"
+        git show "$patch_ref:r51-source-list-validation.diff" > "$r52"
+        printf '%s  %s\n' e9049a649e9397246d5db4fabe536909774e5fcb0baae13a911a1ce0a551cf98 "$r52" | shasum -a 256 -c -
+        printf '%s  %s\n' 55639d7fe3c877ecefe8f9fd53f5d12ed90d3ed2b30aa398c1243d15e7d5737a "$candidate" | shasum -a 256 -c -
+        git checkout --detach "$base"
+        test "$(git rev-parse 'HEAD^{tree}')" = c4d90ea8889034b2b586b1914dffb20d870769ce
+        git apply --index "$r52"
+        test "$(git write-tree)" = 67e2bd54b4d03e741ea6e4efa813197fa2eec72b
+        git apply --index "$candidate"
+        test "$(git write-tree)" = 435eedc9b69429cbef8f8816282524ddee26cd4d
+        echo 'Verified exact R52 source and merged candidate tree'
+        sed -i '' "s/CURRENT_PROJECT_VERSION: '121'/CURRENT_PROJECT_VERSION: '123'/" project.yml
+        grep -q "CURRENT_PROJECT_VERSION: '123'" project.yml
+    - name: Read existing public ios runtime dependency
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: runtime
+        run-id: '45819094996'
+        github-token: ${{ github.token }}
+        path: build/input-ios
+    - name: Read existing public tvos runtime dependency
+      uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+      with:
+        name: runtime-tvos
+        run-id: '48658859327'
+        github-token: ${{ github.token }}
+        path: build/input-tvos
+    - name: Select Xcode and prepare tools
+      run: |
+        set -euo pipefail
+        newest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+        sudo xcode-select -s "$newest/Contents/Developer"
+        xcodebuild -version
+        swift --version
+        brew install xcodegen meson ninja python@3.14
+    - name: Restore existing public media dependency cache
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: |
+          ~/Library/Caches/tvbox-ffmpeg
+          ~/Library/Caches/tvbox-libass
+        key: ffmpeg-v1-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
+    - name: Build public media dependencies
+      run: |
+        set -euo pipefail
+        Scripts/build-apple-ffmpeg.sh
+        Scripts/build-apple-libass.sh
+        mkdir -p build/ScriptHost build/PythonHost
+    - name: Compile iOS device target
+      run: |
+        set -euo pipefail
+        rm -rf build/AppleRuntime build/JavaHost
+        tar -C build -xf build/input-ios/runtime.tar
+        rm -f build/input-ios/runtime.tar
+        export HOST_PYTHON="$(brew --prefix python@3.14)/bin/python3.14"
+        Scripts/build-apple-python.sh ios
+        xcodegen generate
+        xcodebuild -project TVBox.xcodeproj -scheme TVBox-iOS -configuration Release \
+          -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/xi-dd-ios" \
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > "$RUNNER_TEMP/xi-ios.log" 2>&1 || {
+          grep -E '(^|: )(error:|fatal error:)' "$RUNNER_TEMP/xi-ios.log" | sort -u | head -60 || true
+          exit 1
+        }
+        echo 'iOS device target compiled'
+    - name: Check embedded runtimes and make iOS IPA
+      run: |
+        set -euo pipefail
+        OUT="$RUNNER_TEMP/xi-r53-release"
+        STAGE="$RUNNER_TEMP/xi-r53-ios"
+        mkdir -p "$OUT" "$STAGE/Payload"
+        shopt -s nullglob
+        apps=($RUNNER_TEMP/xi-dd-ios/Build/Products/Release-iphoneos/*.app)
+        test "${#apps[@]}" = 1
+        A="${apps[0]}"
+        P=/usr/libexec/PlistBuddy
+        test "$("$P" -c 'Print :CFBundleIdentifier' "$A/Info.plist")" = 'com.dongxipaopao.xiplayer.ios'
+        test "$("$P" -c 'Print :DTPlatformName' "$A/Info.plist")" = 'iphoneos'
+        test "$("$P" -c 'Print :CFBundleShortVersionString' "$A/Info.plist")" = 1.8.32
+        test "$("$P" -c 'Print :CFBundleVersion' "$A/Info.plist")" = 123
+        python3 - "$A" <<'PYREV'
+        import json, plistlib, sys
+        from pathlib import Path
+        app = Path(sys.argv[1])
+        info = plistlib.loads((app / "Info.plist").read_bytes())
+        changelogs = list(app.rglob("xiplayer-changelog.json"))
+        assert len(changelogs) == 1, changelogs
+        feed = json.loads(changelogs[0].read_text())
+        fallback = min(x["build"] for x in feed["releases"] if x["version"] == info["CFBundleShortVersionString"] and x.get("build"))
+        raw = info.get("XiRevisionBaseBuild")
+        base = int(raw) if isinstance(raw, str) else fallback
+        build = int(info["CFBundleVersion"])
+        revision = build - base + 1
+        assert (base, build, revision) == (71, 123, 53), f"Expected base 71, build 123, R53; got base {base}, build {build}, R{revision}"
+        print("Verified bundled revision: 1.8.32 R53")
+        PYREV
+        EXE=$("$P" -c 'Print :CFBundleExecutable' "$A/Info.plist")
+        lipo -archs "$A/$EXE" | grep -qw arm64
+        test -s "$A/JavaHost/host.jar"
+        test -d "$A/Frameworks/Python.framework"
+        test -d "$A/PythonHost"
+        test -d "$A/python"
+        test -s "$A/Frameworks/NodeMobile.framework/NodeMobile"
+        test -d "$A/NodeHost"
+        test -d "$A/lib"
+        /usr/bin/ditto "$A" "$STAGE/Payload/$(basename "$A")"
+        IPA="$OUT/XiPlayer-R53-ios.ipa"
+        (cd "$STAGE" && /usr/bin/zip -qry "$IPA" Payload)
+        /usr/bin/unzip -tq "$IPA"
+        /usr/bin/shasum -a 256 "$IPA" | /usr/bin/awk '{print $1, "ios"}'
+        rm -rf "$STAGE" "$RUNNER_TEMP/xi-dd-ios"
+    - name: Compile tvOS device target
+      run: |
+        set -euo pipefail
+        rm -rf build/AppleRuntime build/JavaHost
+        tar -C build -xf build/input-tvos/runtime.tar
+        rm -f build/input-tvos/runtime.tar
+        export HOST_PYTHON="$(brew --prefix python@3.14)/bin/python3.14"
+        Scripts/build-apple-python.sh tvos
+        xcodegen generate
+        xcodebuild -project TVBox.xcodeproj -scheme TVBox-tvOS -configuration Release \
+          -destination 'generic/platform=tvOS' -derivedDataPath "$RUNNER_TEMP/xi-dd-tvos" \
+          CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > "$RUNNER_TEMP/xi-tvos.log" 2>&1 || {
+          grep -E '(^|: )(error:|fatal error:)' "$RUNNER_TEMP/xi-tvos.log" | sort -u | head -60 || true
+          exit 1
+        }
+        echo 'tvOS device target compiled'
+    - name: Check embedded runtimes and make tvOS IPA
+      run: |
+        set -euo pipefail
+        OUT="$RUNNER_TEMP/xi-r53-release"
+        STAGE="$RUNNER_TEMP/xi-r53-tvos"
+        mkdir -p "$OUT" "$STAGE/Payload"
+        shopt -s nullglob
+        apps=($RUNNER_TEMP/xi-dd-tvos/Build/Products/Release-appletvos/*.app)
+        test "${#apps[@]}" = 1
+        A="${apps[0]}"
+        P=/usr/libexec/PlistBuddy
+        test "$("$P" -c 'Print :CFBundleIdentifier' "$A/Info.plist")" = 'com.dongxipaopao.xiplayer.tv'
+        test "$("$P" -c 'Print :DTPlatformName' "$A/Info.plist")" = 'appletvos'
+        test "$("$P" -c 'Print :CFBundleShortVersionString' "$A/Info.plist")" = 1.8.32
+        test "$("$P" -c 'Print :CFBundleVersion' "$A/Info.plist")" = 123
+        python3 - "$A" <<'PYREV'
+        import json, plistlib, sys
+        from pathlib import Path
+        app = Path(sys.argv[1])
+        info = plistlib.loads((app / "Info.plist").read_bytes())
+        changelogs = list(app.rglob("xiplayer-changelog.json"))
+        assert len(changelogs) == 1, changelogs
+        feed = json.loads(changelogs[0].read_text())
+        fallback = min(x["build"] for x in feed["releases"] if x["version"] == info["CFBundleShortVersionString"] and x.get("build"))
+        raw = info.get("XiRevisionBaseBuild")
+        base = int(raw) if isinstance(raw, str) else fallback
+        build = int(info["CFBundleVersion"])
+        revision = build - base + 1
+        assert (base, build, revision) == (71, 123, 53), f"Expected base 71, build 123, R53; got base {base}, build {build}, R{revision}"
+        print("Verified bundled revision: 1.8.32 R53")
+        PYREV
+        EXE=$("$P" -c 'Print :CFBundleExecutable' "$A/Info.plist")
+        lipo -archs "$A/$EXE" | grep -qw arm64
+        test -s "$A/JavaHost/host.jar"
+        test -d "$A/Frameworks/Python.framework"
+        test -d "$A/PythonHost"
+        test -d "$A/python"
+        test -s "$A/Frameworks/NodeMobile.framework/NodeMobile"
+        test -d "$A/NodeHost"
+        test -d "$A/lib"
+        appexs=("$A"/PlugIns/*.appex)
+        test "${#appexs[@]}" -ge 1
+        test "$("$P" -c 'Print :CFBundleIdentifier' "${appexs[0]}/Info.plist")" = 'com.dongxipaopao.xiplayer.tv.TopShelf'
+        python3 Scripts/check-tvos-topshelf.py "$A"
+        echo "Verified Top Shelf extension: ${appexs[0]}"
+        /usr/bin/ditto "$A" "$STAGE/Payload/$(basename "$A")"
+        IPA="$OUT/XiPlayer-R53-tvos.ipa"
+        (cd "$STAGE" && /usr/bin/zip -qry "$IPA" Payload)
+        /usr/bin/unzip -tq "$IPA"
+        /usr/bin/shasum -a 256 "$IPA" | /usr/bin/awk '{print $1, "tvos"}'
+        rm -rf "$STAGE" "$RUNNER_TEMP/xi-dd-tvos"
+    - name: Create private two-asset draft, read both back, then publish non-latest prerelease
+      env:
+        GH_TOKEN: ${{ secrets.BACKUP_RELEASE_TOKEN }}
+        GH_PROMPT_DISABLED: '1'
+        GH_NO_UPDATE_NOTIFIER: '1'
+      shell: bash --noprofile --norc {0}
+      run: |
+        set +x
+        set -euo pipefail
+        unset GH_DEBUG GH_HOST BASH_ENV ENV
+        export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin
+        export GH_CONFIG_DIR="$(/usr/bin/mktemp -d "$RUNNER_TEMP/xi-gh.XXXXXX")"
+        test -n "${GH_TOKEN:-}" || { echo 'Release credential unavailable'; exit 1; }
+        cd "$RUNNER_TEMP/xi-r53-release"
+        repo=dongxipaopao/tvbox-ipa-backup
+        tag=xiplayer-1.8.32-r53-test
+        ios=XiPlayer-R53-ios.ipa
+        tvos=XiPlayer-R53-tvos.ipa
+        [[ "$(gh repo view "$repo" --json nameWithOwner,isPrivate --jq 'select(.isPrivate) | .nameWithOwner')" == "$repo" ]]
+        existing_release=$(gh api --paginate "repos/$repo/releases?per_page=100" --jq ".[] | select(.tag_name==\"$tag\") | .id")
+        existing_tag=$(gh api --paginate "repos/$repo/tags?per_page=100" --jq ".[] | select(.name==\"$tag\") | .name")
+        [[ -z "$existing_release" && -z "$existing_tag" ]]
+        for f in "$ios" "$tvos"; do test -s "$f" && test ! -L "$f"; done
+        /usr/bin/shasum -a 256 "$ios" "$tvos" > checksums.txt
+        cat > notes.md <<'NOTES'
+        ## XiPlayer R53 双端真机测试包
+
+        本次为 1.8.32 / build 123，未签名，需自行签名安装。不是正式版。
+
+        - 百度：公开可读取的分集先显示，点播放再判断播放权限。不绕过百度限制。子目录读不到时保留已读分集并提示。
+        - Telegram：保存的代理不再因读取被替换成默认值；明确清空仍有效。
+        - Telegram 详情页：隐藏迅雷来源，不删除原始数据或影响其他来源。
+
+        已验证：iPhone 和 Apple TV 设备目标均通过 Xcode 27 Release 编译；合并候选的百度列表、TG 代理保存和迅雷过滤通过合成测试；双端 IPA 结构和运行时检查、Apple TV 内置 Top Shelf 扩展、两个私仓附件下载回读 SHA-256 均通过。
+
+        未验证：双端真机安装和实际播放、LiveContainer 设置保存、Apple TV Top Shelf 显示和遥控器焦点。原来设备上的百度 302 跳转原因仍未确定，不声称已解决。
+
+        编译与合成测试：https://github.com/dongxipaopao/tvbox-silicon/actions/runs/50451783355
+
+        SHA-256：
+        NOTES
+        printf '\n```text\n' >> notes.md
+        cat checksums.txt >> notes.md
+        printf '```\n' >> notes.md
+        gh release create "$tag" "$ios" "$tvos" -R "$repo" --draft --prerelease --latest=false --title 'XiPlayer R53（iPhone + Apple TV 真机测试）' --notes-file notes.md
+        view=$(gh release view "$tag" -R "$repo" --json isDraft,isPrerelease,assets)
+        jq -e --arg ios "$ios" --arg tvos "$tvos" '.isDraft and .isPrerelease and (([.assets[].name] | sort) == ([$ios, $tvos] | sort))' <<< "$view" > /tmp/xi-r53-asset-check.json
+        mkdir read-back
+        gh release download "$tag" -R "$repo" -p "$ios" -p "$tvos" -D read-back
+        (cd read-back && /usr/bin/shasum -a 256 -c ../checksums.txt)
+        gh release edit "$tag" -R "$repo" --draft=false --prerelease --latest=false
+        gh release view "$tag" -R "$repo" --json url,tagName,isDraft,isPrerelease,assets --jq '{url,tagName,isDraft,isPrerelease,assets:[.assets[]|{name,size,digest}]}'
