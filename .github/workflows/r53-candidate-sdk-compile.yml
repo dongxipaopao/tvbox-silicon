@@ -1,0 +1,104 @@
+name: R53 candidate Apple SDK compile-only validation
+'on':
+  push:
+    branches: [r53-candidate-sdk-compile]
+    paths: ['.github/workflows/r53-candidate-sdk-compile.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compile:
+    if: github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/r53-candidate-sdk-compile'
+    runs-on: xcode-27
+    timeout-minutes: 85
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: iOS
+            python: ios
+            artifact: runtime
+            runtime_run: '45819094996'
+          - platform: tvOS
+            python: tvos
+            artifact: runtime-tvos
+            runtime_run: '48658859327'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - name: Verify and apply the public source inputs
+        run: |
+          set -euo pipefail
+          base=054837054a30dc40a5fd11f99f764f175ff697bb
+          patch_ref=99488b6f036ac28fb7cbc39c49207e835bba8610
+          r52="$RUNNER_TEMP/r52.patch"
+          candidate="$RUNNER_TEMP/baidu-candidate.patch"
+          cp .github/workflows/XiPlayer-R53-merged-from-R52.patch "$candidate"
+          git fetch --no-tags --depth 1 origin "$base" "$patch_ref"
+          git show "$patch_ref:r51-source-list-validation.diff" > "$r52"
+          printf '%s  %s\n' e9049a649e9397246d5db4fabe536909774e5fcb0baae13a911a1ce0a551cf98 "$r52" | shasum -a 256 -c -
+          printf '%s  %s\n' 55639d7fe3c877ecefe8f9fd53f5d12ed90d3ed2b30aa398c1243d15e7d5737a "$candidate" | shasum -a 256 -c -
+          git checkout --detach "$base"
+          test "$(git rev-parse 'HEAD^{tree}')" = c4d90ea8889034b2b586b1914dffb20d870769ce
+          git apply --index "$r52"
+          test "$(git write-tree)" = 67e2bd54b4d03e741ea6e4efa813197fa2eec72b
+          git apply --index "$candidate"
+          test "$(git write-tree)" = 435eedc9b69429cbef8f8816282524ddee26cd4d
+          echo 'Verified exact R52 source and merged candidate tree'
+      - name: Read existing public runtime dependency
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ${{ matrix.artifact }}
+          run-id: ${{ matrix.runtime_run }}
+          github-token: ${{ github.token }}
+          path: build/download-runtime
+      - name: Select SDK and prepare tools
+        run: |
+          set -euo pipefail
+          newest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          sudo xcode-select -s "$newest/Contents/Developer"
+          xcodebuild -version
+          swift --version
+          tar -C build -xf build/download-runtime/runtime.tar
+          rm -f build/download-runtime/runtime.tar
+          brew install xcodegen meson ninja python@3.14
+      - name: Restore existing public media dependency cache
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/Library/Caches/tvbox-ffmpeg
+            ~/Library/Caches/tvbox-libass
+          key: ffmpeg-v1-${{ hashFiles('Scripts/build-apple-ffmpeg.sh', 'Scripts/build-apple-libass.sh') }}
+      - name: Build media and Python dependencies from public sources
+        env:
+          PYTHON_PLATFORM: ${{ matrix.python }}
+        run: |
+          set -euo pipefail
+          Scripts/build-apple-ffmpeg.sh
+          Scripts/build-apple-libass.sh
+          export HOST_PYTHON="$(brew --prefix python@3.14)/bin/python3.14"
+          Scripts/build-apple-python.sh "$PYTHON_PLATFORM"
+          mkdir -p build/ScriptHost build/PythonHost
+          xcodegen generate
+      - name: Compile Apple device target without signing or archiving
+        env:
+          SDK_PLATFORM: ${{ matrix.platform }}
+        run: |
+          set -euo pipefail
+          xcodebuild -project TVBox.xcodeproj -scheme "TVBox-$SDK_PLATFORM" -configuration Release \
+            -destination "generic/platform=$SDK_PLATFORM" -derivedDataPath "$RUNNER_TEMP/xi-sdk-check" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO build > "$RUNNER_TEMP/xi-sdk.log" 2>&1 || {
+              grep -E '(^|: )(error:|fatal error:)' "$RUNNER_TEMP/xi-sdk.log" | sort -u | head -60 || true
+              exit 1
+            }
+          echo "$SDK_PLATFORM SDK compile passed"
+      - name: Run targeted synthetic candidate tests on macOS
+        if: matrix.platform == 'iOS'
+        run: |
+          set -euo pipefail
+          swift test --no-parallel --filter 'baiduPublicListing|baiduListing|telegramProvidersAreSeparate|telegramProxyReadsNeverReplace|telegramPagesTryProxies' > "$RUNNER_TEMP/xi-tests.log" 2>&1 || {
+            grep -E 'error:|failed|✘' "$RUNNER_TEMP/xi-tests.log" | head -60 || true
+            exit 1
+          }
+          grep -E 'Test run with [1-9][0-9]* tests? .*passed' "$RUNNER_TEMP/xi-tests.log"
