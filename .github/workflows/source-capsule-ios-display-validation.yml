@@ -1,0 +1,284 @@
+name: iPhone source capsule visual check with primary display
+'on':
+  push:
+    branches:
+    - source-capsule-marquee-validation
+    paths:
+    - .github/workflows/source-capsule-ios-display-validation.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  visual:
+    if: github.repository == 'dongxipaopao/tvbox-silicon' && github.ref == 'refs/heads/source-capsule-marquee-validation'
+    runs-on: xcode-27
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        platform:
+        - iOS
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      with:
+        persist-credentials: false
+    - name: Verify and apply the public source inputs
+      run: |
+        set -euo pipefail
+        base=054837054a30dc40a5fd11f99f764f175ff697bb
+        patch_ref=99488b6f036ac28fb7cbc39c49207e835bba8610
+        r52="$RUNNER_TEMP/r52.patch"
+        candidate="$RUNNER_TEMP/baidu-candidate.patch"
+        fix="$RUNNER_TEMP/marquee.patch"
+        base64 -D > "$fix" <<'PATCH'
+        ZGlmZiAtLWdpdCBhL0FwcC9EaXNjb3ZlclZpZXcuc3dpZnQgYi9BcHAvRGlzY292ZXJWaWV3LnN3
+        aWZ0CmluZGV4IGQzNDViMWIxLi40ZTExNjAyOCAxMDA2NDQKLS0tIGEvQXBwL0Rpc2NvdmVyVmll
+        dy5zd2lmdAorKysgYi9BcHAvRGlzY292ZXJWaWV3LnN3aWZ0CkBAIC0yMzI0LDY3ICsyMzI0LDYg
+        QEAgcHJpdmF0ZSBzdHJ1Y3QgV3JhcExheW91dDogU3dpZnRVSS5MYXlvdXQgewogICAgIH0KIH0K
+        IAotI2lmIG9zKGlPUykKLS8vLyBTaW5nbGUtbGluZSB0ZXh0IHRoYXQgc2Nyb2xscyBpbnNpZGUg
+        aXRzIGJveCB3aGVuIGl0IGlzIHdpZGVyOiBzbGlkZXMgbGVmdCB0byB0aGUgZW5kLCBwYXVzZXMg
+        YSBzZWNvbmQsCi0vLy8gc25hcHMgYmFjaywgcGF1c2VzLCBhbmQgcmVwZWF0cy4gVGhlIG92ZXJm
+        bG93IGZhZGVzIGF0IHRoZSB0cmFpbGluZyBlZGdlLgotcHJpdmF0ZSBzdHJ1Y3QgTWFycXVlZVRl
+        eHQ6IFZpZXcgewotICAgIGxldCB0ZXh0OiBTdHJpbmcKLSAgICBAU3RhdGUgcHJpdmF0ZSB2YXIg
+        dGV4dFdpZHRoOiBDR0Zsb2F0ID0gMAotICAgIEBTdGF0ZSBwcml2YXRlIHZhciBjb250YWluZXI6
+        IENHRmxvYXQgPSAwCi0KLSAgICBwcml2YXRlIHZhciBvdmVyZmxvdzogQ0dGbG9hdCB7IG1heCgw
+        LCB0ZXh0V2lkdGggLSBjb250YWluZXIpIH0KLQotICAgIC8vLyBUaGUgdGV4dCdzIG9mZnNldCBh
+        dCBhIG1vbWVudDogc3RpbGwgd2hpbGUgdGhlIG92ZXJmbG93IGZpdHMsIHNsaWRpbmcgbGVmdCBh
+        dCB+MzAgcHQvcywgYSAxcyBwYXVzZSBhdCBlYWNoCi0gICAgLy8vIGVuZCwgdGhlbiBzbmFwcGlu
+        ZyBiYWNrLiBDb21wdXRlZCBoZXJlLCBub3QgaW4gdGhlIFRpbWVsaW5lVmlldydzIHZpZXctYnVp
+        bGRlciBjbG9zdXJlLCB3aGljaCB0YWtlcyBubyBpZi9lbHNlLgotICAgIHByaXZhdGUgZnVuYyBz
+        aGlmdChhdCBkYXRlOiBEYXRlKSAtPiBDR0Zsb2F0IHsKLSAgICAgICAgZ3VhcmQgb3ZlcmZsb3cg
+        PiAxIGVsc2UgeyByZXR1cm4gMCB9Ci0gICAgICAgIGxldCBzY3JvbGwgPSBEb3VibGUob3ZlcmZs
+        b3cpIC8gMzAgICAgICAgICAgICAgICAgICAgIC8vIH4zMCBwdC9zCi0gICAgICAgIGxldCBjeWNs
+        ZSA9IG1heChzY3JvbGwgKyAyLCAwLjAxKSAgICAgICAgICAgICAgICAgICAgIC8vIGEgMXMgcGF1
+        c2UgYXQgZWFjaCBlbmQKLSAgICAgICAgbGV0IHQgPSBkYXRlLnRpbWVJbnRlcnZhbFNpbmNlUmVm
+        ZXJlbmNlRGF0ZS50cnVuY2F0aW5nUmVtYWluZGVyKGRpdmlkaW5nQnk6IGN5Y2xlKQotICAgICAg
+        ICBpZiB0IDwgc2Nyb2xsIHsgcmV0dXJuIC1DR0Zsb2F0KHQgKiAzMCkgfQotICAgICAgICBpZiB0
+        IDwgc2Nyb2xsICsgMSB7IHJldHVybiAtb3ZlcmZsb3cgfQotICAgICAgICByZXR1cm4gMAotICAg
+        IH0KLQotICAgIHZhciBib2R5OiBzb21lIFZpZXcgewotICAgICAgICBUaW1lbGluZVZpZXcoLmFu
+        aW1hdGlvbikgeyBjb250ZXh0IGluCi0gICAgICAgICAgICBUZXh0KHRleHQpCi0gICAgICAgICAg
+        ICAgICAgLmZpeGVkU2l6ZSgpCi0gICAgICAgICAgICAgICAgLmJhY2tncm91bmQoR2VvbWV0cnlS
+        ZWFkZXIgeyBnZW8gaW4gQ29sb3IuY2xlYXIucHJlZmVyZW5jZShrZXk6IE1hcnF1ZWVXaWR0aEtl
+        eS5zZWxmLCB2YWx1ZTogZ2VvLnNpemUud2lkdGgpIH0pCi0gICAgICAgICAgICAgICAgLm9mZnNl
+        dCh4OiBzaGlmdChhdDogY29udGV4dC5kYXRlKSkKLSAgICAgICAgfQotICAgICAgICAuZnJhbWUo
+        bWF4V2lkdGg6IC5pbmZpbml0eSwgYWxpZ25tZW50OiAubGVhZGluZykKLSAgICAgICAgLmJhY2tn
+        cm91bmQoR2VvbWV0cnlSZWFkZXIgeyBnZW8gaW4gQ29sb3IuY2xlYXIucHJlZmVyZW5jZShrZXk6
+        IE1hcnF1ZWVDb250YWluZXJLZXkuc2VsZiwgdmFsdWU6IGdlby5zaXplLndpZHRoKSB9KQotICAg
+        ICAgICAub25QcmVmZXJlbmNlQ2hhbmdlKE1hcnF1ZWVXaWR0aEtleS5zZWxmKSB7IHRleHRXaWR0
+        aCA9ICQwIH0KLSAgICAgICAgLm9uUHJlZmVyZW5jZUNoYW5nZShNYXJxdWVlQ29udGFpbmVyS2V5
+        LnNlbGYpIHsgY29udGFpbmVyID0gJDAgfQotICAgICAgICAubWFzayhNYXJxdWVlRmFkZShhY3Rp
+        dmU6IG92ZXJmbG93ID4gMSkpCi0gICAgfQotfQotCi1wcml2YXRlIHN0cnVjdCBNYXJxdWVlV2lk
+        dGhLZXk6IFByZWZlcmVuY2VLZXkgewotICAgIHN0YXRpYyBsZXQgZGVmYXVsdFZhbHVlOiBDR0Zs
+        b2F0ID0gMAotICAgIHN0YXRpYyBmdW5jIHJlZHVjZSh2YWx1ZTogaW5vdXQgQ0dGbG9hdCwgbmV4
+        dFZhbHVlOiAoKSAtPiBDR0Zsb2F0KSB7IHZhbHVlID0gbmV4dFZhbHVlKCkgfQotfQotCi1wcml2
+        YXRlIHN0cnVjdCBNYXJxdWVlQ29udGFpbmVyS2V5OiBQcmVmZXJlbmNlS2V5IHsKLSAgICBzdGF0
+        aWMgbGV0IGRlZmF1bHRWYWx1ZTogQ0dGbG9hdCA9IDAKLSAgICBzdGF0aWMgZnVuYyByZWR1Y2Uo
+        dmFsdWU6IGlub3V0IENHRmxvYXQsIG5leHRWYWx1ZTogKCkgLT4gQ0dGbG9hdCkgeyB2YWx1ZSA9
+        IG5leHRWYWx1ZSgpIH0KLX0KLQotLy8vIFRoZSB0cmFpbGluZy1lZGdlIGZhZGUgdXNlZCBhcyB0
+        aGUgbWFycXVlZSBtYXNrIHdoaWxlIHRoZSB0ZXh0IG92ZXJmbG93cy4KLXByaXZhdGUgc3RydWN0
+        IE1hcnF1ZWVGYWRlOiBWaWV3IHsKLSAgICBsZXQgYWN0aXZlOiBCb29sCi0gICAgdmFyIGJvZHk6
+        IHNvbWUgVmlldyB7Ci0gICAgICAgIGlmIGFjdGl2ZSB7Ci0gICAgICAgICAgICBIU3RhY2soc3Bh
+        Y2luZzogMCkgewotICAgICAgICAgICAgICAgIENvbG9yLmJsYWNrCi0gICAgICAgICAgICAgICAg
+        TGluZWFyR3JhZGllbnQoY29sb3JzOiBbLmJsYWNrLCAuY2xlYXJdLCBzdGFydFBvaW50OiAubGVh
+        ZGluZywgZW5kUG9pbnQ6IC50cmFpbGluZykuZnJhbWUod2lkdGg6IDE2KQotICAgICAgICAgICAg
+        fQotICAgICAgICB9IGVsc2UgeyBDb2xvci5ibGFjayB9Ci0gICAgfQotfQotI2VuZGlmCi0KIC8v
+        LyBUaGUgY29udGVudC1zb3VyY2UgbWVudTogYSBzZWFyY2ggZmllbGQ7IFRNREI7IHRoZSBzdWJz
+        Y3JpcHRpb25zIGFzIGNoaXBzIHRoYXQgd3JhcDsgYW5kIHVuZGVyIHRoZW0gdGhhdAogLy8vIHN1
+        YnNjcmlwdGlvbidzIG9uLWRlbWFuZCBzb3VyY2VzIGFuZCBsaXZlIHBsYXlsaXN0cy4gUGxheWxp
+        c3RzIHRoZSB2aWV3ZXIgYWRkZWQgb24gdGhlaXIgb3duIGFyZSBhbHdheXMgZmlyc3QgaW4gdGhl
+        CiAvLy8gbGl2ZSBsaXN0LiBBIHNlYXJjaCBsb29rcyB0aHJvdWdoIGV2ZXJ5IHN1YnNjcmlwdGlv
+        biBhdCBvbmNlLgpAQCAtMjQ1NSwxMiArMjM5NCwxNCBAQCBwcml2YXRlIHN0cnVjdCBDb250ZW50
+        U291cmNlTWVudTogVmlldyB7CiAKICAgICAjaWYgb3MoaU9TKQogICAgIC8vLyBBIHNvdXJjZSB0
+        aWxlIGluIHRoZSBpT1MgdHdvLWNvbHVtbiBwaWNrZXI6IGljb24gYW5kIG5hbWUgaW4gYSByb3Vu
+        ZGVkIGNhcmQ7IHRoZSBjdXJyZW50IHBpY2sgdHVybnMgYmx1ZQotICAgIC8vLyB3aXRoIGEgY2hl
+        Y2sgYmFkZ2UgaW4gdGhlIGNvcm5lci4gTG9uZyBuYW1lcyBzY3JvbGwgaW4gcGxhY2UgKE1hcnF1
+        ZWVUZXh0KS4KKyAgICAvLy8gd2l0aCBhIGNoZWNrIGJhZGdlIGluIHRoZSBjb3JuZXIuIFRoZSBn
+        cmlkIHNldHMgdGhlIHdpZHRoOyBsb25nIG5hbWVzIHNjcm9sbCBpbnNpZGUgaXQuCiAgICAgcHJp
+        dmF0ZSBmdW5jIGNhcmQoXyBuYW1lOiBTdHJpbmcsIHN5bWJvbDogU3RyaW5nLCBzZWxlY3RlZDog
+        Qm9vbCwgcGljazogRGlzY292ZXJDb250ZW50KSAtPiBzb21lIFZpZXcgewogICAgICAgICBCdXR0
+        b24geyBjaG9vc2UocGljayk7IGRpc21pc3MoKSB9IGxhYmVsOiB7CiAgICAgICAgICAgICBIU3Rh
+        Y2soc3BhY2luZzogOCkgewotICAgICAgICAgICAgICAgIEltYWdlKHN5c3RlbU5hbWU6IHN5bWJv
+        bCkuZm9udCguc3ViaGVhZGxpbmUpLmZyYW1lKHdpZHRoOiAyMCkKLSAgICAgICAgICAgICAgICBN
+        YXJxdWVlVGV4dCh0ZXh0OiBuYW1lKS5mb250KC5zdWJoZWFkbGluZSkKKyAgICAgICAgICAgICAg
+        ICBJbWFnZShzeXN0ZW1OYW1lOiBzeW1ib2wpLmZvbnQoLnN1YmhlYWRsaW5lKS5mcmFtZSh3aWR0
+        aDogMjApLmFjY2Vzc2liaWxpdHlIaWRkZW4odHJ1ZSkKKyAgICAgICAgICAgICAgICBTb3VyY2VO
+        YW1lTWFycXVlZUxhYmVsKHRleHQ6IG5hbWUpLmZvbnQoLnN1YmhlYWRsaW5lKQorICAgICAgICAg
+        ICAgICAgICAgICAvLyBLZWVwIHRoZSBtb3ZpbmcgdGV4dCBvdXQgb2YgdGhlIGNoZWNrIGJhZGdl
+        J3MgY29ybmVyLgorICAgICAgICAgICAgICAgICAgICAucGFkZGluZygudHJhaWxpbmcsIHNlbGVj
+        dGVkID8gMTIgOiAwKQogICAgICAgICAgICAgfQogICAgICAgICAgICAgLnBhZGRpbmcoLmhvcml6
+        b250YWwsIDEyKS5wYWRkaW5nKC52ZXJ0aWNhbCwgMTEpCiAgICAgICAgICAgICAuZnJhbWUobWF4
+        V2lkdGg6IC5pbmZpbml0eSwgYWxpZ25tZW50OiAubGVhZGluZykKQEAgLTI0NzAsNiArMjQxMSw3
+        IEBAIHByaXZhdGUgc3RydWN0IENvbnRlbnRTb3VyY2VNZW51OiBWaWV3IHsKICAgICAgICAgICAg
+        ICAgICAgICAgSW1hZ2Uoc3lzdGVtTmFtZTogImNoZWNrbWFyay5jaXJjbGUuZmlsbCIpLmZvbnQo
+        LmNhcHRpb24pCiAgICAgICAgICAgICAgICAgICAgICAgICAuZm9yZWdyb3VuZFN0eWxlKENvbG9y
+        LndoaXRlLCBDb2xvci5ibHVlKQogICAgICAgICAgICAgICAgICAgICAgICAgLnBhZGRpbmcoNSkK
+        KyAgICAgICAgICAgICAgICAgICAgICAgIC5hY2Nlc3NpYmlsaXR5SGlkZGVuKHRydWUpCiAgICAg
+        ICAgICAgICAgICAgfQogICAgICAgICAgICAgfQogICAgICAgICB9CmRpZmYgLS1naXQgYS9BcHAv
+        R2xhc3NLaXQuc3dpZnQgYi9BcHAvR2xhc3NLaXQuc3dpZnQKaW5kZXggMmQ0NTAwYWEuLjQxNzNi
+        ZjJhIDEwMDY0NAotLS0gYS9BcHAvR2xhc3NLaXQuc3dpZnQKKysrIGIvQXBwL0dsYXNzS2l0LnN3
+        aWZ0CkBAIC0xMDQ2LDggKzEwNDYsNyBAQCBzdHJ1Y3QgVFZTb3VyY2VQaWNrZXJMYWJlbDogVmll
+        dyB7CiAgICAgdmFyIGJvZHk6IHNvbWUgVmlldyB7CiAgICAgICAgIEhTdGFjayhzcGFjaW5nOiAx
+        MikgewogICAgICAgICAgICAgSW1hZ2Uoc3lzdGVtTmFtZTogc3ltYm9sKS5mcmFtZSh3aWR0aDog
+        MjgpLmFjY2Vzc2liaWxpdHlIaWRkZW4odHJ1ZSkKLSAgICAgICAgICAgIFRleHQobmFtZSkubGlu
+        ZUxpbWl0KDEpCi0gICAgICAgICAgICBTcGFjZXIobWluTGVuZ3RoOiA4KQorICAgICAgICAgICAg
+        U291cmNlTmFtZU1hcnF1ZWVMYWJlbCh0ZXh0OiBuYW1lKQogICAgICAgICAgICAgaWYgc2VsZWN0
+        ZWQgeyBJbWFnZShzeXN0ZW1OYW1lOiAiY2hlY2ttYXJrIikuYWNjZXNzaWJpbGl0eUhpZGRlbih0
+        cnVlKSB9CiAgICAgICAgIH0KICAgICAgICAgLmZvbnQoLnN5c3RlbShzaXplOiAzMCwgd2VpZ2h0
+        OiAubWVkaXVtKSkucGFkZGluZyguaG9yaXpvbnRhbCwgMjgpLnBhZGRpbmcoLnZlcnRpY2FsLCAx
+        OCkKZGlmZiAtLWdpdCBhL0FwcC9Tb3VyY2VOYW1lTWFycXVlZUxhYmVsLnN3aWZ0IGIvQXBwL1Nv
+        dXJjZU5hbWVNYXJxdWVlTGFiZWwuc3dpZnQKbmV3IGZpbGUgbW9kZSAxMDA2NDQKaW5kZXggMDAw
+        MDAwMDAuLjlhYjg2M2FjCi0tLSAvZGV2L251bGwKKysrIGIvQXBwL1NvdXJjZU5hbWVNYXJxdWVl
+        TGFiZWwuc3dpZnQKQEAgLTAsMCArMSw0MSBAQAoraW1wb3J0IFN3aWZ0VUkKK2ltcG9ydCBUVkNv
+        cmUKKworI2lmIG9zKGlPUykgfHwgb3ModHZPUykKKy8vLyBUaGUgY2FyZCBzdXBwbGllcyB0aGUg
+        d2lkdGguIFRoZSBtb3ZpbmcgbGluZSBzaXRzIGluIGFuIG92ZXJsYXkgc28gaXRzIGludHJpbnNp
+        YyB3aWR0aCBjYW4gbmV2ZXIgd2lkZW4gdGhlIGdyaWQuCitzdHJ1Y3QgU291cmNlTmFtZU1hcnF1
+        ZWVMYWJlbDogVmlldyB7CisgICAgbGV0IHRleHQ6IFN0cmluZworICAgIEBFbnZpcm9ubWVudChc
+        LmFjY2Vzc2liaWxpdHlSZWR1Y2VNb3Rpb24pIHByaXZhdGUgdmFyIHJlZHVjZU1vdGlvbgorICAg
+        IEBFbnZpcm9ubWVudChcLmxheW91dERpcmVjdGlvbikgcHJpdmF0ZSB2YXIgZGlyZWN0aW9uCisg
+        ICAgQFN0YXRlIHByaXZhdGUgdmFyIHRleHRXaWR0aDogQ0dGbG9hdCA9IDAKKyAgICBAU3RhdGUg
+        cHJpdmF0ZSB2YXIgc2xvdFdpZHRoOiBDR0Zsb2F0ID0gMAorICAgIEBTdGF0ZSBwcml2YXRlIHZh
+        ciBzdGFydCA9IERhdGUoKQorCisgICAgcHJpdmF0ZSB2YXIgbW90aW9uOiBTb3VyY2VOYW1lTWFy
+        cXVlZSB7CisgICAgICAgIFNvdXJjZU5hbWVNYXJxdWVlKHRleHRXaWR0aDogRG91YmxlKHRleHRX
+        aWR0aCksIHNsb3RXaWR0aDogRG91YmxlKHNsb3RXaWR0aCksIHJlZHVjZU1vdGlvbjogcmVkdWNl
+        TW90aW9uKQorICAgIH0KKworICAgIHZhciBib2R5OiBzb21lIFZpZXcgeworICAgICAgICBUZXh0
+        KHZlcmJhdGltOiAiTSIpLmxpbmVMaW1pdCgxKS5maXhlZFNpemUoKS5oaWRkZW4oKQorICAgICAg
+        ICAgICAgLmZyYW1lKHdpZHRoOiAwKQorICAgICAgICAgICAgLmZyYW1lKG1pbldpZHRoOiAwLCBt
+        YXhXaWR0aDogLmluZmluaXR5LCBhbGlnbm1lbnQ6IC5sZWFkaW5nKQorICAgICAgICAgICAgLm9u
+        R2VvbWV0cnlDaGFuZ2UoZm9yOiBDR0Zsb2F0LnNlbGYsIG9mOiB7ICQwLnNpemUud2lkdGggfSkg
+        eyBzbG90V2lkdGggPSAkMCB9CisgICAgICAgICAgICAub3ZlcmxheShhbGlnbm1lbnQ6IC5sZWFk
+        aW5nKSB7CisgICAgICAgICAgICAgICAgaWYgcmVkdWNlTW90aW9uIHsKKyAgICAgICAgICAgICAg
+        ICAgICAgVGV4dCh2ZXJiYXRpbTogdGV4dCkubGluZUxpbWl0KDEpCisgICAgICAgICAgICAgICAg
+        fSBlbHNlIHsKKyAgICAgICAgICAgICAgICAgICAgVGltZWxpbmVWaWV3KC5hbmltYXRpb24obWlu
+        aW11bUludGVydmFsOiAxLjAgLyAzMCwgcGF1c2VkOiBtb3Rpb24uZGlzdGFuY2UgPT0gMCkpIHsg
+        Y29udGV4dCBpbgorICAgICAgICAgICAgICAgICAgICAgICAgVGV4dCh2ZXJiYXRpbTogdGV4dCku
+        bGluZUxpbWl0KDEpLmZpeGVkU2l6ZShob3Jpem9udGFsOiB0cnVlLCB2ZXJ0aWNhbDogZmFsc2Up
+        CisgICAgICAgICAgICAgICAgICAgICAgICAgICAgLm9uR2VvbWV0cnlDaGFuZ2UoZm9yOiBDR0Zs
+        b2F0LnNlbGYsIG9mOiB7ICQwLnNpemUud2lkdGggfSkgeyB0ZXh0V2lkdGggPSAkMCB9CisgICAg
+        ICAgICAgICAgICAgICAgICAgICAgICAgLm9mZnNldCh4OiBDR0Zsb2F0KG1vdGlvbi50cmF2ZWwo
+        YXQ6IGNvbnRleHQuZGF0ZS50aW1lSW50ZXJ2YWxTaW5jZShzdGFydCkpKSAqIChkaXJlY3Rpb24g
+        PT0gLmxlZnRUb1JpZ2h0ID8gLTEgOiAxKSkKKyAgICAgICAgICAgICAgICAgICAgfQorICAgICAg
+        ICAgICAgICAgIH0KKyAgICAgICAgICAgIH0KKyAgICAgICAgICAgIC5jbGlwcGVkKCkKKyAgICAg
+        ICAgICAgIC5vbkNoYW5nZShvZjogbW90aW9uKSB7IF8sIF8gaW4gc3RhcnQgPSBEYXRlKCkgfQor
+        ICAgICAgICAgICAgLm9uQ2hhbmdlKG9mOiB0ZXh0KSB7IF8sIF8gaW4gc3RhcnQgPSBEYXRlKCkg
+        fQorICAgICAgICAgICAgLmFjY2Vzc2liaWxpdHlFbGVtZW50KGNoaWxkcmVuOiAuaWdub3JlKQor
+        ICAgICAgICAgICAgLmFjY2Vzc2liaWxpdHlMYWJlbChUZXh0KHZlcmJhdGltOiB0ZXh0KSkKKyAg
+        ICB9Cit9CisjZW5kaWYKZGlmZiAtLWdpdCBhL1NvdXJjZXMvVFZDb3JlL1NvdXJjZU5hbWVNYXJx
+        dWVlLnN3aWZ0IGIvU291cmNlcy9UVkNvcmUvU291cmNlTmFtZU1hcnF1ZWUuc3dpZnQKbmV3IGZp
+        bGUgbW9kZSAxMDA2NDQKaW5kZXggMDAwMDAwMDAuLmRjMzRlZjNmCi0tLSAvZGV2L251bGwKKysr
+        IGIvU291cmNlcy9UVkNvcmUvU291cmNlTmFtZU1hcnF1ZWUuc3dpZnQKQEAgLTAsMCArMSwxOCBA
+        QAorLy8vIE1vdGlvbiBmb3IgYSBzaW5nbGUgbGluZSBjb25maW5lZCB0byBpdHMgc291cmNlIGNh
+        cmQncyB0ZXh0IHNsb3QuCitwdWJsaWMgc3RydWN0IFNvdXJjZU5hbWVNYXJxdWVlOiBFcXVhdGFi
+        bGUsIFNlbmRhYmxlIHsKKyAgICBwdWJsaWMgbGV0IGRpc3RhbmNlOiBEb3VibGUKKyAgICBwcml2
+        YXRlIHN0YXRpYyBsZXQgcG9pbnRzUGVyU2Vjb25kID0gMzAuMAorICAgIHByaXZhdGUgc3RhdGlj
+        IGxldCBwYXVzZSA9IDEuMAorCisgICAgcHVibGljIGluaXQodGV4dFdpZHRoOiBEb3VibGUsIHNs
+        b3RXaWR0aDogRG91YmxlLCByZWR1Y2VNb3Rpb246IEJvb2wgPSBmYWxzZSkgeworICAgICAgICBk
+        aXN0YW5jZSA9ICFyZWR1Y2VNb3Rpb24gJiYgc2xvdFdpZHRoID4gMCAmJiB0ZXh0V2lkdGggPiBz
+        bG90V2lkdGggPyB0ZXh0V2lkdGggLSBzbG90V2lkdGggOiAwCisgICAgfQorCisgICAgLy8vIEhv
+        dyBmYXIgdG8gbW92ZSBmcm9tIHRoZSBsZWFkaW5nIGVkZ2UuIFBhdXNlIGF0IGJvdGggZW5kcyBz
+        byB0aGUgc3RhcnQgYW5kIGVuZCBhcmUgcmVhZGFibGUuCisgICAgcHVibGljIGZ1bmMgdHJhdmVs
+        KGF0IGVsYXBzZWQ6IERvdWJsZSkgLT4gRG91YmxlIHsKKyAgICAgICAgZ3VhcmQgZGlzdGFuY2Ug
+        PiAwLCBlbGFwc2VkID4gMCBlbHNlIHsgcmV0dXJuIDAgfQorICAgICAgICBsZXQgc2Nyb2xsRHVy
+        YXRpb24gPSBkaXN0YW5jZSAvIFNlbGYucG9pbnRzUGVyU2Vjb25kCisgICAgICAgIGxldCBwb3Np
+        dGlvbiA9IGVsYXBzZWQudHJ1bmNhdGluZ1JlbWFpbmRlcihkaXZpZGluZ0J5OiBzY3JvbGxEdXJh
+        dGlvbiArIDIgKiBTZWxmLnBhdXNlKQorICAgICAgICByZXR1cm4gbWluKGRpc3RhbmNlLCBtYXgo
+        MCwgcG9zaXRpb24gLSBTZWxmLnBhdXNlKSAqIFNlbGYucG9pbnRzUGVyU2Vjb25kKQorICAgIH0K
+        K30KZGlmZiAtLWdpdCBhL1Rlc3RzL1RWQ29yZVRlc3RzL1NvdXJjZU5hbWVNYXJxdWVlVGVzdHMu
+        c3dpZnQgYi9UZXN0cy9UVkNvcmVUZXN0cy9Tb3VyY2VOYW1lTWFycXVlZVRlc3RzLnN3aWZ0Cm5l
+        dyBmaWxlIG1vZGUgMTAwNjQ0CmluZGV4IDAwMDAwMDAwLi42NWZkOWMwOAotLS0gL2Rldi9udWxs
+        CisrKyBiL1Rlc3RzL1RWQ29yZVRlc3RzL1NvdXJjZU5hbWVNYXJxdWVlVGVzdHMuc3dpZnQKQEAg
+        LTAsMCArMSwzNCBAQAoraW1wb3J0IFRlc3RpbmcKK2ltcG9ydCBUVkNvcmUKKworQFRlc3QgZnVu
+        YyBlcXVhbFdpZHRoU291cmNlU2xvdHNPbmx5U2Nyb2xsT3ZlcmZsb3coKSB7CisgICAgLy8gU3lu
+        dGhldGljIGdseXBoIG1lYXN1cmVtZW50cyBmb3Igc2hvcnQgYW5kIGxvbmcgVGVsZWdyYW0tc3R5
+        bGUgbmFtZXMgaW4gdGhlIHNhbWUgcGhvbmUgY29sdW1uLgorICAgIGxldCBzaG9ydCA9IFNvdXJj
+        ZU5hbWVNYXJxdWVlKHRleHRXaWR0aDogODAsIHNsb3RXaWR0aDogMTE1KQorICAgIGxldCBleGFj
+        dCA9IFNvdXJjZU5hbWVNYXJxdWVlKHRleHRXaWR0aDogMTE1LCBzbG90V2lkdGg6IDExNSkKKyAg
+        ICBsZXQgbG9uZyA9IFNvdXJjZU5hbWVNYXJxdWVlKHRleHRXaWR0aDogMjA1LCBzbG90V2lkdGg6
+        IDExNSkKKyAgICAjZXhwZWN0KHNob3J0LnRyYXZlbChhdDogMikgPT0gMCkKKyAgICAjZXhwZWN0
+        KGV4YWN0LmRpc3RhbmNlID09IDApCisgICAgI2V4cGVjdChsb25nLmRpc3RhbmNlID09IDkwKQor
+        ICAgICNleHBlY3QobG9uZy50cmF2ZWwoYXQ6IDAuNzUpID09IDApCisgICAgI2V4cGVjdChsb25n
+        LnRyYXZlbChhdDogMikgPT0gMzApCisgICAgI2V4cGVjdChsb25nLnRyYXZlbChhdDogNCkgPT0g
+        OTApCisgICAgI2V4cGVjdChsb25nLnRyYXZlbChhdDogNC43NSkgPT0gOTApCisgICAgI2V4cGVj
+        dChsb25nLnRyYXZlbChhdDogNSkgPT0gMCkKK30KKworQFRlc3QgZnVuYyB0dlNvdXJjZVNsb3RS
+        ZXNpemVzV2l0aG91dExvc2luZ1RoZUVuZE9mQUxvbmdOYW1lKCkgeworICAgIGxldCB3aWRlID0g
+        U291cmNlTmFtZU1hcnF1ZWUodGV4dFdpZHRoOiA0MzAsIHNsb3RXaWR0aDogNDAwKQorICAgIGxl
+        dCB3aXRoQ2hlY2ttYXJrID0gU291cmNlTmFtZU1hcnF1ZWUodGV4dFdpZHRoOiA0MzAsIHNsb3RX
+        aWR0aDogMzcwKQorICAgIGxldCBmaXR0aW5nID0gU291cmNlTmFtZU1hcnF1ZWUodGV4dFdpZHRo
+        OiA0MzAsIHNsb3RXaWR0aDogNDYwKQorICAgICNleHBlY3Qod2lkZS50cmF2ZWwoYXQ6IDIpID09
+        IDMwKQorICAgICNleHBlY3Qod2l0aENoZWNrbWFyay50cmF2ZWwoYXQ6IDMpID09IDYwKQorICAg
+        ICNleHBlY3QoZml0dGluZy50cmF2ZWwoYXQ6IDgpID09IDApCit9CisKK0BUZXN0IGZ1bmMgdW5t
+        ZWFzdXJlZFNvdXJjZVNsb3RBbmRSZWR1Y2VNb3Rpb25SZW1haW5TdGlsbCgpIHsKKyAgICBsZXQg
+        bm90TGFpZE91dCA9IFNvdXJjZU5hbWVNYXJxdWVlKHRleHRXaWR0aDogMjA1LCBzbG90V2lkdGg6
+        IDApCisgICAgbGV0IHJlZHVjZWQgPSBTb3VyY2VOYW1lTWFycXVlZSh0ZXh0V2lkdGg6IDIwNSwg
+        c2xvdFdpZHRoOiAxMTUsIHJlZHVjZU1vdGlvbjogdHJ1ZSkKKyAgICAjZXhwZWN0KG5vdExhaWRP
+        dXQuZGlzdGFuY2UgPT0gMCkKKyAgICAjZXhwZWN0KHJlZHVjZWQuZGlzdGFuY2UgPT0gMCkKKyAg
+        ICAjZXhwZWN0KHJlZHVjZWQudHJhdmVsKGF0OiAyKSA9PSAwKQorfQo=
+        PATCH
+        candidate_ref=c52822b0d59e479779d2ada6fb00266964a51dd7
+        git fetch --no-tags --depth 1 origin "$base" "$patch_ref" "$candidate_ref"
+        git show "$candidate_ref:.github/workflows/XiPlayer-R53-merged-from-R52.patch" > "$candidate"
+        git show "$patch_ref:r51-source-list-validation.diff" > "$r52"
+        printf '%s  %s\n' e9049a649e9397246d5db4fabe536909774e5fcb0baae13a911a1ce0a551cf98 "$r52" | shasum -a 256 -c -
+        printf '%s  %s\n' 55639d7fe3c877ecefe8f9fd53f5d12ed90d3ed2b30aa398c1243d15e7d5737a "$candidate" | shasum -a 256 -c -
+        git checkout --detach "$base"
+        test "$(git rev-parse 'HEAD^{tree}')" = c4d90ea8889034b2b586b1914dffb20d870769ce
+        git apply --index "$r52"
+        test "$(git write-tree)" = 67e2bd54b4d03e741ea6e4efa813197fa2eec72b
+        git apply --index "$candidate"
+        test "$(git write-tree)" = 435eedc9b69429cbef8f8816282524ddee26cd4d
+        echo 'Verified exact R52 source and merged candidate tree'
+        printf '%s  %s\n' 310c498af7e99e210d824ecc8dad9db9f8044c4ae9f256e32bbfb4d4da652293 "$fix" | shasum -a 256 -c -
+        git apply --index "$fix"
+        test "$(git write-tree)" = 2a679f20a85cdca92a9c5c08192c1ecc4b43e6b0
+        echo 'Verified exact marquee candidate on top of R53'
+    - name: Build and capture a synthetic card-grid fixture
+      env:
+        PLATFORM: ${{ matrix.platform }}
+      run: "set -euo pipefail\nnewest=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)\nsudo xcode-select -s \"$newest/Contents/Developer\"\
+        \nqa=\"$RUNNER_TEMP/capsule-qa\"\napp=\"$qa/SourceCapsuleQA.app\"\nmkdir -p \"$app\" shots\ncase \"$PLATFORM\" in\n  iOS) sdk=iphonesimulator;\
+        \ triple=arm64-apple-ios17.0-simulator; family=1 ;;\n  tvOS) sdk=appletvsimulator; triple=arm64-apple-tvos17.0-simulator; family=3\
+        \ ;;\nesac\nsed '/^import TVCore$/d' App/SourceNameMarqueeLabel.swift > \"$qa/SourceNameMarqueeLabel.swift\"\n# Compile the\
+        \ exact production tvOS grid and card label into the standalone test screen.\npython3 - \"$qa/TVSourcePicker.swift\" <<'PYTV'\n\
+        import pathlib, sys\nsource = pathlib.Path('App/GlassKit.swift').read_text()\na = source.index('#if os(tvOS)\\n/// The shared\
+        \ grid and card label')\nb = source.index('\\nstruct Chip: View', a)\npathlib.Path(sys.argv[1]).write_text('import SwiftUI\\\
+        n' + source[a:b])\nPYTV\ncat > \"$qa/CapsuleQA.swift\" <<'SWIFT'\nimport SwiftUI\n\n@main struct CapsuleQA: App {\n    var body:\
+        \ some Scene { WindowGroup { Fixture().preferredColorScheme(.dark) } }\n}\n\nprivate struct Fixture: View {\n    private let\
+        \ names = [\"@short\", \"@fictional_long_source_name_SUFFIX\", \"@demo\", \"@example_channel_with_a_long_name_END\", \"@brief\"\
+        , \"@tiny\"]\n    var body: some View {\n        VStack(alignment: .leading, spacing: 20) {\n            Text(\"Source picker\
+        \ \xB7 Synthetic QA\").font(.title)\n            #if os(iOS)\n            LazyVGrid(columns: Array(repeating: GridItem(.flexible(),\
+        \ spacing: 10), count: 2), spacing: 10) {\n                ForEach(Array(names.enumerated()), id: \\.offset) { index, name in\n\
+        \                    HStack(spacing: 8) {\n                        Image(systemName: \"play.rectangle\").font(.subheadline).frame(width:\
+        \ 20)\n                        SourceNameMarqueeLabel(text: name).font(.subheadline)\n                            .padding(.trailing,\
+        \ index == 1 ? 12 : 0)\n                    }\n                    .padding(.horizontal, 12).padding(.vertical, 11)\n      \
+        \              .frame(maxWidth: .infinity, alignment: .leading)\n                    .background(index == 1 ? Color.blue : Color.white.opacity(0.08),\
+        \ in: RoundedRectangle(cornerRadius: 12))\n                    .overlay(alignment: .topTrailing) {\n                       \
+        \ if index == 1 { Image(systemName: \"checkmark.circle.fill\").font(.caption).padding(5) }\n                    }\n        \
+        \        }\n            }\n            #else\n            TVSourcePickerGrid {\n                ForEach(Array(names.enumerated()),\
+        \ id: \\.offset) { index, name in\n                    TVSourcePickerLabel(name: name, symbol: \"play.rectangle\", selected:\
+        \ index == 1)\n                        .background(index == 1 ? Color.blue : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius:\
+        \ 12))\n                }\n            }\n            .frame(width: 1140)\n            #endif\n            Spacer()\n      \
+        \  }\n        .padding(16)\n        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)\n        .background(Color(white:\
+        \ 0.10))\n    }\n}\nSWIFT\npython3 - \"$app/Info.plist\" \"$family\" <<'PYAPP'\nimport plistlib,sys\nwith open(sys.argv[1],\
+        \ 'wb') as f:\n    plistlib.dump(dict(CFBundleIdentifier='dev.test.sourcecapsule.qa', CFBundleExecutable='SourceCapsuleQA',\
+        \ CFBundleName='SourceCapsuleQA', CFBundlePackageType='APPL', CFBundleVersion='1', CFBundleShortVersionString='1.0', MinimumOSVersion='17.0',\
+        \ UIDeviceFamily=[int(sys.argv[2])], UILaunchScreen={}),f)\nPYAPP\nxcrun --sdk \"$sdk\" swiftc -swift-version 6 -target \"$triple\"\
+        \ -sdk \"$(xcrun --sdk \"$sdk\" --show-sdk-path)\" -parse-as-library \\\n  Sources/TVCore/SourceNameMarquee.swift \"$qa\"/*.swift\
+        \ -o \"$app/SourceCapsuleQA\"\ncodesign --force --sign - \"$app\"\nexport PLATFORM\nudid=$(xcrun simctl list devices available\
+        \ -j | python3 -c 'import json, os, sys; p=os.environ[\"PLATFORM\"]; name=\"iPhone\" if p==\"iOS\" else \"Apple TV\"; devices=json.load(sys.stdin)[\"\
+        devices\"]; matches=[d for k in sorted(devices,reverse=True) if (\"SimRuntime.\"+p+\"-\") in k for d in devices[k] if name in\
+        \ d[\"name\"]]; preferred=[d for d in matches if \"17 Pro\" in d[\"name\"] and \"Max\" not in d[\"name\"]]; conventional=[d\
+        \ for d in matches if \"Fold\" not in d[\"name\"] and \"Ultra\" not in d[\"name\"]]; selected=(preferred or conventional or\
+        \ matches); print(selected[0][\"udid\"] if selected else \"\")')\nif [[ -z \"$udid\" ]]; then\n  xcrun simctl list runtimes\
+        \ available\n  echo \"No installed simulator device for $PLATFORM\"; exit 1\nfi\nxcrun simctl boot \"$udid\"\nxcrun simctl bootstatus\
+        \ \"$udid\" -b\nxcrun simctl install \"$udid\" \"$app\"\nxcrun simctl launch \"$udid\" dev.test.sourcecapsule.qa\ncapture()\
+        \ {\n  local filename=$1\n  if ! xcrun simctl io \"$udid\" screenshot \"$filename\" > \"$qa/capture.log\" 2>&1; then\n    cat\
+        \ \"$qa/capture.log\"\n    grep -q 'Cannot choose between' \"$qa/capture.log\" || return 1\n    display=$(sed -nE 's/.*--display=([0-9]+).*\\\
+        (primary\\).*/\\1/p' \"$qa/capture.log\" | head -1)\n    test -n \"$display\"\n    xcrun simctl io \"$udid\" screenshot --display=\"\
+        $display\" \"$filename\"\n  fi\n}\nsleep 1\ncapture \"shots/iOS-start.png\"\nsleep 3\ncapture \"shots/iOS-travel.png\"\nsleep\
+        \ 2\ncapture \"shots/iOS-later.png\"\n"
+    - name: Save only synthetic simulator screenshots
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: source-capsule-visual-${{ matrix.platform }}
+        path: shots/*.png
+        if-no-files-found: error
+        retention-days: 1
